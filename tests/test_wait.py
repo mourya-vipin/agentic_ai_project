@@ -278,6 +278,23 @@ class TheDeadline(ScratchTest):
         self.assertIn("came after its run's deadline", after.text)
         self.assertEqual(status, "pending_operator")
 
+    def test_a_new_session_past_the_deadline_does_not_list_the_ended_run_as_waiting(self):
+        from unittest import mock
+        from agent import router
+        from harness import runtime
+        from sandbox import seed
+        seed.reset()
+        seed.seed(None)
+        runtime.configure(backend="never-stops")           # the app: no run.py run, so every session's runs count
+        run = checkpoints.new_run("s-wait-before", "nonstandard_request", "Handle SYN-REQ-0001 for Dev Rao.")
+        checkpoints.end_turn(run, "waiting_reply", waiting_for={"thread_id": THREAD, "deadline": "2026-10-20T09:00:00Z"})
+        checkpoints.flush()
+        with mock.patch.object(router, "route_operator", return_value=("none", [], "no task")):
+            reply = turns.operator_turn("s-wait-after", "Is anything still open?")
+        self.assertIn("none came, so it ended", reply.text)
+        self.assertNotIn("Runs that still wait", reply.text, "the run ended before the new session's read")
+        self.assertEqual(checkpoints.load(run.run_key).findings["end_reason"], bounds.REPLY_DEADLINE)
+
     def test_the_deadline_skips_the_weekend(self):
         self.assertEqual(bounds.reply_deadline("2026-10-23T09:00:00Z"), "2026-10-27T09:00:00Z")   # Friday -> Tuesday
         self.assertEqual(bounds.reply_deadline("2026-10-21T09:00:00Z"), "2026-10-23T09:00:00Z")   # Wednesday -> Friday

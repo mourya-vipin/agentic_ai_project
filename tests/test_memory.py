@@ -243,6 +243,20 @@ class TheLaterSession(ScratchTest):
         self.assertEqual(first, again)
         self.assertEqual(record.written_at, "2026-11-01T09:00:00Z")
 
+    def test_a_preference_said_again_after_another_is_the_newer_one(self):
+        def said(text, at):
+            return memory.write(memory.Record(kind="preference", text=text, source="operator", confirmed=True,
+                                              session_id="mem-again", written_at=at))
+        with fixed_run(T05, "mem-again", backend="never-stops"):
+            copy = said("Copy the manager on contractor removals.", "2026-11-01T09:00:00Z")
+            other = said("Do not copy the manager on contractor removals.", "2026-11-03T09:00:00Z")
+            again = said("Copy the manager on contractor removals.", "2026-11-05T09:00:00Z")
+            read = [r.id for r in memory.read_for_session("mem-again")]
+            records = {r.id: r for r in memory.all_records()}
+        self.assertNotEqual(again, copy, "said after another preference, it is a new statement")
+        self.assertEqual(read, [again, other], "newest first, so the call's rule (the newer one holds) picks it")
+        self.assertEqual((records[again].supersedes, records[copy].superseded_by), (copy, again))
+
     def test_t09_passes_through_run_py(self):
         record = self.run_task(T09, "aman", backend=BACKEND)
         self.assertTrue(record["passed"], record["check"])

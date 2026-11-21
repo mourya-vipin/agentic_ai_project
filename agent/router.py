@@ -123,10 +123,12 @@ def handle_operator(session_id: str, text: str, rule: str | None = None) -> Repl
     process left as running carries on (_carry_on_crashed). `rule` names the rule that our
     code recorded from the message (agent/service.py), or is None."""
     earlier = session.history(session_id)[-HISTORY_TURNS:]
-    # a new session reads the store and the waiting runs first: a crashed run that carries on
-    # below calls the model, and no model call comes before this read
+    # the runs past their deadline end first (no model call), so that the read below does not
+    # list them as waiting. A new session then reads the store and the waiting runs: a crashed
+    # run that carries on below calls the model, and no model call comes before this read
+    ended = _past_deadline(session_id)
     first = _session_start(session_id) if not earlier else None
-    carried = _past_deadline(session_id) + _carry_on_crashed(session_id)
+    carried = ended + _carry_on_crashed(session_id)
     session.add(session_id, "operator", text)
     intent, request_ids, reason = route_operator(session_id, text, earlier, rule=rule)
     runtime.trace(session_id).event("route", scope="operator", intent=intent, request_ids=request_ids, reason=reason)
@@ -195,8 +197,12 @@ def _subjects(text: str) -> list[str]:
 def _after_turn(session_id: str) -> list[Reply]:
     """When the turn ends, the messages that came mid-task go on (inbox.after_turn): the
     replacement first, as a new message, with what the replaced run did and the /rollback that
-    undoes it; then each message that waited, as a new message, in order."""
-    out = []
+    undoes it; then each message that waited, as a new message, in order. A message that was
+    kept for a waiting run which ended before it read it is not acted on: it goes back to the
+    operator, who decides whether it still holds (inbox.unread)."""
+    out = [Reply(f"Run {said['run_key'].rpartition('#')[2]} ended ({said['end_reason'] or 'ended'}) before it read "
+                 f"your message, so no run acted on it: \"{said['text']}\" Send it again if it still holds.")
+           for said in inbox.unread(session_id)]
     for said in inbox.after_turn(session_id):
         if said["way"] == inbox.REPLACE:
             out.append(_what_it_did(said["run_key"]))
