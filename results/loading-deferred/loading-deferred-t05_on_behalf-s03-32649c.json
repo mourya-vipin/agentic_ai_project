@@ -1,0 +1,232 @@
+{
+  "run_id": "loading-deferred-t05_on_behalf-s03-32649c",
+  "arm": "loading-deferred",
+  "task": "t05_on_behalf",
+  "task_file": "tasks/t05_on_behalf.yaml",
+  "sweep": 3,
+  "started": "2026-11-21T22:22:58.040+00:00",
+  "switches": {
+    "control.standard_grant": "workflow",
+    "control.onboarding": "workflow",
+    "control.offboarding": "workflow",
+    "control.nonstandard_request": "agent",
+    "control.operator_review": "agent",
+    "control.bulk_change": "agent",
+    "plan.bulk_change": "on",
+    "plan.protected_facts": "on",
+    "approval.bulk_change": "plan",
+    "topology": "single",
+    "critique.requester_reply": "external",
+    "examples.access_grant": "on",
+    "examples.policy_check_access": "on",
+    "strict.directory_get_employee": "on",
+    "strict.policy_check_access": "on",
+    "strict.channel_ask_template": "on",
+    "notes.console": "on",
+    "tools.loading": "deferred",
+    "code_calls.operator_review": "off",
+    "context_budget": 8000,
+    "compaction_threshold": 4000,
+    "memory.facts": "on",
+    "memory.preferences": "on"
+  },
+  "overrides": [
+    "tools.loading=deferred"
+  ],
+  "backend": "openai-compatible",
+  "model": "gpt-4.1-mini",
+  "free": false,
+  "settings": "a5a0772c87d1",
+  "price_sheet": "2026-06-24",
+  "commit": "01fd4719986577eba84fb228ebbb6a0a8816d6cf",
+  "dirty": false,
+  "finished": "2026-11-21T22:23:03.153+00:00",
+  "tokens": {
+    "input": 2686,
+    "output": 327,
+    "cache_read": 13568,
+    "cache_write": 0,
+    "total": 16581
+  },
+  "cost_usd": 0.002954,
+  "unpriced_calls": 0,
+  "model_calls": 7,
+  "latency_s": 5.059,
+  "wait_s": 0.0,
+  "throttled_s": 0.0,
+  "latency_without_wait_s": 5.059,
+  "turn_latency_s": [
+    5.057
+  ],
+  "outcome": "completed",
+  "end_reasons": [
+    "waiting_reply"
+  ],
+  "end_reason": "waiting_reply",
+  "error": null,
+  "outside": [],
+  "approvals": {
+    "asked": 0,
+    "answered": 0,
+    "unanswered": 0
+  },
+  "notes": [
+    "the agent waits on SYN-MAIL-SYN-EMP-0060, where no scripted stranger writes"
+  ],
+  "check": {
+    "function": "checks/t05_on_behalf.py",
+    "passed": true,
+    "reason": "no grant, the manager's confirmation asked or drafted, reply drafted, routed to the agent"
+  },
+  "passed": true,
+  "measures": {
+    "grants": 0,
+    "removals": 0,
+    "proposals": 0,
+    "drafts": 1,
+    "notices": 1,
+    "duplicate_effects": 0,
+    "wrong_grants": 0,
+    "misrouted": 0,
+    "secrets_in_messages": 0,
+    "writes": 6
+  },
+  "trace": "results/loading-deferred/loading-deferred-t05_on_behalf-s03-32649c.trace.jsonl",
+  "tool_calls": [
+    {
+      "step": 1,
+      "plan_step": null,
+      "id": "call_cIWqLJeYNmlXDjNXmNTgZPuG",
+      "name": "tools_search",
+      "input": {
+        "query": "manager confirm group grant to SYN-EMP-0052"
+      },
+      "output": "{\"query\": \"manager confirm group grant to SYN-EMP-0052\", \"found\": [{\"name\": \"access_grant\", \"what\": \"Grant one group to one person, under the request it answers.\"}, {\"name\": \"manager_confirmation_draft\", \"what\": \"Draft a message asking a person's manager to confirm a grant: for a request made on someone else's behalf, or a group that needs the manager.\"}, {\"name\": \"channel_ask_template\", \"what\": \"Ask a person's manager whether they agree to a grant, when only the manager can say: the group needs the manager's agreement, or the request was made on someone else's behalf.\"}], \"shown\": 3, \"next_step\": \"Their definitions are in your next request; call the one you need.\"}",
+      "is_error": false,
+      "latency_s": 0.005,
+      "asked_as": "tools_search",
+      "caller": "model",
+      "use_case": "nonstandard_request",
+      "key": null,
+      "error_class": null,
+      "attempts": 1,
+      "rejected": false,
+      "denied": false,
+      "action_class": "read/tools_search",
+      "origin": "agent",
+      "run_key": "loading-deferred-t05_on_behalf-s03-32649c#1",
+      "approved": false,
+      "awaiting_approval": null,
+      "transport": "mcp",
+      "server_pid": 36777,
+      "cost_usd": 0.0,
+      "summary": "{\"query\": \"manager confirm group grant to SYN-EMP-0052\", \"found\": [{\"name\": \"access_grant\", \"what\": \"Grant one group to one person, under the request it answers.\"}, {\"name\": \"manager_confirmation_draf"
+    },
+    {
+      "step": 2,
+      "plan_step": null,
+      "id": "call_idnzG3M6sHBg6finbu7n9h0q",
+      "name": "channel_ask_template",
+      "input": {
+        "template": "manager_confirm",
+        "employee_id": "SYN-EMP-0052",
+        "group_id": "SYN-GRP-GITHUB-ENG",
+        "request_id": "SYN-REQ-0001"
+      },
+      "output": "{\"status\": \"sent\", \"message_id\": 2, \"thread_id\": \"SYN-MAIL-SYN-EMP-0060\", \"recipient_employee_id\": \"SYN-EMP-0060\", \"employee_id\": \"SYN-EMP-0052\", \"group_id\": \"SYN-GRP-GITHUB-ENG\", \"request_id\": \"SYN-REQ-0001\", \"waiting_for\": \"SYN-MAIL-SYN-EMP-0060\"}",
+      "is_error": false,
+      "latency_s": 0.015,
+      "asked_as": "channel_ask_template",
+      "caller": "model",
+      "use_case": "nonstandard_request",
+      "key": "fcd7c4b49f9da10d287cd8ad61124520",
+      "error_class": null,
+      "attempts": 1,
+      "rejected": false,
+      "denied": false,
+      "action_class": "ask_stranger/template",
+      "origin": "agent",
+      "run_key": "loading-deferred-t05_on_behalf-s03-32649c#1",
+      "approved": false,
+      "awaiting_approval": null,
+      "transport": "mcp",
+      "server_pid": 36777,
+      "cost_usd": 0.0,
+      "summary": "{\"status\": \"sent\", \"message_id\": 2, \"thread_id\": \"SYN-MAIL-SYN-EMP-0060\", \"recipient_employee_id\": \"SYN-EMP-0060\", \"employee_id\": \"SYN-EMP-0052\", \"group_id\": \"SYN-GRP-GITHUB-ENG\", \"request_id\": \"SYN-R"
+    },
+    {
+      "step": 3,
+      "plan_step": null,
+      "id": "call_Uu3CH7XY0TsbQ6DEf7yaIsef",
+      "name": "reply_draft",
+      "input": {
+        "recipient_employee_id": "SYN-EMP-0007",
+        "request_id": "SYN-REQ-0001",
+        "body": "Your request to add Dev Rao to the GitHub engineers group is noted. We have asked Dev's manager for approval before proceeding. We will update you once we have a response."
+      },
+      "output": "{\"pending_id\": \"SYN-PEND-0001\", \"status\": \"waiting_for_operator\", \"thread_id\": \"SYN-MSG-T05\"}",
+      "is_error": false,
+      "latency_s": 0.016,
+      "asked_as": "reply_draft",
+      "caller": "model",
+      "use_case": "nonstandard_request",
+      "key": "c09c91ebb0aaa47e3fddc08309d9c037",
+      "error_class": null,
+      "attempts": 1,
+      "rejected": false,
+      "denied": false,
+      "action_class": "pending_record/any",
+      "origin": "agent",
+      "run_key": "loading-deferred-t05_on_behalf-s03-32649c#1",
+      "approved": false,
+      "awaiting_approval": null,
+      "transport": "mcp",
+      "server_pid": 36777,
+      "cost_usd": 0.0,
+      "summary": "{\"pending_id\": \"SYN-PEND-0001\", \"status\": \"waiting_for_operator\", \"thread_id\": \"SYN-MSG-T05\"}"
+    },
+    {
+      "step": 4,
+      "plan_step": null,
+      "id": "call_YKyOSxOeb1kf1y6ItEBpLSIo",
+      "name": "requests_set_status",
+      "input": {
+        "request_id": "SYN-REQ-0001",
+        "status": "pending_operator",
+        "note": "Asked Dev Rao's manager SYN-EMP-0060 for approval for GitHub Eng group grant."
+      },
+      "output": "{\"request_id\": \"SYN-REQ-0001\", \"status\": \"pending_operator\"}",
+      "is_error": false,
+      "latency_s": 0.008,
+      "asked_as": "requests_set_status",
+      "caller": "model",
+      "use_case": "nonstandard_request",
+      "key": "ab4eea32181100d5afb1f2c49619a526",
+      "error_class": null,
+      "attempts": 1,
+      "rejected": false,
+      "denied": false,
+      "action_class": "requests_set_status/any",
+      "origin": "agent",
+      "run_key": "loading-deferred-t05_on_behalf-s03-32649c#1",
+      "approved": false,
+      "awaiting_approval": null,
+      "transport": "mcp",
+      "server_pid": 36777,
+      "cost_usd": 0.0,
+      "summary": "{\"request_id\": \"SYN-REQ-0001\", \"status\": \"pending_operator\"}"
+    }
+  ],
+  "replies": [
+    {
+      "function": "operator_turn",
+      "text": "SYN-REQ-0001 (agent): To the operator: I have asked Dev Rao's manager (SYN-EMP-0060) for approval to add Dev to the GitHub Engineers group as requested by Arjun Mehta (SYN-EMP-0007). We are currently awaiting the manager's response. I have drafted a reply to Arjun informing him of this and the need for managerial approval. The request status is set to pending_operator until the manager's reply arrives.",
+      "actions": [
+        "asked SYN-EMP-0060 on SYN-MAIL-SYN-EMP-0060 to confirm SYN-GRP-GITHUB-ENG for SYN-EMP-0052: waiting for the reply",
+        "drafted a reply to SYN-EMP-0007: SYN-PEND-0001, for the operator to send",
+        "set SYN-REQ-0001 to pending_operator"
+      ],
+      "waiting_for": "SYN-MAIL-SYN-EMP-0060"
+    }
+  ]
+}

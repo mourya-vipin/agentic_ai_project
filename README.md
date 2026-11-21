@@ -90,6 +90,9 @@ runs it has finished, so repeat one under a new name.
 | `s01-long`, `s01-compaction`, `s01-notes-kept` | `--tasks tasks/sessions/s01_operator_day.yaml --sweeps 3` | the longer long session, 3 runs each at `871a282`, `4852098` and `fdaa7ab`: compaction in the last (M2.md, Part 1, task 6) |
 | `s01-u5-notes` | `--tasks tasks/sessions/s01_operator_day.yaml --sweeps 9` | the long session with U5's prompt on today's work (`agent/prompts/operator_review.md`), 9 runs at `3b746f5` (CHANGES) |
 | `s01-status-open` | `--tasks tasks/sessions/s01_operator_day.yaml --sweeps 9` | the same, with a request left for the operator under the notes' open lines (`agent/notes.py: STILL_OPEN`), 9 runs at `297e171` (CHANGES) |
+| `loading-all` | `--tasks tasks/t04_same_access_as.yaml tasks/t05_on_behalf.yaml tasks/t08_ask_manager.yaml tasks/t09_later_session.yaml tasks/t10_gated_reply.yaml --sweeps 3 --set tools.loading=all` | U4's five tasks with every definition in every call, 15 runs at `01fd471`, against `loading-deferred` (M2.md, Part 1, task 4) |
+| `loading-deferred` | `--tasks tasks/t04_same_access_as.yaml tasks/t05_on_behalf.yaml tasks/t08_ask_manager.yaml tasks/t09_later_session.yaml tasks/t10_gated_reply.yaml --sweeps 3 --set tools.loading=deferred` | the same with deferred loading: U4's core tools and `tools_search`, 15 runs at `01fd471` |
+| `codecalls-off`, `codecalls-on` | `--tasks tasks/t07_unusual_review.yaml --sweeps 5 --set code_calls.operator_review=off` (or `=on`) | U5's code calls measured on t07, 5 runs an arm at `c43d2de` (M2.md, Part 1, task 4) |
 | `pilot-split-t06-single`, `pilot-split-t06-split` | `--tasks tasks/t06_bulk_ended_contractors.yaml --sweeps 3 --set topology=single` (or `=split`) | the split's pilot, on the `m2-split` branch at `126c09f` (`decisions/0006-topology.md`) |
 | `_free/` | a scripted or fake model, such as `--backend tests.fakes:BadArgs` | free runs: tests, not evidence; `make check` and the summarizer leave them out |
 
