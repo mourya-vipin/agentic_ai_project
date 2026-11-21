@@ -294,6 +294,9 @@ def screen(tool: str, args: dict, action_class: str, facts: dict, ctx=None) -> d
         if policy:
             out["role policy (computed)"] = f"{policy.get('decision')}: {policy.get('reason')}"
         out["already holds it (computed)"] = "yes" if facts.get("already_holds") else "no"
+        out["the target (computed)"] = (f"a new membership, which this call creates for {person.get('id')}; the "
+                                        f"person is the directory's and {group.get('id')} the catalog's, neither "
+                                        "made by the agent")
         members = _member_count(group.get("id"))
         out["reach (computed)"] = (f"one person; {group.get('id')} has {members} member(s) now, sensitivity "
                                    f"{group.get('sensitivity')}, system {group.get('system_id')}")
@@ -313,6 +316,9 @@ def screen(tool: str, args: dict, action_class: str, facts: dict, ctx=None) -> d
         out["dry run"] = (f"Send to {recipient.get('id')} ({recipient.get('name')}, {recipient.get('email')}):\n"
                           + str(facts.get("text_as_sent") or args.get("body") or ""))
         out["reach (computed)"] = "one person; a sent message cannot be recalled"
+        if recipient:
+            from agent.tools.impl import _reply_thread
+            out["the target (computed)"] = _thread_origin(_reply_thread(recipient, _request(args.get("request_id"))))
         out["this text against the records (computed)"] = _text_check(recipient, args)
     else:
         out["dry run"] = f"{tool} with {canonical(args)}"
@@ -354,6 +360,7 @@ def plan_screen(steps: list[dict], facts: dict, ctx=None) -> dict:
                    "unasked)"),
         "dry run": "\n\n".join(dry),
         "reach (computed)": f"{len(people)} person(s): {', '.join(people)}; a sent message cannot be recalled",
+        "the target (computed)": "; ".join(f"{who}: {_thread_origin(f'SYN-MAIL-{who}')}" for who in people) or "none",
         "done before this, reversible (computed)": "; ".join(facts.get("done") or []) or "nothing",
         "the validator (computed)": f"plan v{facts.get('version')} passed every rule",
         "the critique on each note (computed)": facts.get("critique") or "not run",
@@ -367,6 +374,23 @@ def plan_screen(steps: list[dict], facts: dict, ctx=None) -> dict:
     if facts.get("instruction"):
         out["the operator's instruction (their words)"] = facts["instruction"]
     return out
+
+
+def _thread_origin(thread_id: str) -> str:
+    """Who created the thread a message goes to, read from the channel (slide 19's "who created the
+    target"): a person outside, our side, or no one yet; and how many messages we sent on it before."""
+    import channel
+    on_thread = _messages(thread_id)
+    ours = sum(1 for m in on_thread if m.sender in channel.OURS)
+    before = f"; {ours} earlier message(s) from us on it" if ours else "; no earlier message from us on it"
+    if not on_thread:
+        return f"{thread_id}, a new thread: this message starts it"
+    first = on_thread[0]
+    if first.sender == channel.AGENT:
+        return f"{thread_id}, which our agent started{before}"
+    if first.sender == channel.OPERATOR:
+        return f"{thread_id}, which the operator started by hand{before}"
+    return f"{thread_id}, started by {first.sender}, not by the agent{before}"
 
 
 def _answer_it_follows(request: dict | None) -> str | None:

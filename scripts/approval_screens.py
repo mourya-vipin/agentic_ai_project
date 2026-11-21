@@ -45,6 +45,7 @@ KIND = {
     "role policy (computed)": "computed: the catalog's role policy",
     "already holds it (computed)": "computed: the identity store",
     "reach (computed)": "computed: the identity store",
+    "the target (computed)": "computed: the directory and the catalog for a grant; the channel's thread for a send",
     "manager's answer (computed)": "computed by code from the manager's reply; the reply itself is the manager's assertion",
     "the manager's reply (their words)": "asserted: the manager's own words, read by code from their thread after our question",
     "the request (computed)": "computed: the request record",
