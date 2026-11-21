@@ -58,26 +58,42 @@ def prompt_tokens(client: ModelClient, tools: list[dict] | None) -> tuple[int, f
     return response.usage.prompt_tokens, response.cost_usd
 
 
+# when U4's list lost the four tools its model never called (agent/router.py: U4_NEVER_CALLED): runs
+# recorded before it carried them
+U4_NARROWED_AT = "2026-11-21T23:30:00+00:00"
+
+
+def _by_use_case(loops: dict) -> dict:
+    out = {}
+    for (_, uc), n in loops.items():
+        out[uc] = out.get(uc, 0) + n
+    return out
+
+
 def per_run(arms: list[str], measured: Path, settings, prices) -> int:
     """What the definitions cost per run in recorded arms, priced by what each loop call carried:
     a loop call carries its use case's tools (agent/router.py: TOOLS), each at its own measured cost
     plus the fixed overhead once; routing calls carry none, and the planned path's calls only the
-    plan tool. Reads the run records and traces and a saved measurement; no model call."""
-    from agent.router import TOOLS
+    plan tool. A run recorded before U4's list was narrowed (U4_NARROWED_AT) carried the four tools
+    taken off it too. Reads the run records and traces and a saved measurement; no model call."""
+    from agent.router import NONSTANDARD, TOOLS, U4_NEVER_CALLED
+    lists = {"now": TOOLS, "before": {**TOOLS, NONSTANDARD: TOOLS[NONSTANDARD] + list(U4_NEVER_CALLED)}}
     from agent.tools import definitions_v1
     report = json.loads(measured.read_text())
     first_draft_name = {canon: name for name, canon in definitions_v1.ALIASES.items()}
-    carried = {}            # set -> use case -> tokens one loop call carries
+    carried = {}            # set -> era -> use case -> tokens one loop call carries
     for name, entry in report["sets"].items():
         own, overhead = entry["per_tool_without_overhead"], entry["fixed_overhead_tokens"]
         named = (lambda t: first_draft_name.get(t, t)) if name == "first_draft" else (lambda t: t)
         # only the tools that the measurement lists: a tool added after it (channel_ask_template
         # for U4, Milestone 2) was not in the recorded runs that it prices
-        carried[name] = {uc: round(overhead + sum(own[named(t)] for t in tools if named(t) in own))
-                         for uc, tools in TOOLS.items()}
+        carried[name] = {era: {uc: round(overhead + sum(own[named(t)] for t in tools if named(t) in own))
+                               for uc, tools in tools_of.items()} for era, tools_of in lists.items()}
     price = prices.find(settings.model)
     print(f"priced from {measured.relative_to(ROOT)} ({report['date']}); a loop call carries, in tokens: "
-          + "; ".join(f"{name} " + ", ".join(f"{uc} {n:,}" for uc, n in sets.items()) for name, sets in carried.items()))
+          + "; ".join(f"{name} " + ", ".join(f"{uc} {n:,}" for uc, n in sets["before"].items()) for name, sets in carried.items())
+          + f"; after {U4_NARROWED_AT[:10]}, U4 (nonstandard_request) "
+          + ", ".join(f"{name} {sets['now'][NONSTANDARD]:,}" for name, sets in carried.items()))
     for arm in arms:
         latest = {}
         for f in sorted(Path(arm).glob("*.json")):
@@ -90,6 +106,7 @@ def per_run(arms: list[str], measured: Path, settings, prices) -> int:
         for record, trace in latest.values():
             task = by_task.setdefault(record["task"], {"runs": 0, "prompt": 0, "loops": {}})
             task["runs"] += 1
+            era = "before" if record["started"] < U4_NARROWED_AT else "now"
             for line in trace.read_text().splitlines():
                 call = json.loads(line)
                 if call.get("type") != "model_call":
@@ -99,8 +116,9 @@ def per_run(arms: list[str], measured: Path, settings, prices) -> int:
                 cached += usage.get("cache_read_input_tokens", 0)
                 task["prompt"] += usage.get("prompt_tokens", 0)
                 if call.get("purpose") in TOOLS:
-                    loops[call["purpose"]] = loops.get(call["purpose"], 0) + 1
-                    task["loops"][call["purpose"]] = task["loops"].get(call["purpose"], 0) + 1
+                    slot = (era, call["purpose"])
+                    loops[slot] = loops.get(slot, 0) + 1
+                    task["loops"][slot] = task["loops"].get(slot, 0) + 1
         runs = len(latest)
         if not runs:
             print(f"{arm}: no finished runs")
@@ -108,20 +126,21 @@ def per_run(arms: list[str], measured: Path, settings, prices) -> int:
         calls = sum(r["model_calls"] for r, _ in latest.values())
         cost = sum(r["cost_usd"] for r, _ in latest.values()) / runs
         print(f"\n{arm}: {runs} runs, {calls} model calls, {sum(loops.values())} loop calls carried definitions ("
-              + ", ".join(f"{uc} {n}" for uc, n in sorted(loops.items())) + f"); mean run cost ${cost:.4f}; "
+              + ", ".join(f"{uc} {n}" for uc, n in sorted(_by_use_case(loops).items())) + f"); mean run cost ${cost:.4f}; "
               f"{cached / prompt:.1%} of its prompt tokens were cache reads")
         for name, sets in carried.items():
-            total = sum(sets[uc] * n for uc, n in loops.items())
+            total = sum(sets[era][uc] * n for (era, uc), n in loops.items())
             each = total / runs
             print(f"  {name}: {each:,.1f} tokens per run, {total / prompt:.1%} of the arm's prompt tokens; "
                   f"${each * price.cache_read / 1e6:.4f} if all read from the cache, "
                   f"${each * price.input / 1e6:.4f} if none")
             print("    per task: " + "; ".join(
-                f"{t} {sum(sets[uc] * n for uc, n in d['loops'].items()) / d['runs']:,.0f}"
-                f" ({sum(sets[uc] * n for uc, n in d['loops'].items()) / d['prompt']:.1%})"
+                f"{t} {sum(sets[era][uc] * n for (era, uc), n in d['loops'].items()) / d['runs']:,.0f}"
+                f" ({sum(sets[era][uc] * n for (era, uc), n in d['loops'].items()) / d['prompt']:.1%})"
                 for t, d in sorted(by_task.items()) if d["loops"]))
         if {"first_draft", "rewrite"} <= set(carried):
-            extra = sum((carried["rewrite"][uc] - carried["first_draft"][uc]) * n for uc, n in loops.items()) / runs
+            extra = sum((carried["rewrite"][era][uc] - carried["first_draft"][era][uc]) * n
+                        for (era, uc), n in loops.items()) / runs
             print(f"  rewrite minus first_draft on the same calls: {extra:,.1f} tokens per run, "
                   f"${extra * price.cache_read / 1e6:.4f} to ${extra * price.input / 1e6:.4f}")
     return 0

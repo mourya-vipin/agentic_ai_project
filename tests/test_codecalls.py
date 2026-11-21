@@ -48,6 +48,12 @@ class CodeCallsTest(ScratchTest):
     def lines(self, kind):
         return [x for x in read_trace(runtime.trace(SID).path) if x["type"] == kind]
 
+    def test_code_run_in_a_run_whose_switch_is_off_is_refused(self):
+        self.offer(NONSTANDARD)                                # U4: no code_calls switch
+        result = self.program('result = 1', NONSTANDARD)
+        self.assertEqual(result.error_class, "protocol")
+        self.assertEqual(self.lines("program"), [])
+
     def test_the_switch_offers_the_program_tool_to_u5_only_when_on(self):
         self.assertIn("code_run", [t["name"] for t in self.offer().tools])
         runtime.configure()                                    # code_calls.operator_review as switches.yaml sets it
@@ -65,7 +71,13 @@ class CodeCallsTest(ScratchTest):
         self.assertNotIn("SYNTHETIC", result.content)          # no request's text came back, only the count
         self.assertEqual(self.lines("program")[-1]["status"], "done")
 
+    def u4_program(self):
+        # a program in U4's run: a context no switch offers (Registry._not_offered refuses code_run there),
+        # used here to test a write and a refusal inside a program
+        return mock.patch.object(self.registry, "_not_offered", return_value=False)
+
     def test_a_write_in_a_program_is_keyed_and_lands_once(self):
+        self.enterContext(self.u4_program())
         self.offer(NONSTANDARD)
         grant = ('call("access_grant", employee_id="SYN-EMP-0031", group_id="SYN-GRP-FINREP-READ", '
                  'request_id="SYN-REQ-0005")\nresult = "done"')
@@ -77,6 +89,7 @@ class CodeCallsTest(ScratchTest):
         self.assertEqual(len([m for m in access.memberships(LEO) if m["group_id"] == "SYN-GRP-FINREP-READ"]), 1)
 
     def test_a_call_the_hook_refuses_is_refused_inside_the_program(self):
+        self.enterContext(self.u4_program())
         self.offer(NONSTANDARD)
         result = self.program('try:\n    call("access_grant", employee_id="SYN-EMP-0031", '
                               'group_id="SYN-GRP-PAYROLL-ADMIN", request_id="SYN-REQ-0005")\n'
