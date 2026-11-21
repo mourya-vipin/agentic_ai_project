@@ -47,11 +47,11 @@ Its benefit was to be **specialisation by tool surface**: the comms role cannot 
 
 ## The split's tests
 
-`tests/test_split.py` on `m2-split`, 14 tests, no tokens:
+`tests/test_split.py` on `m2-split`, 15 tests, no tokens:
 
 - A return that breaks the contract is rejected and traced. That covers nine kinds: a missing field, an unknown status, the spend as the model says it, a search never made, "found" with something undetermined, a candidate that names nothing undetermined, an empty result, the parent's run key, and an extra field.
 - The end-state check fails planted divergent end states: a contractor still holding groups, a missing proposal, a note naming another manager's contractor, a missing note, a note without the disclosure line, and a stranger touched. It also fails a live one: every access role returned, Victor Lam's as a candidate, and the combined end state still lacked his legal hold's proposal (`SplitRolesNoProposal`).
-- Every test task on the branch (t01 to t09, and the long session s01; t10 was added on `main` after the tag) runs to the end with the split on, within the one budget, each check read from the sandbox. Only U6 changes; t06 passes its check as a split.
+- Every test task, t01 to t10 and the long session s01, runs to the end with the split on, within the one budget, each check read from the sandbox (`EveryTaskTest`). Only U6 changes: every other task ends as it does with one agent, and t06 passes its check as a split. t10, the per-action reply, passes its own check with its own model under the split, ending as it does with one agent (`test_t10_passes_its_own_check_with_the_split_on`).
 - The shared budget ends the split (`split_budget`) when it runs out.
 
 ## The pilot
