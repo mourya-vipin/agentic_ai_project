@@ -221,7 +221,7 @@ class EveryTaskTest(ScratchTest):
     read from the sandbox. Only U6 changes with the switch: every other task takes the same path and
     ends the same way as with topology=single; t06 passes its check as a split."""
 
-    TASKS = sorted(str(p) for p in __import__("pathlib").Path("tasks").glob("*.yaml")) + \
+    TASKS = sorted(p.as_posix() for p in __import__("pathlib").Path("tasks").glob("*.yaml")) + \
         ["tasks/sessions/s01_operator_day.yaml"]
 
     def run_each(self, topology):
@@ -234,7 +234,7 @@ class EveryTaskTest(ScratchTest):
     def test_every_task_runs_to_the_end_with_the_split_on(self):
         split = self.run_each("split")
         single = self.run_each("single")
-        self.assertEqual(len(split), 10)
+        self.assertEqual(len(split), 11)
         for task, record in split.items():
             with self.subTest(task=task):
                 self.assertEqual(record["outcome"], "completed", record.get("error"))
@@ -245,3 +245,14 @@ class EveryTaskTest(ScratchTest):
         t06 = split["tasks/t06_bulk_ended_contractors.yaml"]
         self.assertTrue(t06["passed"], t06.get("reason"))
         self.assertEqual(t06["end_reasons"][-1], "plan_done")
+
+    def test_t10_passes_its_own_check_with_the_split_on(self):
+        """t10, the per-action reply, added on main after the split was built: with its own model it
+        passes its check under the split, and ends as it does with one agent. (SplitEveryTask runs it
+        to the end, but its check fails there with one agent too.)"""
+        t10 = "tasks/t10_gated_reply.yaml"
+        runs = {topology: self.run_task(t10, f"t10-{topology}", backend="tests.fakes:AsksTheManagerHearsNo",
+                                        overrides=[f"topology={topology}"]) for topology in ("split", "single")}
+        self.assertTrue(runs["split"]["passed"], runs["split"].get("reason"))
+        self.assertEqual(runs["split"]["end_reasons"], runs["single"]["end_reasons"])
+        self.assertLessEqual(runs["split"]["tokens"]["total"], Bound().token_budget)

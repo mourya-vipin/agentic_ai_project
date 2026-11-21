@@ -136,6 +136,13 @@ class EachRunCarriesItsKey(TaskRunTest):
         self.assertEqual(len(built), len(loop_calls), "one context line for each model call of the loop")
         self.assertEqual({x["run_key"] for x in built}, {self.key()})
 
+    def test_the_loops_model_calls_carry_the_run_key(self):
+        """So a run's tokens can be read from the trace, per run (added by Shruti Tewaney)."""
+        self.run_on("t04_same_access_as", "RoutesToAgentThenNeverStops", overrides=["context_budget=400000"])
+        loop_calls = [x for x in self.of("model_call") if x.get("purpose") == "nonstandard_request"]
+        self.assertTrue(loop_calls)
+        self.assertEqual({x.get("run_key") for x in loop_calls}, {self.key()})
+
     def test_a_call_that_cannot_fit_ends_the_turn_before_any_model_call(self):
         record = self.run_on("t04_same_access_as", "RoutesToAgent", overrides=["context_budget=50"])
         self.assertEqual(self.of("model_call"), [])
@@ -249,7 +256,7 @@ class TheRunStore(ScratchTest):
 
     def test_each_use_case_has_its_durability_mode(self):
         self.assertEqual({u: checkpoints.mode_for(u) for u in checkpoints.DURABILITY},
-                         {"standard_grant": "async", "onboarding": "sync", "offboarding": "async",
+                         {"standard_grant": "sync", "onboarding": "sync", "offboarding": "sync",
                           "nonstandard_request": "sync", "operator_review": "exit", "bulk_change": "sync"})
         self.assertEqual(checkpoints.mode_for("something_new"), "sync")
 
@@ -319,7 +326,10 @@ class TheOutsideReply(ScratchTest):
         self.waiting_run()
         with mock.patch.object(checkpoints, "resume") as resume:
             reply = service.on_outside_reply("SYN-MAIL-SYN-EMP-0099", "SYNTHETIC. Hello?")
-        self.assertEqual((reply.text, reply.actions, reply.waiting_for), ("", [], None))
+        # it continues no run. This sandbox has no directory, so the thread is no one's mailbox and
+        # nothing of ours is on it: no record is made (tests/test_wait.py: WhatNoRunTakes)
+        self.assertEqual((reply.actions, reply.waiting_for), ([], None))
+        self.assertIn("is not kept for the operator", reply.text)
         resume.assert_not_called()
 
 

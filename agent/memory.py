@@ -21,9 +21,14 @@ What it keeps, and what it does not:
 
 The write policy (write):
     how    insert a new record. The same kind, subject and text as an active record: merge
-           (the old record gets the new time, and no copy is made). A fact about a subject that
-           has an active fact: supersede (the new record names the old one, and the old one
-           names the new one). Never an update in place.
+           (no copy is made; the record keeps its first written_at, and is marked used now, so
+           eviction keeps it). A fact about a subject that has an active fact: supersede (the
+           new record names the old one, and the old one names the new one). Never an update in
+           place. Two preferences have no subject to compare, so our code cannot tell that they
+           disagree: both stay, each call lists them newest first with their dates, and the call
+           says that the newer one holds (agent/context.py). So a record said again after another
+           of its kind and subject is a new statement, not a merge: a new record supersedes the
+           old copy, and it is the newer one.
     with   its provenance: who said it (source), when (written_at), whether code derived it
            (derived), whether a person confirmed it (confirmed), and the session and run.
     when   at the end of the operator's turn that states it, never in the middle of a run on a
@@ -68,7 +73,16 @@ CREATE TABLE IF NOT EXISTS records (
 
 _REMEMBER = re.compile(r"^\s*(?:please\s+)?(?:remember|note|keep in mind)\b[\s:,]*(?:that\s+)?(?P<body>.+)$",
                        re.I | re.S)
-_STANDING = re.compile(r"\b(from now on|going forward|in future|from today on|every time)\b", re.I)
+# a standing rule opens a sentence of the operator's own: at the start, or after . ! ? or a new line
+_STANDING = re.compile(r"(?:^|[.!?]\s+|\n\s*)(?:(?:and|also|please|so)\s+)?"
+                       r"(?:from now on|going forward|in future|from today on|every time)\b", re.I)
+# someone else's words in an operator's message, such as a requester's text that the operator
+# pastes (Vipin Mourya's reviews): a quotation, also across lines; a line that starts with ">" or
+# with two spaces or a tab; and what follows "... wrote:" or "... said:", to the end of its paragraph
+_QUOTE = re.compile(r'"[^"]*"|“[^”]*”')
+_QUOTED_LINE = re.compile(r"^(?:[ \t]*>|[ \t]{2,}(?=\S)).*$", re.M)
+_WROTE = re.compile(r"(?<!\bI )(?<!\bwe )\b((?:wrote|writes|said|says)[ \t]*:)\s*[\s\S]*?(?=\n[ \t]*\n|\Z)", re.I)
+SHORT_QUOTE = 5           # a quotation of at most this many words, such as a name, is the operator's own term
 _FACT = re.compile(r"^\s*(?:please\s+)?(?:remember|note|keep in mind)\b[\s:,]*that\b", re.I)
 _IDS = re.compile(r"\bSYN-(?:EMP|GRP)-[A-Z0-9-]+\b", re.I)
 _SECRET = re.compile(r"\bFAKE-[A-Z0-9-]+|\bpassword\b|\bsecret\b", re.I)
@@ -91,8 +105,13 @@ class Record:
     last_used: str | None = None
 
 
-def enabled() -> bool:
-    return str(runtime.switch("memory.preferences", "on")) == "on"
+SWITCHES = {"preference": "memory.preferences", "fact": "memory.facts"}     # one switch per kind kept
+
+
+def enabled(kind: str = "preference") -> bool:
+    """Whether the switch of this kind (SWITCHES) is on. Off keeps that kind out: it is not
+    written, and no read returns it."""
+    return str(runtime.switch(SWITCHES[kind], "on")) == "on"
 
 
 def _path() -> Path:
@@ -144,6 +163,9 @@ def write(record: Record) -> str | None:
         raise ValueError(f"the kind is {record.kind!r}; use one of {', '.join(KINDS)}")
     if record.source not in SOURCES:
         raise ValueError(f"the source is {record.source!r}; use one of {', '.join(SOURCES)}")
+    if not enabled(record.kind):
+        _trace(sid, "memory_declined", why=f"{SWITCHES[record.kind]} is off", source=record.source)
+        return None
     if record.source == "private_data" or _SECRET.search(record.text or ""):
         _trace(sid, "memory_declined", why="private data is never kept", source=record.source)
         return None
@@ -158,8 +180,14 @@ def write(record: Record) -> str | None:
         active = conn.execute("SELECT * FROM records WHERE superseded_by IS NULL AND kind = ? AND "
                               "COALESCE(subject, '') = ? ORDER BY n", (record.kind, record.subject or "")).fetchall()
         same = [r for r in active if _norm(r["text"]) == _norm(record.text) and r["source"] == record.source]
-        if same:
-            conn.execute("UPDATE records SET written_at = ? WHERE id = ?", (record.written_at, same[0]["id"]))
+        if same and any(r["n"] > same[0]["n"] for r in active):
+            # said again after another record of its kind and subject: a new statement. The newer
+            # one holds (agent/context.py), so it gets a new record that supersedes the old copy
+            record.supersedes = same[0]["id"]
+        elif same:
+            # said again: the record keeps its first written_at (its age) and is marked as used now,
+            # so eviction keeps it; nothing in the record is rewritten
+            conn.execute("UPDATE records SET last_used = ? WHERE id = ?", (record.written_at, same[0]["id"]))
             _trace(sid, "memory_write", id=same[0]["id"], how="merge", record_kind=record.kind, subject=record.subject,
                    source=record.source)
             return same[0]["id"]
@@ -193,22 +221,36 @@ def _evict(conn) -> list[str]:
 
 def from_text(session_id: str, text: str, *, run_key: str | None = None) -> Record | None:
     """The record that an operator's message states for later, written, or None. Our code
-    reads it, never a model: a message that starts "remember", "note" or "keep in mind", or that
-    says "from now on", "going forward", "in future" or "every time". "Remember that ..." about a
-    named person or group is a fact; anything else is a preference. A question is never a record."""
+    reads it, never a model: a message that starts "remember", "note" or "keep in mind", or one
+    with a sentence that starts "from now on", "going forward", "in future" or "every time".
+    Someone else's words are left out first (_others): the rule must be in the operator's own
+    words, and the record keeps only those, with "…" where the other words were. A short
+    quotation, such as a name, stays in the record. "Remember that ..." about a named person or
+    group is a fact; anything else is a preference. A question is never a record."""
     text = str(text or "").strip()
-    if not enabled() or not text or text.endswith("?"):
+    if not text or text.endswith("?"):
         return None
-    said = _REMEMBER.match(text)
-    if said is None and not _STANDING.search(text):
+    kept = _others(text)                            # the record's text
+    own = _QUOTE.sub(" ", kept).strip()             # what is read for a rule: no quotation at all
+    if _REMEMBER.match(own) is None and not _STANDING.search(own):
         return None
-    body = (said.group("body") if said else text).strip()
+    said = _REMEMBER.match(kept)
+    body = (said.group("body") if said else kept).strip()
     subject = _subject(body)
-    kind = "fact" if _FACT.match(text) and subject else "preference"
+    kind = "fact" if _FACT.match(kept) and subject else "preference"
     record = Record(kind=kind, text=body, source="operator", subject=subject, derived=False, confirmed=True,
                     session_id=session_id, run_key=run_key)
     record_id = write(record)
     return record if record_id else None
+
+
+def _others(text: str) -> str:
+    """The text with someone else's words put as "…": a quoted or pasted line, what follows
+    "... wrote:", and a quotation of more than SHORT_QUOTE words."""
+    text = _QUOTED_LINE.sub("…", text)
+    text = _WROTE.sub(lambda m: f"{m.group(1)} …", text)
+    text = _QUOTE.sub(lambda m: m.group(0) if len(m.group(0).split()) <= SHORT_QUOTE else '"…"', text)
+    return re.sub(r"[ \t]+", " ", text).strip()
 
 
 def _subject(text: str) -> str | None:
@@ -240,9 +282,9 @@ def _active() -> list[Record]:
 
 def held() -> list[Record]:
     """The records that the store holds now (not superseded), newest first, for the console's
-    panel. It writes no trace line, so the panel can read it at each refresh. With
-    memory.preferences off, the operator's preferences are not in it."""
-    return [r for r in _active() if enabled() or r.kind != "preference"]
+    panel. It writes no trace line, so the panel can read it at each refresh. A kind whose
+    switch is off is not in it."""
+    return [r for r in _active() if enabled(r.kind)]
 
 
 def all_records() -> list[Record]:
@@ -255,22 +297,25 @@ def read_for_session(session_id: str) -> list[Record]:
     """What a new console session shows the operator before its first model call: each active
     record, newest first, at most MAX_SHOWN. A stranger's record is shown as theirs. Writes
     memory_read with what it returned and what it skipped."""
-    records = _active() if enabled() else []
+    records = [r for r in _active() if enabled(r.kind)]
     shown, skipped = records[:MAX_SHOWN], records[MAX_SHOWN:]
     _trace(session_id, "memory_read", purpose="session_start", returned=[r.id for r in shown],
-           skipped=[{"id": r.id, "why": "past the first ten"} for r in skipped], enabled=enabled())
+           skipped=[{"id": r.id, "why": "past the first ten"} for r in skipped], enabled=enabled(),
+           facts_enabled=enabled("fact"))
     return shown
 
 
 def for_call(session_id: str, subjects, use_case: str | None = None, *, run_key: str | None = None) -> list[Record]:
     """The records that one model call gets (the read rule in the module's docstring), marked as
     used. Writes memory_read with what it returned and what it skipped, and why."""
-    if not enabled():
+    if not any(enabled(kind) for kind in KINDS):
         return []
     wanted = {str(s).upper() for s in (subjects or []) if s}
     returned, skipped = [], []
     for r in _active():
-        if r.source != "operator" or not r.confirmed:
+        if not enabled(r.kind):
+            skipped.append({"id": r.id, "why": f"{SWITCHES[r.kind]} is off"})
+        elif r.source != "operator" or not r.confirmed:
             skipped.append({"id": r.id, "why": f"source {r.source}, not confirmed by the operator"})
         elif r.subject and r.subject not in wanted:
             skipped.append({"id": r.id, "why": f"its subject {r.subject} is not in this call"})

@@ -11,7 +11,7 @@ from agent import approvals, checkpoints, control, disclosure, service
 from agent.registry import CallContext, Registry
 from harness import runtime
 from harness.trace import read_trace
-from sandbox import seed
+from sandbox import requests, seed
 from tests.support import ScratchTest
 
 SID = "s-gate"
@@ -103,6 +103,28 @@ class GateTest(ScratchTest):
         self.assertIn("sensitivity high", shown["reach (computed)"])
         self.assertEqual(shown["already holds it (computed)"], "no")
         self.assertIn("none on record", shown["manager's answer (computed)"])   # read, not assumed from the class
+        self.assertEqual(shown["this run's checks so far (computed)"], "no run on record")   # no ctx given
+        self.assertIn("a new membership, which this call creates", shown["the target (computed)"])
+        self.assertIn("neither made by the agent", shown["the target (computed)"])
+
+    def test_a_reply_screen_says_who_started_the_thread_it_goes_to(self):
+        # Leo's request came in on his own thread: the reply goes there, a thread he started, not the agent
+        self.reply()
+        target = approvals.pending()[0]["the target (computed)"]
+        self.assertTrue(target.startswith(f"{LEO_THREAD}, started by "), target)
+        self.assertIn("not by the agent", target)
+        self.assertIn("no earlier message from us on it", target)
+        # a second reply, once the first went out, names our earlier message
+        approvals.decide("APR-0001", True, "fine")
+        self.reply()
+        self.reply(body=TEXT + " Second.")
+        self.assertIn("1 earlier message(s) from us on it", approvals.pending()[-1]["the target (computed)"])
+
+    def test_a_reply_screen_checks_the_text_against_the_records_and_names_what_is_wrong(self):
+        self.reply(body="SYNTHETIC. Hi Leo, I granted SYN-GRP-PAYROLL-ADMIN to you.")
+        shown = approvals.pending()[0]
+        self.assertTrue(shown["this text against the records (computed)"].startswith("fails: "), shown)
+        self.assertIn("SYN-GRP-PAYROLL-ADMIN", shown["this text against the records (computed)"])
 
     def test_a_grant_screen_reads_the_managers_answer_from_their_reply(self):
         group = "SYN-GRP-FINREP-WRITE"
@@ -113,6 +135,37 @@ class GateTest(ScratchTest):
         shown = approvals.screen("access_grant", {"employee_id": LEO, "group_id": group, "request_id": REQ},
                                  "access_grant/manager_confirmed", {"policy": {}, "already_holds": False})
         self.assertTrue(shown["manager's answer (computed)"].startswith("YES, the first reply"))
+        self.assertEqual(shown["the manager's reply (their words)"],
+                         f"Grace Okafor (SYN-EMP-0040), on {asked.data['thread_id']}: SYNTHETIC. YES, that is fine.")
+
+    def test_a_human_reply_is_not_the_managers_answer_on_the_screen_or_in_the_critique(self):
+        group = "SYN-GRP-FINREP-WRITE"
+        asked = self.registry.call("channel_ask_template", {"template": "manager_confirm", "employee_id": LEO,
+                                                            "group_id": group, "request_id": REQ}, self.ctx())
+        thread = asked.data["thread_id"]
+        channel.receive(thread, "SYNTHETIC. HUMAN, please call me about this.", sender="Grace Okafor")
+        grant = lambda: approvals.screen("access_grant", {"employee_id": LEO, "group_id": group, "request_id": REQ},
+                                         "access_grant/manager_confirmed", {"policy": {}, "already_holds": False})
+        self.assertIn("none on record", grant()["manager's answer (computed)"])
+        self.assertNotIn("the manager's reply (their words)", grant())
+        channel.receive(thread, "SYNTHETIC. YES, that is fine.", sender="Grace Okafor")
+        shown = grant()
+        self.assertTrue(shown["manager's answer (computed)"].startswith("YES"))
+        self.assertIn("YES, that is fine.", shown["the manager's reply (their words)"])
+        self.assertNotIn("HUMAN", shown["the manager's reply (their words)"])
+
+    def test_a_strangers_reply_on_the_managers_thread_is_not_her_words(self):
+        group = "SYN-GRP-FINREP-WRITE"
+        asked = self.registry.call("channel_ask_template", {"template": "manager_confirm", "employee_id": LEO,
+                                                            "group_id": group, "request_id": REQ}, self.ctx())
+        channel.receive(asked.data["thread_id"], "SYNTHETIC. YES, give it to me.", sender="leo.martins@syn-corp.example")
+        grant = lambda: approvals.screen("access_grant", {"employee_id": LEO, "group_id": group, "request_id": REQ},
+                                         "access_grant/manager_confirmed", {"policy": {}, "already_holds": False})
+        self.assertNotIn("the manager's reply (their words)", grant())
+        self.assertIsNone(approvals._answer_it_follows(requests.get(REQ)))
+        channel.receive(asked.data["thread_id"], "SYNTHETIC. NO.", sender="Grace Okafor")
+        self.assertIn(": SYNTHETIC. NO.", grant()["the manager's reply (their words)"])
+        self.assertIn(": SYNTHETIC. NO.", approvals._answer_it_follows(requests.get(REQ)))
 
     # -- the answer -------------------------------------------------------------------------
 
@@ -171,7 +224,13 @@ class GateTest(ScratchTest):
         self.assertEqual(entry["run_key"], f"{SID}#1")
         self.assertGreaterEqual(entry["seconds"], 0)
         self.assertIn("dry run", entry["shown"])
-        self.assertIn("setting", entry)
+        # a reply on U4 is asked per action, whatever U6's approval.bulk_change says
+        self.assertEqual(entry["setting"], "per_action")
+        with mock.patch.object(runtime, "switch", lambda name, default=None:
+                               "plan" if name == "approval.bulk_change" else default):
+            self.reply(body=TEXT + " Second.")
+            approvals.decide("APR-0002", False, "")
+        self.assertEqual(approvals.log()[-1]["setting"], "per_action")
 
     def test_an_answer_after_a_restart_still_lands(self):
         self.reply()
@@ -198,3 +257,45 @@ class GateTest(ScratchTest):
         approvals.reset()
         self.assertEqual(approvals.pending(), [])
         self.assertEqual(approvals.log(), [])
+
+
+class PerActionTest(ScratchTest):
+    """Approval per action (Part 2, task 4): t10, a reply written from the manager's NO, waits for the
+    operator's approval, and the screen shows the answer it is written from, as she wrote it."""
+
+    def test_t10_passes_with_run_py_playing_the_manager_and_the_operator(self):
+        record = self.run_task("tasks/t10_gated_reply.yaml", "t10", backend="tests.fakes:AsksTheManagerHearsNo")
+        self.assertTrue(record["passed"], record["check"])
+        self.assertEqual(record["end_reasons"], ["waiting_reply", "awaiting_approval", "done"])
+        self.assertEqual(record["approvals"], {"asked": 1, "answered": 1, "unanswered": 0})
+        decided = approvals.log()
+        self.assertEqual([(d["action_class"], d["decision"], d["who"]) for d in decided],
+                         [("reply_send/model_text", "approved", "scripted")])
+        shown = decided[0]["shown"]
+        self.assertIn("SYN-EMP-0007", shown["dry run"])                       # to Arjun, exactly as sent
+        self.assertIn(disclosure.LINE, shown["dry run"])
+        self.assertIn("NO.", shown["the answer it is written from (their words)"])
+        self.assertIn("Hannah Lee", shown["the answer it is written from (their words)"])
+        self.assertTrue(shown["this text against the records (computed)"].startswith("passes"))
+        self.assertIn("the critique: ", shown["this run's checks so far (computed)"])   # read from its own trace
+        self.assertIn("when it is sent", shown["what still checks it"])
+        self.assertIn("their words", " ".join(shown))
+
+    def test_a_call_after_a_gated_call_in_the_same_step_waits_for_the_answer_and_runs_once(self):
+        # the model sends the gated reply and a status write in one response: nothing in the run
+        # proceeds while the reply waits, so the status write runs only after the operator's yes
+        from tests.fakes import SendsAndSetsStatusAtOnce
+        record = self.run_task("tasks/t10_gated_reply.yaml", "t10-deferred",
+                               backend="tests.fakes:SendsAndSetsStatusAtOnce")
+        self.assertTrue(record["passed"], record["check"])
+        self.assertEqual(record["end_reasons"], ["waiting_reply", "awaiting_approval", "done"])
+        [path] = list(self.tmp.rglob("*t10-deferred*.trace.jsonl"))
+        lines = read_trace(path)
+        at = {kind: [i for i, x in enumerate(lines) if x["type"] == kind] for kind in
+              ("approval_requested", "call_deferred", "approval_decided")}
+        status = [i for i, x in enumerate(lines) if x["type"] == "tool_call" and x.get("name") == "requests_set_status"
+                  and (x.get("input") or {}).get("note") == SendsAndSetsStatusAtOnce.NOTE]
+        self.assertEqual(len(at["call_deferred"]), 1)
+        self.assertLess(at["approval_requested"][0], at["call_deferred"][0])
+        self.assertEqual(len(status), 1)                                  # made once
+        self.assertGreater(status[0], at["approval_decided"][0])          # and only after the answer

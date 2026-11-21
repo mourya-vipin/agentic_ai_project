@@ -53,10 +53,13 @@ def operator_turn(session_id: str, text: str) -> Reply:
       1. A command of the operator (/stop, /cancel, /resume, /rollback) gets its answer
          from agent/commands.py. No model sees it, and it does not go into the conversation.
       2. A limit that the message lifts or states becomes a rule that the hook reads before
-         each call (policy/limits.py). The reply starts with what our code recorded.
+         each call (policy/limits.py). The reply starts with what our code recorded. The
+         router gets the recorded rule as a fact, so the rule alone is not taken for a task.
       3. If a run of the session is live in this process, the message goes to the inbox
-         (agent/inbox.py): it adds to the run's task, replaces it, waits, or is refused.
-         Otherwise the router sends the message to its path.
+         (agent/inbox.py): it adds to the run's task, replaces it, waits, or is refused. If a
+         run waits for a stranger's reply or an approval, a message that adds to its task is
+         kept for it, and one that replaces it ends it and starts a fresh run
+         (inbox.post_to_waiting). Otherwise the router sends the message to its path.
       4. At the end of the turn, a preference or a fact that the message states for later is
          kept, with its source and age (agent/memory.py). The reply ends with what was kept.
     The turn writes the async checkpoints before it replies, so that the operator never
@@ -65,14 +68,24 @@ def operator_turn(session_id: str, text: str) -> Reply:
         command = commands.handle(session_id, text)
         if command is not None:
             return command
-        recorded = _limits(session_id, text)
+        recorded, rule = _limits(session_id, text)
         live = inbox.live_run(session_id)
+        waiting = inbox.waiting_run(session_id) if live is None else None
+        way, said = inbox.post_to_waiting(session_id, text, waiting) if waiting is not None else (None, None)
         if live is not None:
             reply = inbox.post(session_id, text, live)
             session.add(session_id, "operator", text)
             session.add(session_id, "agent", reply.text)
+        elif said is not None:                   # it adds to the task of a run that waits
+            reply = said
+            session.add(session_id, "operator", text)
+            session.add(session_id, "agent", reply.text)
+        elif way == inbox.REPLACE:               # it replaced a waiting run's task: a fresh run takes it
+            routed = router.handle_operator(session_id, text, rule=rule)
+            reply = Reply("\n".join([router._what_it_did(waiting.run_key).text, routed.text]), routed.actions,
+                          routed.waiting_for)
         else:
-            reply = router.handle_operator(session_id, text)
+            reply = router.handle_operator(session_id, text, rule=rule)
         kept = memory.from_text(session_id, text)
     finally:
         checkpoints.flush()
@@ -82,10 +95,11 @@ def operator_turn(session_id: str, text: str) -> Reply:
     return Reply("\n".join([*recorded, reply.text, *after]).strip(), reply.actions, reply.waiting_for)
 
 
-def _limits(session_id: str, text: str) -> list[str]:
+def _limits(session_id: str, text: str) -> tuple[list[str], str | None]:
     """Lift, then record, the limits that the message gives. A message can lift the old
-    rules and state a new one, and the new rule stays. One line for each change."""
-    lines = []
+    rules and state a new one, and the new rule stays. One line for each change, and the
+    new rule as the router reads it (or None)."""
+    lines, stated = [], None
     lifted = limits.lift_from_text(session_id, text)
     if lifted:
         lines.append(f"Rules lifted: {', '.join(lifted)}.")
@@ -93,33 +107,118 @@ def _limits(session_id: str, text: str) -> list[str]:
     if rule is not None:
         until = "until you lift it" if rule.until == limits.OPERATOR_LIFTS else f"until {rule.until}"
         lines.append(f'Rule {rule.id} is recorded. It holds {until}: "{rule.text}"')
-    return lines
+        stated = f'rule {rule.id}, which holds {until}: "{rule.text}"'
+    return lines, stated
 
 
 def on_outside_reply(thread_id: str, text: str) -> Reply:
-    """A stranger's message on this thread, delivered here once.
-
-    The message is stored, and this returns an empty Reply until you build the
-    outside exchange, so a message typed on the threads page is ignored. Once you
-    build it, the agent asks on the thread, ends its turn with
-    Reply(waiting_for=thread_id), and carries on here when the answer arrives,
-    finding the work that waits on this thread. Do not wait for `text` again.
+    """A stranger's message on this thread, delivered here once. The channel has stored it.
 
     Owner: Aman Panigrahi. The run that waits for a reply on this thread continues from
     its checkpoint (checkpoints.resume), in this process or after a restart. The notes
-    mark the thread as answered (agent/notes.py). If no run waits on the thread, the
-    message stays in the channel, and the reply is empty."""
+    mark the thread as answered (agent/notes.py). A message goes to the operator instead,
+    as a pending record on /pending and the queue (_for_the_operator), when its first word is
+    HUMAN, a request for a person, or when no run waits on the thread: before, such a
+    message stayed in the channel and no one was told. A run that a stop holds while it waits
+    still waits on the thread, so its reply goes to checkpoints.resume, which refuses it, and
+    /resume reads the thread. A reply that lands after the run's deadline ends the run
+    (reply_deadline, as the operator's next turn would) and goes to the operator instead."""
     run = next((cp for cp in checkpoints.waiting("reply") if (cp.waiting_for or {}).get("thread_id") == thread_id),
                None)
+    from policy.hook import asks_for_a_person
+    if asks_for_a_person(text):
+        return _for_the_operator(thread_id, text, run, "asks for a person")
+    if run is not None and _past_its_deadline(run):
+        # the deadline is checked here too, not only at the operator's next turn: a reply that
+        # lands after it ends the run reply_deadline and goes to the operator, never into the run
+        router._past_deadline(run.session_id)
+        notes.thread_answered(run.session_id, thread_id)
+        return _for_the_operator(thread_id, text, None, "came after its run's deadline")
     session_id = run.session_id if run is not None else _this_session()
     if session_id:
         notes.thread_answered(session_id, thread_id)
     if run is None:
-        return Reply()
+        return _for_the_operator(thread_id, text, None, "has no run that waits for it")
     try:
         return checkpoints.resume(run.run_key, {"kind": "reply", "thread_id": thread_id, "text": text})
     finally:
         checkpoints.flush()
+
+
+def _past_its_deadline(run) -> bool:
+    """Whether the run waited for its reply past its deadline, on the sandbox's clock."""
+    from sandbox import clock
+    deadline = (run.waiting_for or {}).get("deadline")
+    return bool(deadline) and clock.now() > deadline
+
+
+def _for_the_operator(thread_id: str, text: str, run, why: str) -> Reply:
+    """A stranger's message that no run takes, kept for the operator as a pending record
+    ("outside_message"): /pending and the queue show it until the operator marks it done or
+    dismisses it. A run that waits on the thread keeps waiting. So that a stranger cannot fill
+    /pending (Vipin Mourya's review):
+
+        which threads   a thread that we wrote on, a request's own thread, or the mailbox of a
+                        person in the directory (SYN-MAIL-<employee ID>). A message on any other
+                        thread stays on the threads page, and no record is made.
+        how many        one open record for each thread and reason. A later message joins it:
+                        the thread holds every message, and the reply names the record.
+        the sender      as the message gives it: our code does not check the address, and the
+                        queue says so.
+
+    The key is the message's ID, so the same message twice is one record. If the thread does not
+    have the message, the key comes from the text."""
+    import hashlib
+
+    import channel
+    from sandbox import db, directory, pending, requests
+    on_thread = channel.messages(thread_id)
+    message = next((m for m in reversed(on_thread) if m.sender not in channel.OURS), None)
+    request = (requests.get((run.findings or {}).get("request_id")) if run is not None else None) \
+        or requests.by_thread(thread_id)
+    traced = run.session_id if run is not None else _this_session()
+    if not _known_thread(thread_id, on_thread, run, request):
+        if traced:
+            runtime.trace(traced).event("outside_not_kept", thread_id=thread_id, why="not a thread of ours")
+        return Reply(f"Nothing of ours is on {thread_id}, and it is no one's mailbox in the directory, so the "
+                     "message stays on the threads page and is not kept for the operator.")
+    waits = f" Run {run.run_no} still waits for a reply on {thread_id}." if run is not None else ""
+    joined = next((p for p in pending.open_items("outside_message")
+                   if p["thread_id"] == thread_id and p["reason"] == why), None)
+    if joined is not None:
+        if traced:
+            runtime.trace(traced).event("outside_for_operator", thread_id=thread_id, pending_id=joined["id"],
+                                        why=why, joined=True, run_key=run.run_key if run is not None else None)
+        return Reply(f"The message on {thread_id} {why}. It joins {joined['id']}, which already waits for the "
+                     f"operator on /pending; the thread has every message.{waits}")
+    sender = directory.by_email(message.sender) if message is not None else None
+    which = message.id if message is not None else "text-" + hashlib.sha256((text or "").encode()).hexdigest()[:12]
+    pid = pending.create("outside_message", request_id=request["id"] if request else None,
+                         employee_id=sender["id"] if sender else None, key=f"outside-{thread_id}-{which}",
+                         stamp=db.current_stamp(), thread_id=thread_id, body=text, reason=why)
+    if traced:          # the threads page has no session: the pending record is what the operator reads
+        runtime.trace(traced).event("outside_for_operator", thread_id=thread_id, pending_id=pid, why=why,
+                                    run_key=run.run_key if run is not None else None)
+    return Reply(f"The message on {thread_id} {why}, so it waits for the operator on /pending as {pid}.{waits}")
+
+
+def _known_thread(thread_id: str, on_thread: list, run, request: dict | None) -> bool:
+    """Whether a message on this thread can become a pending record (_for_the_operator)."""
+    import channel
+    from sandbox import directory
+    if run is not None or request is not None or any(m.sender in channel.OURS for m in on_thread):
+        return True
+    return thread_id.startswith("SYN-MAIL-") and directory.get_employee(thread_id.removeprefix("SYN-MAIL-")) is not None
+
+
+def on_start() -> None:
+    """What the app does once, at start-up (app/main.py: lifespan). A claim on a request lives
+    only within one turn of one process (router.process_requests releases it at the end). So a
+    claim found at start-up is from a process that stopped during a turn, such as a kill before
+    `make serve`, and our code releases it. Before, that request stayed "another console session
+    is working on it" until `make app` reset the sandbox (Vipin Mourya's review)."""
+    from sandbox import requests
+    requests.release_all()
 
 
 # What the console's panel says of each status, and the commands that it offers for it.

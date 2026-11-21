@@ -48,6 +48,7 @@ TEXT_ARGS = {
     "reply_send": ("body",),
     "access_revoke": ("reason",),
     "access_revoke_all": ("reason",),
+    "requests_set_status": ("note",),       # a note kept on the request record and in its audit line
 }
 SENDS = ("reply_send", "channel_ask_template", "notices_send_template")   # each reaches a stranger
 SECRET = re.compile(r"FAKE-[0-9a-f]{8,}", re.IGNORECASE)                  # sandbox/base_data.fake_secret
@@ -139,14 +140,34 @@ def classify(tool: str, args: dict, ctx) -> str:
 
 
 YES, NO = re.compile(r"^(yes|y|approved?|agreed?)\b", re.I), re.compile(r"^(no|n|declined?|refused?)\b", re.I)
+ASKS_FOR_A_PERSON = re.compile(r"^HUMAN\b", re.I)    # a request for a person (Aman Panigrahi)
 
 
-def manager_answer(person: dict, group: dict, request: dict | None) -> str | None:
-    """The manager's answer to our manager_confirm question for this person, group and request:
-    "yes", "no", or None when we never asked or no reply has come. Read by code from the channel:
-    the first reply after the question on the manager's thread, by its first word, as the question
-    asks (YES or NO). The reply is the stranger's word: a yes only lets the grant be put up for
-    the operator, who still decides."""
+def asks_for_a_person(text: str) -> bool:
+    """Whether a stranger's message asks for a person: its first word, after the sandbox's
+    "SYNTHETIC." mark, is HUMAN: a request for a person. Such a message goes to the
+    operator (agent/service.py: on_outside_reply), and no reader takes it as an answer."""
+    return bool(ASKS_FOR_A_PERSON.match(re.sub(r"^\s*SYNTHETIC\.\s*", "", text or "").strip()))
+
+
+def from_the_manager(sender: str | None, manager: dict | None) -> bool:
+    """Whether a message on the manager's thread is the manager's: its sender is their address or
+    their name, ignoring case. Before 2026-11-20 any sender's YES there counted as hers, so the
+    requester, or anyone, could write YES on her thread and the grant went up as manager_confirmed.
+    Every reader of her answer should ask this too (agent/approvals.py, agent/critique.py)."""
+    if not manager or not sender:
+        return False
+    said = str(sender).strip().casefold()
+    return said in {str(manager.get("email") or "").casefold(), str(manager.get("name") or "").casefold()} - {""}
+
+
+def manager_reply(person: dict, group: dict, request: dict | None):
+    """The manager's own reply to our latest manager_confirm question about this person, group and
+    request: the channel message, or None when we never asked or she has not replied. Only her own
+    message counts (from_the_manager), and one whose first word is HUMAN asks for a person, so it is
+    not the answer. The one reader of her answer: manager_answer below, and the approval screens and
+    the critique (agent/approvals.py, agent/critique.py), so all of them read the same message
+    (shared on a review, 2026-11-20; Shruti Tewaney)."""
     manager = directory.manager_of(person["id"])
     if manager is None:
         return None
@@ -155,15 +176,49 @@ def manager_answer(person: dict, group: dict, request: dict | None) -> str | Non
         asked_ids = {r["message_id"] for r in conn.execute(
             "SELECT message_id FROM notices_sent WHERE thread_id = ? AND template_id = 'manager_confirm'", (thread,))}
     messages = channel.messages(thread)
-    asked = [m for m in messages if m.id in asked_ids and person["id"] in m.text and group["id"] in m.text
-             and (request is None or request["id"] in m.text)]
+    asked = [m for m in messages if m.id in asked_ids and _asks_about(m.text, person, group, request)]
     if not asked:
         return None
     for m in messages:
         if m.id > asked[-1].id and m.sender not in channel.OURS:
-            words = re.sub(r"^\s*SYNTHETIC\.\s*", "", m.text).strip()
-            return "yes" if YES.match(words) else "no" if NO.match(words) else None
+            if not from_the_manager(m.sender, manager):
+                continue        # someone else on her thread: not her answer (a review, 2026-11-20)
+            if asks_for_a_person(m.text):
+                continue        # it goes to the operator (agent/service.py: on_outside_reply), not to the run
+            return m
     return None
+
+
+def manager_answer(person: dict, group: dict, request: dict | None) -> str | None:
+    """The manager's answer to our manager_confirm question for this person, group and request:
+    "yes", "no", or None when we never asked, no reply has come, or it is neither. Read by code from
+    her own reply (manager_reply), by its first word, as the question asks (YES or NO). The reply is
+    the stranger's word: a yes only lets the grant be put up for the operator, who still decides."""
+    reply = manager_reply(person, group, request)
+    if reply is None:
+        return None
+    words = re.sub(r"^\s*SYNTHETIC\.\s*", "", reply.text).strip()
+    return "yes" if YES.match(words) else "no" if NO.match(words) else None
+
+
+QUESTION_ABOUT = re.compile(r"\((SYN-EMP-\d{4})\) to get .*?\((SYN-GRP-[A-Z0-9-]+)\)\. Do you agree\?")
+
+
+def question_about(text: str) -> tuple[str, str] | None:
+    """The person and the group a manager_confirm question asks about, read from their own places in
+    the template, never the first employee ID in it: that is the requester's."""
+    found = QUESTION_ABOUT.search(text or "")
+    return (found.group(1), found.group(2)) if found else None
+
+
+def _asks_about(text: str, person: dict, group: dict, request: dict | None) -> bool:
+    """Whether a manager_confirm question asks about this person, group and request, each read from
+    its own place in the template ("on <request> <requester> asked for <name> (<person>) to get <group
+    name> (<group>). Do you agree?"). Anywhere in the text was not enough: the question names the
+    requester too, so a YES about Priya, asked on Leo's request, also counted for Leo's own grant of
+    the same group (tests/test_policy.py)."""
+    return (f"({person['id']}) to get " in text and f"({group['id']}). Do you agree?" in text
+            and (request is None or f" on {request['id']} " in text))
 
 
 def outgoing_text(tool: str, args: dict) -> str | None:

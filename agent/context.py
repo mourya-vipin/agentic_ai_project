@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from harness import runtime
@@ -41,7 +42,7 @@ OWN_STEPS_ONLY = ("executor",)
 DEFAULT_BUDGET = 8000
 DEFAULT_THRESHOLD = 4000
 KEEP_STEPS = 2                       # the latest steps, kept word for word through a compaction
-MAX_IDS = 12
+MAX_IDS = 40                         # a cleared result's IDs; past it, the note says how many more it held
 IDS = re.compile(r"\bSYN-[A-Z]+-[A-Z0-9-]+\b")
 BUDGET_UNFIT = "budget_unfit"        # the end reason when a call cannot fit even after compaction
 
@@ -69,11 +70,28 @@ def budget() -> int:
     return int(value)
 
 
+# the brackets our code opens its own lines with; a stranger's text may not open one. A memory
+# record's line opens "[M1, preference, from the operator, ..." (agent/memory.py: as_line)
+_OUR_MARKERS = re.compile(r"\[(?=\s*(?:from\b|notes kept\b|summary of the earlier\b|memory from\b|cleared to save room\b"
+                          r"|M\d+\s*,\s*(?:preference|fact)\b))", re.I)
+
+
+def _plain(text: str) -> str:
+    """The text with look-alike characters folded (a fullwidth bracket to "[") and invisible format
+    characters (a zero-width space) taken out, so a bracket cannot hide from _OUR_MARKERS (a review,
+    2026-11-20). Only the text the model reads changes; the channel keeps the message as sent."""
+    folded = unicodedata.normalize("NFKC", text)
+    return "".join(c for c in folded if unicodedata.category(c) != "Cf")
+
+
 def label(stranger: dict) -> str:
-    """A stranger's message as the model reads it: theirs, never the operator's."""
+    """A stranger's message as the model reads it: theirs, never the operator's. A bracket in their text
+    that would open one of our code's lines ("[from the operator] ...") is turned into a parenthesis, so
+    a reply cannot pass itself off as the operator's turn or our notes (tests/test_context.py)."""
     sender = stranger.get("sender") or "outside"
     thread = stranger.get("thread_id") or "?"
-    return f"[from {sender} on {thread}, not the operator] {stranger.get('text', '')}"
+    text = _OUR_MARKERS.sub("(", _plain(str(stranger.get("text", ""))))
+    return f"[from {sender} on {thread}, not the operator] {text}"
 
 
 def loading() -> str:
@@ -103,6 +121,22 @@ def threshold() -> int:
     return int(runtime.switch("compaction_threshold", DEFAULT_THRESHOLD))
 
 
+def room(system, tools) -> int:
+    """The tokens of conversation a call can carry: the budget less what every call of its kind
+    carries (its system prompt and definitions)."""
+    return budget() - tokens(system) - tokens(tools)
+
+
+def limit(system, tools, kept: int = 0) -> int:
+    """Where compaction starts for this call: compaction_threshold, or the call's room less `kept`
+    if that is lower, so that a compacted call always fits (Part 1, task 6). With Pass 3's enums U4
+    carries about 4,500 tokens of prompt and definitions, which leaves 3,500, below the threshold of
+    4,000. `kept` is what the call carries besides its conversation and must keep: the notes and a
+    stranger's reply. Without it, a conversation just under the room left the notes no place, and
+    the notes were left out where compaction should have run (s01-compaction, every run)."""
+    return min(threshold(), room(system, tools) - kept)
+
+
 def _blocks(message: dict) -> list:
     content = message.get("content")
     return content if isinstance(content, list) else []
@@ -114,14 +148,45 @@ def _tool_names(messages: list[dict]) -> dict[str, str]:
 
 
 def _ids_in(text: str) -> list[str]:
-    return list(dict.fromkeys(IDS.findall(str(text or ""))))[:MAX_IDS]
+    return list(dict.fromkeys(IDS.findall(str(text or ""))))
+
+
+def _records(content) -> list[list[str]] | None:
+    """A result that lists records (a JSON object with a list of objects): each record's IDs, in order."""
+    try:
+        data = json.loads(content) if isinstance(content, str) else None
+    except ValueError:
+        return None
+    rows = next((v for v in data.values() if isinstance(v, list) and v and all(isinstance(r, dict) for r in v)),
+                None) if isinstance(data, dict) else None
+    return [_ids_in(json.dumps(r)) for r in rows] if rows else None
 
 
 def _cleared(block: dict, name: str) -> dict:
-    """A tool result shortened to the IDs it held, which the agent can fetch again."""
-    ids = _ids_in(block.get("content"))
+    """A tool result shortened to the IDs it held, which the agent can fetch again. A list of records
+    keeps each record's IDs together ("SYN-REQ-0006: SYN-MSG-T07F, SYN-EMP-0120"), so the agent still
+    knows which request is whose. Every ID is named, up to MAX_IDS; past that, the note says how many
+    more there were, so a list is never cut without a word. In m2-build-t07_unusual_review-s01-295134:46
+    the day's six requests held 18 IDs, the note named the first 12 as one list, and the answer missed
+    SYN-REQ-0006, whose IDs were the ones left out."""
+    content = block.get("content")
+    ids, records = _ids_in(content), _records(content)
+    shown, parts = 0, []
+    if records:
+        for record in records:
+            if not record or shown + len(record) > MAX_IDS:
+                break
+            parts.append(record[0] + (f": {', '.join(record[1:])}" if len(record) > 1 else ""))
+            shown += len(record)
+        named = "; ".join(parts)
+    else:
+        named = ", ".join(ids[:MAX_IDS])
+        shown = min(len(ids), MAX_IDS)
+    more = len(ids) - shown
     text = (f"[cleared to save room: the result of {name}"
-            + (f", which named {', '.join(ids)}" if ids else "") + "; call the tool again if you need it]")
+            + (f", which named {named}" if named else "")
+            + (f" and {more} more IDs not listed here; call the tool again to see them all]" if more > 0
+               else "; call the tool again if you need it]"))
     return {**block, "content": text}
 
 
@@ -164,10 +229,13 @@ def _summarize_with_model(session_id: str, text: str) -> str:
     return (response.text or "").strip()
 
 
-def compact(messages: list[dict], *, session_id: str, run_key: str | None, summarize=None) -> tuple[list[dict], list[str]]:
+def compact(messages: list[dict], *, session_id: str, run_key: str | None, summarize=None,
+            past: int | None = None) -> tuple[list[dict], list[str]]:
     """Lecture 2, slide 31: first clear old tool results (no model call); if the conversation is still
     past the threshold, summarize the older turns with a model call. The task (the first message) is
-    never summarized, and the last KEEP_STEPS steps stay word for word. Returns (messages, stages run)."""
+    never summarized, and the last KEEP_STEPS steps stay word for word. `past` is where compaction
+    starts (limit(); compaction_threshold when not given). Returns (messages, stages run)."""
+    past = threshold() if past is None else past
     if len(messages) < 2:
         return messages, []
     trace, stages = runtime.trace(session_id), []
@@ -179,7 +247,7 @@ def compact(messages: list[dict], *, session_id: str, run_key: str | None, summa
     if cleared != messages:
         stages.append("cleared")
         messages = cleared
-    if tokens(messages) > threshold() and cut > 1:
+    if tokens(messages) > past and cut > 1:
         older = messages[1:cut]
         summary = (summarize or (lambda text: _summarize_with_model(session_id, text)))(_transcript(older))
         task = messages[0]
@@ -190,7 +258,7 @@ def compact(messages: list[dict], *, session_id: str, run_key: str | None, summa
         stages.append("summarized")
     if stages:
         trace.event("compaction", run_key=run_key, stages=stages, tokens_before=before, tokens_after=tokens(messages),
-                    threshold=threshold(), kept_steps=KEEP_STEPS)
+                    threshold=past, kept_steps=KEEP_STEPS)
     return messages, stages
 
 
@@ -210,7 +278,8 @@ def _memory_text(memory: list | None) -> str:
     for r in memory or []:
         get = r.get if isinstance(r, dict) else (lambda k, r=r: getattr(r, k, None))
         lines.append(f"- [{get('kind')}, from {get('source')}, written {get('written_at')}] {get('text')}")
-    return ("[Memory from earlier sessions, each with its source and age]\n" + "\n".join(lines)) if lines else ""
+    return ("[Memory from earlier sessions, each with its source and age, newest first; where two disagree, "
+            "the newer one holds]\n" + "\n".join(lines)) if lines else ""
 
 
 def assemble(kind: str, *, system: str, session_id: str, run_key: str | None, task: str | None,
@@ -223,7 +292,9 @@ def assemble(kind: str, *, system: str, session_id: str, run_key: str | None, ta
            the operator or the request gave it) and the current step (the latest turn and its results)
         2. then the latest tool results, word for word (the last KEEP_STEPS steps)
         3. then the notes and memory, at the end of the call
-        4. older turns are shortened: compaction past compaction_threshold clears their tool results
+        4. older turns are shortened: compaction past compaction_threshold (or past the call's room, the
+           budget less its system prompt, definitions, notes and stranger's reply, if that is lower)
+           clears their tool results
            to the IDs they held (large record sets go in only as IDs the agent can fetch again), then
            summarizes them with a model call
         5. still over the budget: memory is left out, then the notes; and if the call still cannot fit,
@@ -271,10 +342,13 @@ def assemble(kind: str, *, system: str, session_id: str, run_key: str | None, ta
         if memory:
             outside.append(("memory", _memory_text(memory), "memory"))
 
-    # 4. compaction, past the threshold
+    # 4. compaction, past the threshold, or past the call's room if that is lower; the room keeps a
+    # place for the notes and a stranger's reply, which come before compaction (memory goes first)
     compacted = False
-    if tokens(messages) > threshold():
-        messages, stages = compact(messages, session_id=session_id, run_key=run_key, summarize=summarize)
+    kept = sum(tokens(json.dumps(text)) for what, text, _ in outside if what != "memory")
+    past = limit(system, tools, kept)
+    if tokens(messages) > past:
+        messages, stages = compact(messages, session_id=session_id, run_key=run_key, summarize=summarize, past=past)
         compacted = bool(stages)
 
     # 5. still over the budget: leave out memory, then the notes (a stranger's reply is the current step)

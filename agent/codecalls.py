@@ -10,7 +10,9 @@ of calling the tools one at a time:
 The program runs in a process of its own (python -I -S, an empty environment, a scratch folder as
 its working directory, a CPU limit and a wall-clock limit). It has no import, no open(), no
 network and no names starting with an underscore; the checks below stop a program that reaches for
-them before it runs. Its one way out is call(tool, **args), which comes back to this process and
+them before it runs. Under them, a second wall in the child itself: an audit hook (sys.addaudithook,
+which cannot be removed) refuses every file open, socket, process and new module once the program
+starts, so a program that got past the checks still reaches nothing but call(). Its one way out is call(tool, **args), which comes back to this process and
 goes through the registry like any other call: the boundary, the hook (origin "program"), the key
 for a write, the MCP server and the call record. Only the program's final `result` enters the
 model's context; every intermediate result stays in the trace.
@@ -40,14 +42,14 @@ BANNED_NAMES = {"open", "exec", "eval", "compile", "__import__", "globals", "loc
                 "delattr", "input", "breakpoint", "help", "exit", "quit", "memoryview", "type", "object", "super",
                 "classmethod", "staticmethod", "property"}
 BANNED_ATTRS = {"gi_frame", "f_globals", "f_locals", "f_builtins", "f_back", "tb_frame", "cr_frame", "ag_frame",
-                "func_globals", "mro"}
+                "func_globals", "mro", "format", "format_map"}     # "{0.__globals__}".format(x) reads attributes
 SAFE_BUILTINS = ("abs", "all", "any", "bool", "dict", "enumerate", "filter", "float", "frozenset", "int", "isinstance",
                  "len", "list", "map", "max", "min", "print", "range", "reversed", "round", "set", "sorted", "str",
                  "sum", "tuple", "zip", "ValueError", "KeyError", "TypeError", "Exception")
 
 # the child: reads the program, runs it with only call() and SAFE_BUILTINS, one JSON line per message
 RUNNER = r'''
-import json, sys, traceback
+import json, sys, traceback, linecache
 _out, _in = sys.stdout, sys.stdin
 def _send(o):
     _out.write(json.dumps(o, default=str) + "\n"); _out.flush()
@@ -64,8 +66,21 @@ b = __builtins__ if isinstance(__builtins__, dict) else vars(__builtins__)
 safe = {n: b[n] for n in start["builtins"]}
 g = {"__builtins__": safe, "call": call, "ToolFailed": ToolFailed}
 sys.stdout = sys.stderr      # print() inside the program never reaches the protocol
+code = compile(start["program"], "<program>", "exec")
+# the second wall, in the interpreter, under the code check: from here on the process may open no
+# file, make no socket, start no process and load no module it has not loaded already. An audit hook
+# cannot be removed once added, so a program that got past the check still reaches nothing
+DENIED = ("open", "socket.", "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork",
+          "os.forkpty", "os.kill", "os.remove", "os.rename", "os.mkdir", "os.rmdir", "os.chdir", "os.listdir",
+          "os.scandir", "os.truncate", "os.link", "os.symlink", "shutil.", "ctypes.", "urllib.", "http.",
+          "ftplib.", "smtplib.", "webbrowser.", "pty.", "sys.addaudithook", "sys._getframe", "code.__new__")
+loaded = frozenset(sys.modules)
+def _wall(event, args):
+    if event.startswith(DENIED) or (event == "import" and args[0] not in loaded):
+        raise PermissionError(f"a program may not do {event}")
+sys.addaudithook(_wall)
 try:
-    exec(compile(start["program"], "<program>", "exec"), g)
+    exec(code, g)
     _send({"done": g.get("result")})
 except BaseException as exc:
     line = next((f.lineno for f in reversed(traceback.extract_tb(exc.__traceback__)) if f.filename == "<program>"), None)
@@ -92,7 +107,9 @@ def check(program: str) -> list[str]:
                             + (": it cannot read or write files" if node.id == "open" else ""))
         elif isinstance(node, ast.Attribute) and (node.attr.startswith("_") or node.attr in BANNED_ATTRS):
             problems.append(f"line {line} reaches for .{node.attr}, which a program may not use")
-        elif isinstance(node, (ast.Global, ast.Nonlocal, ast.AsyncFunctionDef, ast.Await, ast.Lambda)):
+        elif isinstance(node, (ast.Global, ast.Nonlocal, ast.AsyncFunctionDef, ast.Await, ast.Lambda, ast.Match)):
+            # a match statement's class pattern reads attributes by keyword (case Exception(__traceback__=t)),
+            # which no Attribute node shows
             problems.append(f"line {line}: {type(node).__name__} is not allowed in a program")
     return problems
 
@@ -104,6 +121,15 @@ def _limits():           # in the child, before it runs: a CPU limit and no chil
         resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
     except (ValueError, OSError):
         pass
+
+
+def _child_env() -> dict:
+    """The child's environment: empty, so no key or path of ours reaches the program. On Windows,
+    Python cannot start without SYSTEMROOT, so that one variable is kept there (a review, 2026-11-20);
+    Windows also has no CPU limit for the child (_limits is POSIX only), which CHANGES lists."""
+    if os.name == "nt" and os.environ.get("SYSTEMROOT"):
+        return {"SYSTEMROOT": os.environ["SYSTEMROOT"]}
+    return {}
 
 
 def run(program: str, ctx, registry, allowed: list[str]) -> dict:
@@ -120,7 +146,7 @@ def run(program: str, ctx, registry, allowed: list[str]) -> dict:
     allowed = [t for t in allowed if t not in (TOOL, "tools_search")]
     calls, used, start = 0, [], time.monotonic()
     with tempfile.TemporaryDirectory(prefix="program-") as scratch:
-        child = subprocess.Popen([sys.executable, "-I", "-S", "-c", RUNNER], cwd=scratch, env={},
+        child = subprocess.Popen([sys.executable, "-I", "-S", "-c", RUNNER], cwd=scratch, env=_child_env(),
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                                  preexec_fn=_limits if os.name == "posix" else None)
         timer = threading.Timer(WALL_S, child.kill)      # a program that blocks or loops is killed on time
@@ -157,6 +183,11 @@ def run(program: str, ctx, registry, allowed: list[str]) -> dict:
             if child.poll() is None:
                 child.kill()
             child.wait()
+            for pipe in (child.stdin, child.stdout):     # closed, so no handle outlives the program
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
     trace.event("program", status="done", calls=calls, tools=sorted(set(used)), run_key=ctx.run_key)
     return {"result": message.get("done"), "calls": calls, "tools": sorted(set(used))}
 

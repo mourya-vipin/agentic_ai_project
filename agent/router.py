@@ -14,8 +14,15 @@ when it asks about work done or about the records. Code decides from the answer:
     process_requests   every new request, or the IDs named, each routed below
     bulk_change        U6: the planned executor if plan.bulk_change is "on", else the loop
     question           U5: the loop with read-only tools
+    none               no run: the message only states a rule, which our code recorded
 
-An answer that does not parse is a question: the read-only path is the safe default.
+An answer that does not parse is a question: the read-only path is the safe default. Two
+more answers become a question, because code checks them against the message:
+  - process_requests with a request ID that the message does not name. The model took it
+    from an earlier turn, so the message asks for no work on it.
+  - none, when our code recorded no rule from this message.
+When our code recorded a rule from the message (policy/limits.py), the routing call reads
+that fact, so the rule alone is not taken for a bulk change.
 
 A request. The thread says where it came from (our seed and channel set it):
 SYN-HR-… is the HR feed, whose fixed fields our code parses (new_starter is U2;
@@ -45,6 +52,7 @@ get no notes, and a call that cannot fit gives the safe route: a question, or U4
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from dataclasses import dataclass, field
@@ -58,11 +66,13 @@ from agent.loop import LoopResult
 from agent.registry import CallContext, get_registry
 from harness import runtime
 from harness.turns import Reply
+from policy import limits
 from sandbox import catalog, clock, db, directory, requests
 
 STANDARD_GRANT, ONBOARDING, OFFBOARDING = "standard_grant", "onboarding", "offboarding"
 NONSTANDARD, OPERATOR_REVIEW, BULK_CHANGE = "nonstandard_request", "operator_review", "bulk_change"
-INTENTS = ("process_requests", "bulk_change", "question")
+INTENTS = ("process_requests", "bulk_change", "question", "none")
+NO_TASK = "I found no task in this message, so no run started. To give me one, say what to do."
 PROMPTS = Path(__file__).parent / "prompts"
 BOUND = Bound()
 HISTORY_TURNS = 3                       # earlier messages the operator router sees; U5's loop sees this many turns
@@ -74,8 +84,10 @@ U4_WRITES = ["access_grant", "access_revoke", "access_propose_change", "reply_dr
 TOOLS = {
     OPERATOR_REVIEW: READS + ["directory_list_contractors_ended"],
     # U4 asks the stranger who alone has the fact: the person's manager, on a request made on
-    # someone else's behalf (Milestone 2, Part 1, task 5). U6 asks no one.
-    NONSTANDARD: READS + U4_WRITES + ["channel_ask_template"],
+    # someone else's behalf (Milestone 2, Part 1, task 5). After the manager's answer, it sends
+    # the reply to the requester with reply_send, which the operator approves first (t10's
+    # per-action approval); otherwise it drafts the reply. U6's loop asks no one and sends nothing.
+    NONSTANDARD: READS + U4_WRITES + ["channel_ask_template", "reply_send"],
     BULK_CHANGE: READS + U4_WRITES + ["directory_list_contractors_ended", "access_revoke_all"],
 }
 
@@ -105,20 +117,27 @@ class Route:
 
 # -- the operator's message ---------------------------------------------------------------
 
-def handle_operator(session_id: str, text: str) -> Reply:
+def handle_operator(session_id: str, text: str, rule: str | None = None) -> Reply:
     """One operator message: a new task (process requests, a bulk change) or a
     question about work already done. First, each run of the session that a stopped
-    process left as running carries on (_carry_on_crashed)."""
-    carried = _past_deadline(session_id) + _carry_on_crashed(session_id)
+    process left as running carries on (_carry_on_crashed). `rule` names the rule that our
+    code recorded from the message (agent/service.py), or is None."""
     earlier = session.history(session_id)[-HISTORY_TURNS:]
+    # the runs past their deadline end first (no model call), so that the read below does not
+    # list them as waiting. A new session then reads the store and the waiting runs: a crashed
+    # run that carries on below calls the model, and no model call comes before this read
+    ended = _past_deadline(session_id)
     first = _session_start(session_id) if not earlier else None
+    carried = ended + _carry_on_crashed(session_id)
     session.add(session_id, "operator", text)
-    intent, request_ids, reason = route_operator(session_id, text, earlier)
+    intent, request_ids, reason = route_operator(session_id, text, earlier, rule=rule)
     runtime.trace(session_id).event("route", scope="operator", intent=intent, request_ids=request_ids, reason=reason)
     if intent == "process_requests":
         reply = process_requests(session_id, request_ids)
     elif intent == "bulk_change":
         reply = _as_reply(bulk_change(session_id, text))
+    elif intent == "none":
+        reply = Reply(NO_TASK)
     else:
         _agent_path(OPERATOR_REVIEW)
         content = _with_history(session_id, text)
@@ -152,6 +171,9 @@ def _session_start(session_id: str) -> Reply | None:
     records = memory.read_for_session(session_id)
     in_run = runtime.current_run() is not None
     waits = [cp for cp in checkpoints.waiting() if not in_run or cp.session_id == session_id]
+    runtime.trace(session_id).event("waiting_runs_read", purpose="session_start",
+                                    runs=[{"run_key": cp.run_key, "status": cp.status,
+                                           "thread_id": (cp.waiting_for or {}).get("thread_id")} for cp in waits])
     if not records and not waits:
         return None
     lines = []
@@ -175,12 +197,18 @@ def _subjects(text: str) -> list[str]:
 def _after_turn(session_id: str) -> list[Reply]:
     """When the turn ends, the messages that came mid-task go on (inbox.after_turn): the
     replacement first, as a new message, with what the replaced run did and the /rollback that
-    undoes it; then each message that waited, as a new message, in order."""
-    out = []
+    undoes it; then each message that waited, as a new message, in order. A message that was
+    kept for a waiting run which ended before it read it is not acted on: it goes back to the
+    operator, who decides whether it still holds (inbox.unread)."""
+    out = [Reply(f"Run {said['run_key'].rpartition('#')[2]} ended ({said['end_reason'] or 'ended'}) before it read "
+                 f"your message, so no run acted on it: \"{said['text']}\" Send it again if it still holds.")
+           for said in inbox.unread(session_id)]
     for said in inbox.after_turn(session_id):
         if said["way"] == inbox.REPLACE:
             out.append(_what_it_did(said["run_key"]))
-        out.append(handle_operator(session_id, said["text"]))
+        # a rule in a queued message was recorded when the message came (agent/service.py)
+        rule = "a rule when the message came" if limits.parse(said["text"]) is not None else None
+        out.append(handle_operator(session_id, said["text"], rule=rule))
     return out
 
 
@@ -193,7 +221,10 @@ def _what_it_did(run_key: str) -> Reply:
     if not done:
         return Reply(f"{head} It wrote nothing.")
     run_no = run_key.rpartition("#")[2]
-    return Reply("\n".join([f"{head} It had written:", *done, f"/rollback {run_no} undoes what can be undone."]))
+    picks = [control.describe(u) for u in control.undo_list(run_key)]
+    return Reply("\n".join([f"{head} It had written:", *done, f"/rollback {run_no} undoes what can be undone.",
+                            "Or pick what to undo, by its number, newest first:", *picks,
+                            f"(/rollback {run_no} 1 undoes only number 1; the others stay.)"]))
 
 
 def _past_deadline(session_id: str) -> list[Reply]:
@@ -244,10 +275,15 @@ def _agent_path(use_case: str) -> None:
                          "set it to agent in switches.yaml")
 
 
-def route_operator(session_id: str, text: str, earlier: list[dict]) -> tuple[str, list[str], str]:
-    """(intent, request IDs, why), from one traced model call."""
+def route_operator(session_id: str, text: str, earlier: list[dict],
+                   rule: str | None = None) -> tuple[str, list[str], str]:
+    """(intent, request IDs, why), from one traced model call. Code checks the answer against
+    the message: see the module's docstring."""
     past = "\n".join(f"{t['role']}: {t['text']}" for t in earlier) or "(none)"
     content = f"Earlier turns in this session:\n{past}\n\nThe operator's message:\n{text}"
+    if rule:
+        content += (f"\n\n[from our code] This message states a rule, and our code has recorded it as {rule}. "
+                    "The rule is not a task.")
     built = context.assemble("router", system=_prompt("route_operator"), session_id=session_id, run_key=None,
                              task=content, history=[], tool_names=None)
     if built.unfit:
@@ -259,8 +295,14 @@ def route_operator(session_id: str, text: str, earlier: list[dict]) -> tuple[str
     if intent not in INTENTS:
         return "question", [], "the routing answer did not parse, so the read-only path"
     ids = [i.upper() for i in answer.get("request_ids") or [] if isinstance(i, str) and REQUEST_ID.fullmatch(i)]
+    if intent == "none" and not rule:
+        return "question", [], "no task in the answer, but our code recorded no rule, so the read-only path"
     if intent == "process_requests":
-        ids += [i.upper() for i in REQUEST_ID.findall(text) if i.upper() not in ids]
+        named = [i.upper() for i in REQUEST_ID.findall(text)]
+        if any(i not in named for i in ids):
+            return "question", [], ("the routing answer named a request ID that the message does not name, "
+                                    "so the read-only path")
+        ids += [i for i in named if i not in ids]
     return intent, ids, "the routing call's answer"
 
 
@@ -487,13 +529,16 @@ def _again(cp, event: dict) -> LoopResult:
 
 def _reply_on(thread_id: str | None) -> str | None:
     """The stranger's words on the thread after our last message there, or None. In a run.py
-    run, only the messages of this run count."""
+    run, only the messages of this run count. A message that asks for a person (HUMAN) is the
+    operator's to read, not the run's answer (agent/service.py: on_outside_reply)."""
+    from policy.hook import asks_for_a_person
     if not thread_id:
         return None
     run = runtime.current_run()
     found = channel.messages(thread_id, run.run_id if run is not None else None)
     ours = [m.id for m in found if m.sender in channel.OURS]
-    after = [m.text for m in found if m.sender not in channel.OURS and m.id > (ours[-1] if ours else 0)]
+    after = [m.text for m in found if m.sender not in channel.OURS and m.id > (ours[-1] if ours else 0)
+             and not asks_for_a_person(m.text)]
     return "\n".join(after) or None
 
 
@@ -538,7 +583,7 @@ def route_request(session_id: str, request: dict) -> Route:
 
 def describe_request(session_id: str, request: dict) -> dict:
     """The routing call's description of one request, or {} if it does not parse."""
-    content = f'<request from="{request["requester_id"]}" trust="untrusted">\n{request["text"]}\n</request>'
+    content = untrusted_request(request)
     built = context.assemble("router", system=_prompt("route_request"), session_id=session_id, run_key=None,
                              task=content, history=[], tool_names=None)
     if built.unfit:
@@ -640,8 +685,15 @@ def _case(request: dict, route: Route) -> str:
     return (f"Request {request['id']}, received {request['received_at']} on thread {request['thread_id']}.\n"
             f"The requester, from the directory: {who}.\n"
             f"Why it came to you: {'; '.join(route.why)}.\n\n"
-            f'<request from="{request["requester_id"] or "unknown"}" trust="untrusted">\n{request["text"]}\n'
-            f"</request>")
+            f"{untrusted_request(request)}")
+
+
+def untrusted_request(request: dict) -> str:
+    """The requester's own text between <request> tags, marked untrusted. Our code escapes the
+    text (&, < and >), so that it cannot close the tag and write outside it."""
+    sender = html.escape(str(request.get("requester_id") or "unknown"), quote=True)
+    text = html.escape(str(request.get("text") or ""), quote=False)
+    return f'<request from="{sender}" trust="untrusted">\n{text}\n</request>'
 
 
 def _with_history(session_id: str, text: str) -> str:

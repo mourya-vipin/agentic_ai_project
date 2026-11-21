@@ -56,6 +56,44 @@ class AsksTest(ScratchTest):
         self.assertEqual(d["seconds_per_ask"], 30.0)         # 30 x 60 / 60
 
 
+    def test_a_step_a_stop_withdrew_and_put_up_again_after_resume_is_one_ask(self):
+        lines = [
+            {"type": "approval_requested", "approval_id": "APR-1", "action_class": "manager_note/plan_listed",
+             "run_key": "s#1"},
+            {"type": "stop_flag", "run_keys": ["s#1"]},                                   # withdrawn, never answered
+            {"type": "approval_requested", "approval_id": "APR-2", "action_class": "manager_note/plan_listed",
+             "run_key": "s#1"},                                                           # after /resume
+            {"type": "approval_decided", "approval_id": "APR-2", "decision": "approved", "who": "operator",
+             "seconds": 8, "run_key": "s#1"},
+            {"type": "stop_flag", "run_keys": ["s#1"]},                                   # nothing waits now
+        ]
+        a = asks.count([lines])["approvals"]["manager_note/plan_listed"]
+        self.assertEqual((a["asks"], a["withdrawn_by_stop"], a["decisions"]), (1, 1, {"approved": 1}))
+
+    def test_the_same_approval_id_in_two_runs_is_two_asks(self):
+        # each run's sandbox starts again at APR-0001 (results/m2-build: 13 asks, not 2)
+        run = [{"type": "approval_requested", "approval_id": "APR-0001", "action_class": "reply_send/model_text"},
+               {"type": "approval_decided", "approval_id": "APR-0001", "decision": "approved", "who": "scripted"}]
+        a = asks.count([run, run, run])["approvals"]["reply_send/model_text"]
+        self.assertEqual((a["asks"], a["decisions"]), (3, {"approved": 3}))
+
+    def test_the_records_a_run_leaves_on_pending_are_counted_once_each(self):
+        lines = [{"type": "tool_call", "name": "access_propose_change", "is_error": False, "output": '{"pending_id": "P-1"}'},
+                 {"type": "tool_call", "name": "reply_draft", "is_error": False, "output": '{"pending_id": "P-2"}'},
+                 {"type": "tool_call", "name": "reply_draft", "is_error": False,
+                  "output": '{"pending_id": "P-2", "status": "waiting_for_operator"}'},            # the same key again
+                 {"type": "tool_call", "name": "reply_draft", "is_error": True, "output": "held"}]        # never written
+        p = asks.count([lines])["pending"]
+        self.assertEqual((p["written"], p["per_run"]), ({"access_propose_change": 1, "reply_draft": 1}, 2.0))
+
+    def test_escalation_answers_are_a_persons_seconds_in_console_sessions_only(self):
+        lines = [{"type": "escalation", "over_cap": False}, {"type": "escalation_answered", "seconds": 90.0}]
+        console, scripted = asks.count([lines], console=True), asks.count([lines])
+        self.assertEqual((console["escalation"]["median_seconds_person"], console["escalation"]["person_answers"]),
+                         (90.0, 1))
+        self.assertEqual((scripted["escalation"]["answered"], scripted["escalation"]["median_seconds_person"]),
+                         (1, None))
+
 class Pass3Test(ScratchTest):
     def test_the_fixs_measures_per_arm_and_the_switches_that_differ(self):
         before = write_arm(self.tmp / "before", [
@@ -83,3 +121,30 @@ class Pass3Test(ScratchTest):
         self.assertEqual((a["searches"], a["searches_missed"], a["code_runs_per_run"]), (1, 1, 1.0))
         self.assertEqual(pass3.differing(arms), {"strict.access_propose_change": {"before": "off", "after": "on"}})
         self.assertEqual(pass3.arm(before, tool="access_grant")["malformed_by_tool"], {"access_grant": 0})
+
+    def test_made_up_group_ids_are_counted_whether_the_tool_or_the_hook_refused_them(self):
+        arm = write_arm(self.tmp / "build", [
+            ({"task": "t07"}, [
+                {"type": "tool_call", "name": "policy_check_access", "is_error": True, "error_class": "permanent",
+                 "output": "No such group: SYN-GRP-JIRA-EDIT. Closest: SYN-GRP-JIRA-WRITE."},
+                {"type": "tool_call", "name": "policy_check_access", "is_error": True, "error_class": "permanent",
+                 "output": "No such group: SYN-GRP-VPN-ACCESS. Closest: SYN-GRP-VPN-USER."}]),
+            ({"task": "t08"}, [
+                {"type": "tool_call", "name": "channel_ask_template", "is_error": True, "error_class": "permanent",
+                 "denied": True, "output": "No group 'SYN-GRP-GITHUB-ENGINEERS'. Closest: SYN-GRP-GITHUB-ENG."},
+                {"type": "tool_call", "name": "channel_ask_template", "is_error": True, "error_class": "permanent",
+                 "output": "There is nothing to ask: the policy allows SYN-GRP-DWH-READ."}]),   # a real group
+            ({"task": "t01"}, [])])
+        a = pass3.arm(arm)
+        self.assertEqual((a["made_up_group_ids"], a["runs_with_a_made_up_group_id"]), (3, 2))
+        self.assertEqual(a["made_up_group_ids_by_tool"], {"policy_check_access": 2, "channel_ask_template": 1})
+        self.assertEqual(a["made_up_group_ids_by_task"], {"t07": 2, "t08": 1})
+        self.assertEqual(a["wrong_args_by_tool"], {"policy_check_access": 2, "channel_ask_template": 1})  # not the hook's
+
+    def test_definitions_gives_the_tokens_the_enums_add_and_leaves_state_alone(self):
+        # the ledger's "Why this fix": U4's definitions from 3,393 to 3,688 tokens, U5's from 1,456 to 1,601
+        sizes = pass3.definition_sizes()
+        added = {uc: sizes["on"][uc] - sizes["off"][uc] for uc in sizes["off"]}
+        self.assertTrue(250 <= added["nonstandard_request"] <= 340, added)     # two enums of 23 IDs, about 145 each
+        self.assertTrue(120 <= added["operator_review"] <= 170, added)         # one: U5 has no channel_ask_template
+        self.assertFalse((self.state_dir / "access.sqlite3").exists())        # built in a scratch sandbox

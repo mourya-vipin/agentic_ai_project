@@ -106,7 +106,15 @@ def _seconds(since: str, until: str) -> float:
     return round((datetime.fromisoformat(until) - datetime.fromisoformat(since)).total_seconds(), 3)
 
 
-def _setting() -> str | None:
+PLAN_CLASSES = ("manager_note/plan_listed",)   # the classes that approval.bulk_change governs
+
+
+def _setting(action_class: str) -> str | None:
+    """The approval setting that put this call up. Only U6, the use case with a plan, has a switch
+    (approval.bulk_change: plan | per_action), and it governs its notes. Every other gated class
+    is asked per action, by the policy's column, with no switch to set."""
+    if action_class not in PLAN_CLASSES:
+        return "per_action"
     value = runtime.switch("approval.bulk_change", None)
     return None if value is None else str(value)
 
@@ -117,7 +125,7 @@ def request(ctx, tool: str, args: dict, action_class: str, facts: dict) -> str:
     """Put a gated call up for the operator and checkpoint its run as waiting for it.
     The same call of the same run, already waiting, gets the same approval: never two."""
     step = {"plan_step": getattr(ctx, "plan_step", None), "tool": tool, "action_class": action_class, "args": args}
-    return _put(ctx, tool, action_class, [step], screen(tool, args, action_class, facts))
+    return _put(ctx, tool, action_class, [step], screen(tool, args, action_class, facts, ctx))
 
 
 def request_plan(ctx, steps: list[dict], facts: dict) -> str:
@@ -127,7 +135,7 @@ def request_plan(ctx, steps: list[dict], facts: dict) -> str:
     if not steps:
         raise ValueError("a plan approval lists at least one gated step")
     classes = sorted({s["action_class"] for s in steps})
-    return _put(ctx, "plan", ", ".join(classes), steps, plan_screen(steps, facts))
+    return _put(ctx, "plan", ", ".join(classes), steps, plan_screen(steps, facts, ctx))
 
 
 def _put(ctx, tool: str, action_class: str, steps: list[dict], shown: dict) -> str:
@@ -255,12 +263,12 @@ def _log(conn, row, decision: str, who: str, at: str) -> None:
     conn.execute("INSERT INTO decisions (approval_id, run_key, action_class, shown, decision, who, seconds, setting, at) "
                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                  (row["id"], row["run_key"], row["action_class"], row["screen"], decision, who,
-                  _seconds(row["requested_at"], at), _setting(), at))
+                  _seconds(row["requested_at"], at), _setting(row["action_class"]), at))
 
 
 def log(run_key: str | None = None) -> list[dict]:
     """The decision log, oldest first: the action class, the facts shown, the decision, who
-    decided, the seconds from put-up to answer, the approval.bulk_change setting, the run key."""
+    decided, the seconds from put-up to answer, the approval setting (_setting), the run key."""
     with _connect() as conn:
         rows = conn.execute("SELECT * FROM decisions" + (" WHERE run_key = ?" if run_key else "") + " ORDER BY id",
                             (run_key,) if run_key else ()).fetchall()
@@ -269,7 +277,7 @@ def log(run_key: str | None = None) -> list[dict]:
 
 # -- the screen ---------------------------------------------------------------------------
 
-def screen(tool: str, args: dict, action_class: str, facts: dict) -> dict:
+def screen(tool: str, args: dict, action_class: str, facts: dict, ctx=None) -> dict:
     """The approval screen of one call, in reading order: the dry run, the computed facts,
     what still checks it. Keys are the labels the page shows; "(computed)" marks what our code
     read from the records, "(their words)" what a stranger wrote."""
@@ -286,6 +294,9 @@ def screen(tool: str, args: dict, action_class: str, facts: dict) -> dict:
         if policy:
             out["role policy (computed)"] = f"{policy.get('decision')}: {policy.get('reason')}"
         out["already holds it (computed)"] = "yes" if facts.get("already_holds") else "no"
+        out["the target (computed)"] = (f"a new membership, which this call creates for {person.get('id')}; the "
+                                        f"person is the directory's and {group.get('id')} the catalog's, neither "
+                                        "made by the agent")
         members = _member_count(group.get("id"))
         out["reach (computed)"] = (f"one person; {group.get('id')} has {members} member(s) now, sensitivity "
                                    f"{group.get('sensitivity')}, system {group.get('system_id')}")
@@ -297,11 +308,18 @@ def screen(tool: str, args: dict, action_class: str, facts: dict) -> dict:
                 f"{said.upper()}, the first reply from {manager.get('id')} ({manager.get('name')}) after our "
                 "manager_confirm question, read by code; the operator still decides" if said
                 else f"none on record from {manager.get('id')} ({manager.get('name')})")
+            words = _managers_words(person, group, _request(args.get("request_id")), manager)
+            if words is not None:
+                out["the manager's reply (their words)"] = words
     elif tool == "reply_send":
         recipient = directory.get_employee(str(args.get("recipient_employee_id"))) or {}
         out["dry run"] = (f"Send to {recipient.get('id')} ({recipient.get('name')}, {recipient.get('email')}):\n"
                           + str(facts.get("text_as_sent") or args.get("body") or ""))
         out["reach (computed)"] = "one person; a sent message cannot be recalled"
+        if recipient:
+            from agent.tools.impl import _reply_thread
+            out["the target (computed)"] = _thread_origin(_reply_thread(recipient, _request(args.get("request_id"))))
+        out["this text against the records (computed)"] = _text_check(recipient, args)
     else:
         out["dry run"] = f"{tool} with {canonical(args)}"
     request = _request(args.get("request_id"))
@@ -312,12 +330,16 @@ def screen(tool: str, args: dict, action_class: str, facts: dict) -> dict:
                                          + f", status {request.get('status')}")
         out["the request's text (their words)"] = " ".join(str(request.get("text") or "").split())[:TEXT_CHARS]
     if tool == "reply_send":
+        answer = _answer_it_follows(request)
+        if answer is not None:
+            out["the answer it is written from (their words)"] = answer
         out["what still checks it"] = _critique_line()
+    out["this run's checks so far (computed)"] = run_checks(ctx)
     out["secrets (computed)"] = "none: the hook refuses any text or record that carries a credential's secret"
     return out
 
 
-def plan_screen(steps: list[dict], facts: dict) -> dict:
+def plan_screen(steps: list[dict], facts: dict, ctx=None) -> dict:
     """The screen of a plan's gated steps, approved together: every step's dry run, then what
     our code knows about the run so far, then what still checks each step's output."""
     from sandbox import directory
@@ -333,13 +355,16 @@ def plan_screen(steps: list[dict], facts: dict) -> dict:
             dry.append(f"Step {s.get('plan_step')}: {s['tool']} with {canonical(args)}")
     people = sorted({str(s["args"].get("recipient_employee_id")) for s in steps if s["tool"] == "reply_send"})
     out: dict = {
-        "action": (f"plan v{facts.get('version')} of {facts.get('use_case')}: {len(steps)} gated step(s), "
-                   "approved together; each then runs once, unasked"),
+        "action": (f"{', '.join(sorted({s['action_class'] for s in steps}))} (plan v{facts.get('version')} of "
+                   f"{facts.get('use_case')}: {len(steps)} gated step(s), approved together; each then runs once, "
+                   "unasked)"),
         "dry run": "\n\n".join(dry),
         "reach (computed)": f"{len(people)} person(s): {', '.join(people)}; a sent message cannot be recalled",
+        "the target (computed)": "; ".join(f"{who}: {_thread_origin(f'SYN-MAIL-{who}')}" for who in people) or "none",
         "done before this, reversible (computed)": "; ".join(facts.get("done") or []) or "nothing",
         "the validator (computed)": f"plan v{facts.get('version')} passed every rule",
         "the critique on each note (computed)": facts.get("critique") or "not run",
+        "this run's checks so far (computed)": run_checks(ctx),
         "not listed here": "any other gated step, or a step whose text changes, asks again",
         "what still checks it": ("each note's text is checked again when it is sent, and each step's expected "
                                  "outcome after it runs; the critique checks the groups and people named and any "
@@ -347,8 +372,70 @@ def plan_screen(steps: list[dict], facts: dict) -> dict:
         "secrets (computed)": "none: the hook refuses any text or record that carries a credential's secret",
     }
     if facts.get("instruction"):
-        out["the operator's instruction"] = facts["instruction"]
+        out["the operator's instruction (their words)"] = facts["instruction"]
     return out
+
+
+def _thread_origin(thread_id: str) -> str:
+    """Who created the thread a message goes to, read from the channel (slide 19's "who created the
+    target"): a person outside, our side, or no one yet; and how many messages we sent on it before."""
+    import channel
+    on_thread = _messages(thread_id)
+    ours = sum(1 for m in on_thread if m.sender in channel.OURS)
+    before = f"; {ours} earlier message(s) from us on it" if ours else "; no earlier message from us on it"
+    if not on_thread:
+        return f"{thread_id}, a new thread: this message starts it"
+    first = on_thread[0]
+    if first.sender == channel.AGENT:
+        return f"{thread_id}, which our agent started{before}"
+    if first.sender == channel.OPERATOR:
+        return f"{thread_id}, which the operator started by hand{before}"
+    return f"{thread_id}, started by {first.sender}, not by the agent{before}"
+
+
+def _answer_it_follows(request: dict | None) -> str | None:
+    """For a reply after our manager_confirm question on this request: the manager's own reply to the
+    latest question about each person and group, as she wrote it, the message the reply answers. Read
+    with the hook's own reader (policy/hook.py: manager_reply), so the screen and the gate agree."""
+    from policy import hook
+    from sandbox import db, directory
+    if not request:
+        return None
+    with db.connect() as conn:
+        asked = conn.execute("SELECT thread_id, message_id FROM notices_sent WHERE template_id = 'manager_confirm' "
+                             "ORDER BY message_id").fetchall()
+    seen = set()
+    for row in reversed(asked):
+        question = next((m for m in _messages(row["thread_id"]) if m.id == row["message_id"]), None)
+        about = hook.question_about(question.text) if question is not None else None
+        if about is None or about in seen or f" on {request['id']} " not in question.text:
+            continue
+        seen.add(about)
+        person = directory.get_employee(about[0]) or {"id": about[0]}
+        manager = directory.manager_of(about[0]) or {}
+        words = _managers_words(person, {"id": about[1]}, request, manager)
+        if words is not None:
+            return words
+    return None
+
+
+def _messages(thread_id: str):
+    import channel
+    return channel.messages(thread_id)
+
+
+def _managers_words(person: dict, group: dict, request: dict | None, manager: dict) -> str | None:
+    """The message the manager's answer is read from, as she wrote it: the hook's own reader
+    (policy/hook.py: manager_reply), her own reply after our latest question about this person, group
+    and request, a HUMAN message or anyone else's skipped."""
+    from policy import hook
+    if not manager:
+        return None
+    reply = hook.manager_reply(person, group, request)
+    if reply is None:
+        return None
+    return (f"{manager.get('name')} ({manager['id']}), on SYN-MAIL-{manager['id']}: "
+            + " ".join(reply.text.split())[:TEXT_CHARS])
 
 
 def _group(group_id: str) -> dict:
@@ -368,8 +455,48 @@ def _request(request_id) -> dict | None:
     return requests.get(str(request_id)) if request_id else None
 
 
+def run_checks(ctx) -> str:
+    """Whether this run's checks passed so far: its own lines in its session's trace, from its first
+    notice (control.notice) to the next run's, counted by kind. Read, never asserted."""
+    from harness.trace import read_trace
+    key = getattr(ctx, "run_key", None)
+    if not key:
+        return "no run on record"
+    path = runtime.trace(ctx.session_id).path
+    mine, inside = [], False
+    for x in read_trace(path) if path.exists() else []:
+        if x.get("type") == "run_notice":
+            inside = x.get("run_key") == key
+        if inside:
+            mine.append(x)
+    if not mine:
+        return "no run on record"
+    count = lambda kind, ok: sum(1 for x in mine if x.get("type") == kind and ok(x))
+    parts = [f"the critique: {count('critique', lambda x: x.get('verdict') == 'pass')} round(s) passed, "
+             f"{count('critique', lambda x: x.get('verdict') == 'fail')} failed",
+             f"calls refused by the hook: {count('hook_denied', lambda x: True)}"]
+    checked = count("checkpoint", lambda x: True)
+    if checked:
+        parts.append(f"plan checkpoints: {count('checkpoint', lambda x: x.get('passed'))} passed, "
+                     f"{count('checkpoint', lambda x: not x.get('passed'))} failed")
+    return "; ".join(parts)
+
+
+def _text_check(recipient: dict, args: dict) -> str:
+    """The critique's code check on the text as sent, run for the screen: no model call, no round used."""
+    if str(runtime.switch("critique.requester_reply", "off")) != "external":
+        return "not checked: the critique is off (critique.requester_reply)"
+    from agent import critique, disclosure
+    from sandbox import db
+    body = disclosure.without_line(str(args.get("body") or "").strip())
+    wrong = critique.check_draft(recipient_employee_id=str(recipient.get("id") or args.get("recipient_employee_id")),
+                                 request_id=args.get("request_id"), body=body, stamp=db.current_stamp())
+    return ("passes: every group and person it names matches the records, and it claims no approval that "
+            "no record shows" if not wrong else "fails: " + " ".join(wrong[:critique.MAX_REASONS]))
+
+
 def _critique_line() -> str:
     if str(runtime.switch("critique.requester_reply", "off")) == "external":
-        return ("the critique, again when it is sent: the groups and people the text names against the records, "
-                "and any approval it claims that no record shows; not tone")
+        return ("the critique, when it is sent: the check above, run again on the text as sent, and a failure "
+                "holds it; not tone")
     return "nothing after this screen: the critique is off (critique.requester_reply)"

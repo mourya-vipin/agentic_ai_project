@@ -4,6 +4,7 @@ No tokens. Owner: Shruti Tewaney."""
 
 import importlib
 import threading
+from unittest import mock
 
 import channel
 from agent import checkpoints, commands, control
@@ -17,6 +18,7 @@ from tests.support import ScratchTest
 SID = "s-stop"
 LEO, REQ = "SYN-EMP-0031", "SYN-REQ-0005"
 ALLOWED = "SYN-GRP-FINREP-READ"
+JIRA = "SYN-GRP-JIRA-READ"             # a group Leo holds
 READ = {"employee_id": LEO, "email": None, "name": None}
 
 
@@ -171,6 +173,44 @@ class StopTest(ScratchTest):
         self.assertIn("nothing changed", second.text)
         self.assertEqual(self.lines("end")[-1]["terminal_reason"], control.END_ROLLED_BACK)
 
+    def test_the_operator_picks_which_writes_to_undo_and_the_others_stay(self):
+        cp = checkpoints.new_run(SID, "nonstandard_request", "grant Leo, remove Jira")
+        ctx_ = CallContext(SID, 1, "model", "nonstandard_request", request_id=REQ, run_key=cp.run_key)
+        grant = self.registry.call("access_grant", {"employee_id": LEO, "group_id": ALLOWED, "request_id": REQ}, ctx_)
+        self.assertFalse(grant.is_error, grant.content)
+        revoke = self.registry.call("access_revoke", {"employee_id": LEO, "group_id": JIRA, "request_id": REQ,
+                                                      "reason": "asked to leave Jira"}, ctx_)
+        self.assertFalse(revoke.is_error, revoke.content)
+        commands.handle(SID, f"/stop {cp.run_no}")
+        listed = commands.handle(SID, f"/rollback {cp.run_no} list")
+        self.assertIn(f"1. access_revoke of {JIRA}", listed.text)          # newest first, numbered
+        self.assertIn(f"2. access_grant of {ALLOWED}", listed.text)
+        self.assertTrue(self.holds(LEO, ALLOWED))                          # a list undoes nothing
+        wrong = commands.handle(SID, f"/rollback {cp.run_no} 7")
+        self.assertIn("Nothing was undone", wrong.text)
+        self.assertTrue(self.holds(LEO, ALLOWED))
+        picked = commands.handle(SID, f"/rollback {cp.run_no} 2")            # only the grant
+        self.assertIn(f"access_grant → access_revoke {ALLOWED}: done", picked.text)
+        self.assertFalse(self.holds(LEO, ALLOWED))
+        self.assertFalse(self.holds(LEO, JIRA))                             # the removal the operator kept stays
+        self.assertEqual([u["of"] for u in control.undo_list(cp.run_key)], ["access_revoke"])
+        rest = commands.handle(SID, f"/rollback {cp.run_no}")                # later, the rest
+        self.assertIn(f"access_revoke → access_grant {JIRA}: done", rest.text)
+        self.assertTrue(self.holds(LEO, JIRA))
+        self.assertIn("nothing changed", commands.handle(SID, f"/rollback {cp.run_no}").text)
+
+    def test_resume_with_words_lifts_the_stop_and_hands_the_words_to_the_run(self):
+        key = control.run_key(SID, 1)
+        control.stop(SID, 1)
+        with mock.patch.object(control, "resume", wraps=control.resume) as resumed:
+            commands.handle(SID, "/resume 1 use the read-only group instead")
+        resumed.assert_called_once_with(key, "use the read-only group instead")
+        self.assertFalse(control.stopped(key))
+        self.assertEqual(control.history(key)[-1]["detail"], "use the read-only group instead")
+        from agent import loop
+        said = loop._event_text({"kind": "stop_lifted", "new_input": "use the read-only group instead"})
+        self.assertIn("[from the operator] use the read-only group instead", said)
+
     def test_rollback_without_a_journal_changes_nothing(self):
         reply = control.rollback(control.run_key(SID, 1))
         self.assertIn("nothing to roll back", reply.text)
@@ -240,12 +280,12 @@ def _at(line) -> float:
 
 
 def stopped_mid_run(test) -> dict:
-    """A planned t06 run on SlowPlanner in a second thread. The checkpoint after Victor's
+    """A planned t06 run on SlowReviser in a second thread. The checkpoint after Victor's
     listing fails and the reviser's model call starts; the stop is sent from this thread
     while it runs. Returns what the conditions read: the trace, the run key, the writes."""
     run_id = f"stop-{_uuid.uuid4().hex[:8]}"
     out: dict = {"run_id": run_id}
-    with fixed_run(T06, run_id, backend="tests.fakes:SlowPlanner") as run:
+    with fixed_run(T06, run_id, backend="tests.fakes:SlowReviser") as run:
         worker = _threading.Thread(target=lambda: out.setdefault(
             "result", executor.run_planned(run_id, fakes.T06_TEXT, bound=Bound())))
         worker.start()
@@ -277,7 +317,7 @@ class StopConditionsTest(ScratchTest):
         self.assertLess(notice, first_write)
         self.assertLessEqual(_at(lines[notice]), _at(lines[first_write]))
         self.assertIn("/stop 1", lines[notice - 1]["text"])                  # the console's progress line
-        with fixed_run(T06, run["run_id"], backend="tests.fakes:SlowPlanner", fresh=False):
+        with fixed_run(T06, run["run_id"], backend="tests.fakes:SlowReviser", fresh=False):
             control.resume(run["key"])
         resumed = [x for x in read_trace(run["trace_path"]) if x["type"] == "run_notice" and x["resumed"]]
         self.assertEqual(len(resumed), 1)
@@ -292,8 +332,8 @@ class StopConditionsTest(ScratchTest):
             latencies.append(_at(refused) - _at(stop))
             self.assertEqual([x["terminal_reason"] for x in run["lines"] if x["type"] == "end"][-1],
                              executor.STOPPED)
-        # the call in flight at the stop (the reviser's model call, SlowPlanner.DELAY_S) finishes first
-        self.assertTrue(all(0 <= s < fakes.SlowPlanner.DELAY_S + 1.0 for s in latencies), latencies)
+        # the call in flight at the stop (the reviser's model call, SlowReviser.REVISER_S) finishes first
+        self.assertTrue(all(0 <= s < fakes.SlowReviser.REVISER_S + 1.0 for s in latencies), latencies)
 
     def test_durable_the_stop_saves_the_run_and_the_resume_writes_nothing_twice(self):
         run = stopped_mid_run(self)
@@ -301,7 +341,7 @@ class StopConditionsTest(ScratchTest):
         last_call = [x for x in run["lines"] if x["type"] == "tool_call"][-1]
         self.assertEqual(saved.status, checkpoints.STOPPED)
         self.assertGreaterEqual(saved.updated_at, last_call["at"])           # saved after the last call
-        with fixed_run(T06, run["run_id"], backend="tests.fakes:SlowPlanner", fresh=False):
+        with fixed_run(T06, run["run_id"], backend="tests.fakes:SlowReviser", fresh=False):
             control.resume(run["key"])
             fakes.approve_all()
         with db.connect() as conn:
@@ -341,3 +381,60 @@ class StopConditionsTest(ScratchTest):
         self.assertIn("withdrawn", answer.text)
         for manager in (fakes.HANNAH, fakes.GRACE):
             self.assertEqual([m for m in channel.messages(f"SYN-MAIL-{manager}") if m.sender == channel.AGENT], [])
+
+
+class StopWhileAStrangerIsAwaitedTest(ScratchTest):
+    """The brief's other wait: a stop sent from a second thread while a U4 run waits for the
+    manager's reply, then the reply delivered (harness.turns.outside_reply). Nothing is written
+    when it lands; a resume carries on from the saved state with the reply, once."""
+
+    T08, THREAD, DEV, GITHUB_ENG = "tasks/t08_ask_manager.yaml", "SYN-MAIL-SYN-EMP-0060", "SYN-EMP-0052", "SYN-GRP-GITHUB-ENG"
+    YES = "SYNTHETIC. YES. Dev is on my team now, so he can be in the GitHub engineers group."
+    BACKEND = "tests.test_wait:AsksTheManagerThenGrants"
+
+    def setUp(self):
+        super().setUp()
+        runtime.configure()
+
+    def _writes(self):
+        with db.connect() as conn:
+            return conn.execute("SELECT COUNT(*) AS n FROM audit_log").fetchone()["n"]
+
+    def _holds(self):
+        return self.GITHUB_ENG in {m["group_id"] for m in access.memberships(self.DEV)}
+
+    def test_a_stop_while_the_run_waits_for_a_stranger_and_then_the_reply_lands(self):
+        from harness import turns
+        rid = f"stop-wait-{_uuid.uuid4().hex[:8]}"
+        with fixed_run(self.T08, rid, backend=self.BACKEND) as run:
+            first = turns.operator_turn(rid, "Please handle the new access requests.")
+            self.assertEqual(first.waiting_for, self.THREAD)
+            key = f"{rid}#1"
+            self.assertEqual(checkpoints.load(key).status, "waiting_reply")
+            stopper = _threading.Thread(target=lambda: commands.handle(rid, "/stop 1"))
+            stopper.start()
+            stopper.join(5)
+            before = self._writes()
+            turns.outside_reply(self.THREAD, self.YES, sender="hannah.lee@syn-corp.example")
+            lines = read_trace(run.trace_path)
+            stop = next(i for i, x in enumerate(lines) if x["type"] == "stop_flag")
+            after = [x for x in lines[stop:] if x["type"] == "tool_call" and not x.get("denied")]
+            self.assertEqual(after, [], "no call ran after the stop, the reply's included")
+            self.assertEqual(self._writes(), before, "no sandbox write when the reply lands")
+            self.assertFalse(self._holds())
+            self.assertEqual(approvals.pending(), [], "nothing is put up for approval either")
+            refused = [x for x in lines[stop:] if x["type"] == "resume_refused"]
+            self.assertEqual([x["event_kind"] for x in refused], ["reply"], "the reply did not resume it")
+            self.assertTrue(control.stopped(key))
+
+            control.resume(key)
+            for _ in range(3):                       # the grant, then the reply to Arjun
+                waiting = approvals.pending()
+                if not waiting:
+                    break
+                turns.decide_approval(waiting[0]["id"], True, "the operator approves it")
+        self.assertTrue(self._holds(), "the resume carried on with Hannah's YES")
+        with db.connect() as conn:
+            grants = conn.execute("SELECT COUNT(*) AS n FROM memberships WHERE employee_id = ? AND group_id = ?",
+                                  (self.DEV, self.GITHUB_ENG)).fetchone()["n"]
+        self.assertEqual(grants, 1, "granted once")

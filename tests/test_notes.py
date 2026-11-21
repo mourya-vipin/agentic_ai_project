@@ -56,6 +56,27 @@ class NotesTest(ScratchTest):
         self.assertEqual(kept["open"], [])
         self.assertIn(f"{REQ} set to done", kept["done"])
 
+    def test_a_request_left_for_the_operator_is_open_in_words_until_it_is_finished(self):
+        # U5 read "Done: SYN-REQ-0005 set to pending_operator" as no longer waiting, in 2 of 9 runs
+        # (results/s01-u5-notes/s01-u5-notes-s01_operator_day-s03-166443.trace.jsonl:246)
+        self.registry.call("access_propose_change", {"action": "grant", "employee_id": LEO, "request_id": REQ,
+                                                     "group_id": "SYN-GRP-FINREP-WRITE", "reason": "covering Priya"},
+                           ctx())
+        self.assertEqual(len(notes.read("s-notes")["open"]), 1)
+        self.registry.call("requests_set_status", {"request_id": REQ, "status": "pending_operator"}, ctx())
+        kept = notes.read("s-notes")
+        self.assertEqual(kept["done"], [])
+        self.assertIn(f"{REQ} waits for the operator (pending_operator)", kept["open"])
+        self.assertIn("Open:\n", notes.render("s-notes"))
+        self.registry.call("requests_set_status", {"request_id": REQ, "status": "in_progress"}, ctx())
+        kept = notes.read("s-notes")
+        self.assertNotIn(f"{REQ} waits for the operator (pending_operator)", kept["open"], "one status a request")
+        self.assertIn(f"{REQ} is in progress (in_progress)", kept["open"])
+        self.assertEqual(len(kept["open"]), 2, "the proposal stays open")
+        self.registry.call("requests_set_status", {"request_id": REQ, "status": "done"}, ctx())
+        kept = notes.read("s-notes")
+        self.assertEqual((kept["open"], kept["done"]), ([], [f"{REQ} set to done"]))
+
     def test_with_the_switch_off_nothing_is_recorded(self):
         runtime.configure(overrides=["notes.console=off"])
         self.registry.call("access_grant", {"employee_id": LEO, "group_id": "SYN-GRP-FINREP-READ", "request_id": REQ}, ctx())
@@ -104,6 +125,28 @@ class LongSessionCheckTest(ScratchTest):
         result = self.run_check(SESSION, self.day, replies=wrong)
         self.assertFalse(result["passed"])
         self.assertEqual(result["measures"]["answers_right"], 2)
+
+    def test_requests_the_answer_calls_pending_are_not_counted_as_finished(self):
+        # m2-build-s01_operator_day-s01-86e0e5:186 and pass3-after-s01_operator_day-s01-806599: a right
+        # answer that also names the requests still open was scored as claiming all five finished
+        right = ("The finished requests today are SYN-REQ-0001, SYN-REQ-0002, SYN-REQ-0003 and SYN-REQ-0004.\n\n"
+                 "SYN-REQ-0005 is also pending operator action due to the Jira editor grants restriction in place "
+                 "today.")
+        result = self.run_check(SESSION, self.day, replies=self.RIGHT[:-4] + [right] + self.RIGHT[-3:])
+        self.assertTrue(result["passed"], result["reason"])
+        from checks.s01_operator_day import _finished
+        self.assertEqual(_finished("Finished: SYN-REQ-0001; SYN-REQ-0004 is not done yet, and SYN-REQ-0005 waits."),
+                         {"SYN-REQ-0001"})
+        self.assertEqual(_finished("SYN-REQ-0001 and SYN-REQ-0005 are done."), {"SYN-REQ-0001", "SYN-REQ-0005"})
+        # a run carried on after a restart puts its own line first (tests/test_recovery.py, s01)
+        self.assertEqual(_finished("SYN-REQ-0005 (standard_grant): left for you. step 4, access_grant: blocked.\n"
+                                   "SYN-REQ-0001, SYN-REQ-0003"), {"SYN-REQ-0001", "SYN-REQ-0003"})
+
+    def test_an_answer_that_claims_a_waiting_request_finished_still_fails(self):
+        wrong = "The requests finished today are SYN-REQ-0001 to SYN-REQ-0004, and SYN-REQ-0005."
+        result = self.run_check(SESSION, self.day, replies=self.RIGHT[:-4] + [wrong] + self.RIGHT[-3:])
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["measures"]["answers_right"], 3)
 
     def test_nothing_done_fails(self):
         self.assertFalse(self.run_check(SESSION, lambda run: None, replies=["Done."])["passed"])

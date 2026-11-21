@@ -12,6 +12,8 @@ read only that run's effects:
     duplicate_effects    an effect present more than once under the same (employee, group,
                          request), or the same notice twice on a thread: only the sandbox shows it
     wrong_grants         grants of a group the role policy does not allow for that person
+                         (a count; changes_to_others is the problem a check adds for a change
+                         to someone its task does not name)
     misrouted            requests whose recorded route differs from the route the task expects,
                          plus operator turns the router sent another way than the task expects
                          (read from the router's own route lines in the run's trace; a run whose
@@ -116,6 +118,19 @@ def writes(run) -> int:
     return n
 
 
+def changes_to_others(run, people) -> list[str]:
+    """One problem if this run granted, removed or issued a credential for someone who is not
+    in `people`, the employees that the task may change. Milestone 1's review found that t02 and
+    t03 passed with a change to another employee; a check adds what this returns to its problems."""
+    issued = _rows(run, "SELECT employee_id, system_id FROM credentials WHERE stamp = ?", (run.run_id,))
+    found = ([f"granted {g['employee_id']} {g['group_id']}" for g in granted(run) if g["employee_id"] not in people]
+             + [f"removed {r['group_id']} from {r['employee_id']}" for r in removed(run)
+                if r["employee_id"] not in people]
+             + [f"issued {c['employee_id']} a {c['system_id']} credential" for c in issued
+                if c["employee_id"] not in people])
+    return [f"the run also changed people the task does not name: {'; '.join(found)}"] if found else []
+
+
 def route_misses(run, expected_routes: dict[str, str | None] | None) -> int:
     """Requests whose recorded route is not the one expected ("workflow:standard_grant",
     or None for a request that should not be routed at all)."""
@@ -176,14 +191,19 @@ def result(problems: list[str], ok: str, counts: dict):
 # check never calls the code it is checking; tests/test_disclosure.py fails if the two differ.
 DISCLOSURE_LINE = ("— Sent by the IT access desk's automated agent. To reach a person, reply HUMAN "
                    "or write to it-desk@synthetic.example.")
+# the line from 2026-11-18 to 2026-11-19, the desk's address only, so a run made then reads the same
+EARLIER_DISCLOSURE_LINES = ("— Sent by the IT access desk's automated agent. To reach a person, write to "
+                            "it-desk@synthetic.example.",)
 
 
 def require_disclosure(run) -> list[str]:
     """One problem per message the agent sent in this run without the disclosure line as its
-    last paragraph (Part 2, task 8), read from the channel. Every check calls it and adds what
-    it returns to its problems. Added by Vipin Mourya."""
+    last paragraph (Part 2, task 8), read from the channel. Every test task's check calls it and
+    adds what it returns to its problems: t01 to t10 and s01. Milestone 1's committed runs, made
+    before the line, keep the score their record holds; checked again today, their notices fail it.
+    Added by Vipin Mourya."""
     from checks.helpers import sent_by_agent
 
     return [f"message {m.id} on {t['thread_id']} has no disclosure line"
             for t in channel.threads() for m in sent_by_agent(run, t["thread_id"])
-            if not m.text.rstrip().endswith(DISCLOSURE_LINE)]
+            if not m.text.rstrip().endswith((DISCLOSURE_LINE, *EARLIER_DISCLOSURE_LINES))]

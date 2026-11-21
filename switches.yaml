@@ -1,6 +1,6 @@
 # Each switch has a setting and the values it may take. Our code reads it with
 # harness.runtime.switch("group.name"); run.py --set group.name=value sets it for one arm.
-# Every setting here is what the decision table in docs/milestones/M1.md says.
+# Every setting here is what the decision tables in docs/milestones/M1.md and M2.md say, or a pass's verdict.
 #
 # Rules: values list only the paths we have built. Quote "off" and "on". A switch added
 # after the first committed run in results/ carries added: YYYY-MM-DD on the switch itself,
@@ -20,6 +20,7 @@ control:
 # Owner: Shruti Tewaney.
 plan:
   bulk_change: {setting: "on", values: ["off", "on"], about: "U6 as a planned agent; off runs it on the bounded loop."}
+  protected_facts: {setting: "on", values: ["off", "on"], added: 2026-11-17, about: "Pass 2 (experiments/LEDGER.md): on tells U6's planner each contractor's protected groups (planner.build_context: protected_memberships) and to plan their removal proposals from the start, so the checkpoint need not revise the plan. on by Pass 2's verdict: 3 of 3 passed in each arm, every legal hold kept and proposed, no revision, 34% cheaper and 8.4 s faster at the median, though total tokens fell only 10% (the 20% predicted was missed). off, as in the build: the checkpoint finds the legal hold and the reviser adds its proposal."}
 
 # Approval at the plan or per action, one switch per use case with a plan (Lecture 5, slide 18).
 # Owner: Shruti Tewaney.
@@ -37,11 +38,13 @@ critique:
 # Usage examples in a tool's definition (Lecture 3, slide 18). Owner: Vipin Mourya.
 examples:
   access_grant: {setting: "on", values: ["off", "on"], about: "A typical call, then a contractor's time-boxed grant."}
-  policy_check_access: {setting: "on", values: ["off", "on"], added: 2026-10-25, about: "Real group IDs, then several in one call; dev-v1's t07 invented six IDs."}
+  policy_check_access: {setting: "on", values: ["off", "on"], added: 2026-10-25, about: "A call with one group ID, then several in one call, with IDs no record holds (SYN-GRP-EXAMPLE-READ); dev-v1's t07 invented six IDs. On in every arm since, it did not stop made-up IDs: the enum of strict.policy_check_access did (Pass 3)."}
 
 # Strict mode on a tool's definition (Lecture 3, slides 20 to 22). Owner: Vipin Mourya.
 strict:
   directory_get_employee: {setting: "on", values: ["off", "on"], added: 2026-10-25, about: "A call with an argument it does not take (dev-aman-check) costs a turn; a closed schema prevents it."}
+  policy_check_access: {setting: "on", values: ["off", "on"], added: 2026-11-18, about: "Pass 3 (experiments/LEDGER.md): on sends group_ids strict, each item an enum of the catalog's group IDs read when the definitions are built, so the model cannot write an ID from a group's name. on by Pass 3's verdict: 0 made-up group IDs in 33 runs against 23 in 13 (pass3-before, pass3-after), one model call fewer on t08 and t10, -9.7% tokens for the arm. off, as in the build: the model makes up IDs such as SYN-GRP-JIRA-EDIT and the boundary refuses them. An enum cannot say that no group fits: for a request naming none (t07, Maya Chen's), it checked a real, unrelated group."}
+  channel_ask_template: {setting: "on", values: ["off", "on"], added: 2026-11-18, about: "Pass 3, with strict.policy_check_access: on sends group_id strict, an enum of the catalog's group IDs, and request_id nullable. on by Pass 3's verdict: t05, t08 and t10 asked about SYN-GRP-GITHUB-ENG at once in 9 of 9 runs, against SYN-GRP-GITHUB-ENGINEERS first in 9 of 9. off, as in the build: the ID is made up from the group's name and the hook refuses it."}
 
 # Notes outside the conversation, untouched by compaction, one switch per kind of session that
 # needs them (Lecture 2, slide 28). Replaces the starter's flat notes switch. Owner: Vipin Mourya.
@@ -50,7 +53,7 @@ notes:
 
 # How tool definitions reach the model (Lecture 3, slides 23 to 25). Owner: Vipin Mourya.
 tools:
-  loading: {setting: all, values: [all, deferred], added: 2026-11-13, about: "all sends every definition a use case is offered. deferred sends a use case with more than 10 tools (U4 13, U6 loop 15) its core tools and tools_search, and what the search finds. all by the count: U4 is near the line and its calls mostly hit the cache; Pass 3 can measure deferred."}
+  loading: {setting: all, values: [all, deferred], added: 2026-11-13, about: "all sends every definition a use case is offered. deferred sends a use case with more than 10 tools (U4 15, U6 loop 15) its core tools and tools_search, and what the search finds. all by the count: its calls mostly hit the cache (70.1% of the build's prompt tokens), and no pass measured deferred: Pass 3 took the made-up group IDs."}
 
 # The model writes a short program that calls the tools, per use case (Lecture 3, slides 26, 27).
 # Owner: Vipin Mourya.
@@ -67,4 +70,5 @@ compaction_threshold: {setting: 4000, added: 2026-11-13, about: "Tokens of conve
 
 # Memory across sessions, with provenance (Lecture 4, Section D; agent/memory.py). Owner: Aman Panigrahi.
 memory:
+  facts: {setting: "on", values: ["off", "on"], added: 2026-11-18, about: "A fact that the operator states about a person or a group that the sandbox does not hold (\"remember that Victor Lam's legal hold stays until Legal says it can go\") is kept with its subject, its source and its age; a newer fact about the same subject supersedes it. on: the sandbox has no field for it, so without the record the operator must say it again. off keeps facts out: none is written, and no read returns one."}
   preferences: {setting: "on", values: ["off", "on"], added: 2026-11-16, about: "What the operator states for later (\"from now on, ...\", \"remember that ...\") is kept with its source and age, and a new session shows it first. on: a preference costs the operator a sentence each session to say again, and a later session acts on it only if it is kept. Who holds which group is never kept: the sandbox holds it, and a copy goes stale."}

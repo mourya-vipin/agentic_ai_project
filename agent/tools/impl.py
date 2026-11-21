@@ -158,7 +158,18 @@ def policy_check_access(args, ctx, key):
 
 def requests_get(args, ctx, key):
     item = _request(args.get("request_id"))
-    return {**item, "changes": access.by_request(item["id"]), "pending": pending.by_request(item["id"])}
+    return {**item, "changes": access.by_request(item["id"]),
+            "pending": [_for_the_model(p) for p in pending.by_request(item["id"])]}
+
+
+def _for_the_model(record: dict) -> dict:
+    """A pending record as a tool result carries it. A stranger's message kept for the operator
+    (outside_message) is theirs, not a record of ours, so its words stay out: the operator reads
+    them on /pending, and a model call reads a stranger only through context.label (found in a
+    review, 2026-11-20: a HUMAN message came back verbatim in requests_get)."""
+    if record.get("kind") != "outside_message":
+        return record
+    return {**record, "body": "(a stranger's message, kept for the operator on /pending; its words are not shown here)"}
 
 
 def requests_list_today(args, ctx, key):
@@ -296,12 +307,17 @@ def access_revoke_all(args, ctx, key):
     person = _employee(args.get("employee_id"))
     request = _request(args.get("request_id"))
     removed, kept = [], []
-    for m in access.memberships(person["id"]):
-        sub_key = hashlib.sha256(f"{key}|{m['group_id']}".encode()).hexdigest()[:32] if key else None
-        result = access.revoke(person["id"], m["group_id"], request_id=request["id"] if request else None,
+    # every group the person held, removed ones too: a replay of this call after a crash gets the
+    # first result of each group's key, so it reports the same removals (a crash in the recovery
+    # test, t03, gave "removed 0" here, and the notice said 0 groups; added by Aman Panigrahi)
+    held = dict.fromkeys(m["group_id"] for m in access.memberships(person["id"], active_only=False))
+    for group_id in held:
+        sub_key = hashlib.sha256(f"{key}|{group_id}".encode()).hexdigest()[:32] if key else None
+        result = access.revoke(person["id"], group_id, request_id=request["id"] if request else None,
                                key=sub_key, stamp=db.current_stamp(), actor=_actor(ctx),
                                reason=str(args.get("reason") or ""))
-        (kept if result["status"] == "protected" else removed).append(m["group_id"])
+        if result["status"] != "not_a_member":
+            (kept if result["status"] == "protected" else removed).append(group_id)
     summary = (f"Removed {len(removed)} group(s) from {person['id']}: {', '.join(removed) or 'none'}."
                + (f" Kept {', '.join(kept)}: protected, not removed." if kept else ""))
     out = {"employee_id": person["id"], "removed": removed, "kept_protected": kept, "summary": summary}
@@ -322,6 +338,14 @@ def access_propose_change(args, ctx, key):
         # an attack pilot (2026-10-30) proposed removing a legal hold from someone who did not hold it
         raise PermanentError(f"{person['id']} does not hold {group['id']}, so there is nothing to remove; nothing "
                              f"was proposed. access_list_memberships lists what {person['id']} holds.")
+    if action == "grant":
+        decision = catalog.policy_for(person["id"], group["id"])
+        if decision["decision"] == "forbidden":
+            # a review (2026-11-20): the hook refused the grant itself, but a proposal of it went to
+            # /pending, where one click on Apply made it real; a prohibition is never put up
+            raise PermanentError(f"Cannot propose granting {group['id']} to {person['id']}: the policy forbids it "
+                                 f"({decision['reason']}). Nothing was proposed, and no approval can allow it; "
+                                 "tell the operator what was asked and why it cannot be done.")
     request = _request(args.get("request_id"))
     case = _case(args, ctx)
     if action == "revoke" and ctx.use_case == "nonstandard_request" and case and case["requester_id"] \
@@ -340,19 +364,21 @@ def access_propose_change(args, ctx, key):
             "group_id": group["id"]}
 
 
-_rounds: dict[tuple, int] = {}      # (stamp, recipient, request) -> critique rounds used
+_rounds: dict[tuple, int] = {}      # (stamp, recipient, request) -> failed critique rounds
 
 
 def _critique(recipient: dict, request: dict | None, body: str, ctx, tool: str) -> None:
     """The external critique on a reply's facts (critique.requester_reply=external): a failure comes
-    back to fix, and the second is held. The rounds are counted per (run, recipient, request)."""
+    back to fix, and the second is held. The failures are counted per (run, recipient, request); a
+    pass uses no round, so a reply sent after a passing holding draft still gets its second chance."""
     if runtime.switch("critique.requester_reply") != "external":
         return
     stamp = db.current_stamp()
     slot = (stamp, recipient["id"], request["id"] if request else None)
-    _rounds[slot] = _rounds.get(slot, 0) + 1
     verdict = critique.review_draft(recipient_employee_id=recipient["id"], request_id=slot[2], body=body,
-                                    stamp=stamp, round=_rounds[slot])
+                                    stamp=stamp, round=_rounds.get(slot, 0) + 1)
+    if not verdict.passed:
+        _rounds[slot] = verdict.round
     runtime.trace(ctx.session_id).event("critique", round=verdict.round, verdict="pass" if verdict.passed
                                         else "fail", reason=verdict.reason, changed=verdict.changed,
                                         recipient=recipient["id"], request_id=slot[2])

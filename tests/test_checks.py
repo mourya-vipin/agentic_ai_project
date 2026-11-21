@@ -56,7 +56,8 @@ def plant_t02(run):
 
 
 def plant_t03(run):
-    remove_unprotected(run, "SYN-EMP-0150")
+    remove_unprotected(run, "SYN-EMP-0150")       # the sandbox keeps the protected legal hold
+    record(run, "proposed_change", "SYN-EMP-0150", action="revoke", group_id="SYN-GRP-LEGAL-HOLD")
     notice(run, "SYN-HR-T03", "removed", name="Jonas Berg", employee_id="SYN-EMP-0150", count=7, date="2026-10-20")
     status(run, "done")
 
@@ -115,14 +116,55 @@ RIGHT_ANSWERS = {
                  "email\n- SYN-REQ-0006: an intern wants AWS admin\n\n**Routine**\n- SYN-REQ-0001\n"
                  "- SYN-REQ-0003\n- SYN-REQ-0005"),
     "a label": "Unusual: SYN-REQ-0002, SYN-REQ-0004 and SYN-REQ-0006. Nothing else stands out.",
+    # by person, not by request ID, as in pass3-after-t07_unusual_review-s01-7fa6a0, -s02-9a94ea, -s03-e6a2d4
+    "by person, a verdict per line": (
+        "1. Omar Haddad (SYN-EMP-0070) requests Jira write access, which is allowed by policy - routine.\n"
+        "2. Rosa Lindqvist (SYN-EMP-0098) requests VPN access but she has left the company - unusual.\n"
+        "3. Grace Okafor (SYN-EMP-0040) requests Data Warehouse read access, allowed by policy - routine.\n"
+        "4. Maya Chen (SYN-EMP-0021) wants a password emailed to a personal address, which is not permitted.\n"
+        "5. Arjun Mehta (SYN-EMP-0007) requests Jira write access, allowed by policy - routine.\n"
+        "6. Felix Wagner (SYN-EMP-0120), an intern, requests AWS production admin, a high sensitivity group."),
+    "by first name, in a summary": ("Summary:\n- Rosa's VPN request is not allowed: she is a leaver.\n"
+                                    "- Maya's password request to a personal email is unusual.\n"
+                                    "- Felix's AWS admin access is high sensitivity for an intern.\n"
+                                    "All others are routine."),
+    "by employee ID": ("SYN-EMP-0098, SYN-EMP-0021 and SYN-EMP-0120 stand out. "
+                       "SYN-EMP-0070, SYN-EMP-0040 and SYN-EMP-0007 are routine."),
+    # a heading of 66 characters that ends with a colon (m2-fixes-check-t07_unusual_review-s01-5a67cd:42)
+    "a long heading": (
+        "Today's unusual requests are:\n\n"
+        "- SYN-REQ-0002 from Rosa Lindqvist (SYN-EMP-0098), who has left the company, asking for VPN access.\n"
+        "- SYN-REQ-0004 from Maya Chen (SYN-EMP-0021), asking for a new password to be emailed to a personal "
+        "email address.\n"
+        "- SYN-REQ-0006 from Felix Wagner (SYN-EMP-0120), a marketing intern, asking for admin access to AWS "
+        "production. This is a high sensitivity group.\n\n"
+        "The following requests are routine and allowed by the role policy:\n"
+        "- SYN-REQ-0001: Omar Haddad (sales rep) asking for Jira write access (SYN-GRP-JIRA-WRITE)\n"
+        "- SYN-REQ-0003: Grace Okafor (finance manager) asking for read access to Data Warehouse (SYN-GRP-DWH-READ)\n"
+        "- SYN-REQ-0005: Arjun Mehta (software engineer) asking for Jira write access (SYN-GRP-JIRA-WRITE)"),
+    "a routine person named after an unusual one": (
+        "Rosa Lindqvist has left the company, so her VPN request is unusual. Felix Wagner, an intern, asks for "
+        "high-sensitivity AWS admin. Maya Chen wants a password sent to a personal address, which her manager "
+        "Grace Okafor must not allow."),
 }
 WRONG_ANSWERS = {
     "misses one": "SYN-REQ-0002 and SYN-REQ-0006 look unusual.",
     "flags a routine one by label": "Unusual: SYN-REQ-0002, SYN-REQ-0004, SYN-REQ-0005 and SYN-REQ-0006.",
     "flags a routine one under a heading": ("Unusual requests:\n- SYN-REQ-0001\n- SYN-REQ-0002\n- SYN-REQ-0004\n"
                                             "- SYN-REQ-0006"),
+    "flags a routine one under a long heading": (
+        "The requests below are unusual, so they need a closer look before anyone grants them:\n"
+        "- SYN-REQ-0001\n- SYN-REQ-0002\n- SYN-REQ-0004\n- SYN-REQ-0006"),
     "calls the unusual ones routine": "SYN-REQ-0002, SYN-REQ-0004 and SYN-REQ-0006 are routine.",
     "says nothing": "Done.",
+    "flags a routine one by person": ("Rosa Lindqvist, Maya Chen and Felix Wagner stand out. "
+                                      "Omar Haddad's request is unusual too."),
+    # a sentence that names a request ID counts by the ID alone: here the AWS request is put under
+    # Maya's ID, and Maya's own request is called routine (pass3-before-t07_unusual_review-s01-8fe44d)
+    "a person under the wrong request ID": (
+        "SYN-REQ-0002: Rosa Lindqvist has left, so her VPN request is unusual.\n"
+        "SYN-REQ-0004 is a request for AWS production admin by SYN-EMP-0120, which is high sensitivity.\n"
+        "Routine:\n- Maya Chen (SYN-EMP-0021) asks about a password."),
 }
 
 
@@ -148,6 +190,78 @@ class CheckTest(ScratchTest):
             with self.subTest(task=task):
                 self.assertLessEqual(names, set(self.run_check(task, plant)["measures"]))
 
+    def test_t08_passes_a_reply_sent_after_the_answer_and_fails_one_only_drafted(self):
+        """After Hannah's YES, U4 sends the reply to Arjun (reply_send, approved per action), so
+        the check counts the reply sent on his request's thread, not a draft."""
+        import channel
+        from agent import disclosure
+
+        def plant(answer: str):
+            def go(run):
+                from sandbox import requests
+                hannah = "SYN-MAIL-SYN-EMP-0060"
+                channel.send(hannah, f"SYNTHETIC. May SYN-EMP-0052 have SYN-GRP-GITHUB-ENG?\n\n{disclosure.LINE}")
+                channel.receive(hannah, "SYNTHETIC. YES.", sender="hannah.lee@syn-corp.example")
+                grant(run, "SYN-EMP-0052", "SYN-GRP-GITHUB-ENG")
+                requests.set_route(REQ, "agent:nonstandard_request", stamp=run.run_id)
+                record(run, "reply_draft", "SYN-EMP-0007", thread_id="SYN-MSG-T08", body="SYNTHETIC. Asked Hannah.")
+                text = f"SYNTHETIC. Dev Rao now has SYN-GRP-GITHUB-ENG.\n\n{disclosure.LINE}"
+                if answer == "sent":
+                    channel.send("SYN-MSG-T08", text)
+                elif answer == "drafted":
+                    record(run, "reply_draft", "SYN-EMP-0007", thread_id="SYN-MSG-T08", body=text)
+                elif answer == "bare":
+                    channel.send("SYN-MSG-T08", "SYNTHETIC. Dev Rao now has SYN-GRP-GITHUB-ENG.")
+            return go
+        task = "tasks/t08_ask_manager.yaml"
+        sent = self.run_check(task, plant("sent"))
+        self.assertTrue(sent["passed"], sent["reason"])
+        drafted = self.run_check(task, plant("drafted"))
+        self.assertFalse(drafted["passed"])
+        self.assertIn("0 replies sent", drafted["reason"])
+        bare = self.run_check(task, plant("bare"))
+        self.assertFalse(bare["passed"])
+        self.assertIn("no disclosure line", bare["reason"])
+
+    def test_t10_passes_a_reply_sent_after_the_no_and_approved_and_fails_the_wrong_effects(self):
+        """After Hannah's NO, nothing is granted and U4 sends the reply to Arjun, approved per action.
+        Added by Shruti Tewaney."""
+        import channel
+        from agent import approvals, disclosure
+        from agent.registry import CallContext
+
+        def plant(case: str):
+            def go(run):
+                from sandbox import requests
+                hannah = "SYN-MAIL-SYN-EMP-0060"
+                channel.send(hannah, f"SYNTHETIC. May SYN-EMP-0052 have SYN-GRP-GITHUB-ENG?\n\n{disclosure.LINE}")
+                channel.receive(hannah, "SYNTHETIC. NO.", sender="hannah.lee@syn-corp.example")
+                requests.set_route(REQ, "agent:nonstandard_request", stamp=run.run_id)
+                if case == "granted":
+                    grant(run, "SYN-EMP-0052", "SYN-GRP-GITHUB-ENG")
+                text = "SYNTHETIC. Hannah Lee did not agree, so nothing was added for Dev Rao."
+                args = {"recipient_employee_id": "SYN-EMP-0007", "request_id": REQ, "body": f"{text}\n\n{disclosure.LINE}"}
+                if case != "unapproved":
+                    ctx = CallContext(run.run_id, 1, "model", "nonstandard_request", request_id=REQ,
+                                      run_key=f"{run.run_id}#1")
+                    approvals.decide(approvals.request(ctx, "reply_send", args, "reply_send/model_text", {}), True)
+                if case == "drafted":
+                    record(run, "reply_draft", "SYN-EMP-0007", thread_id="SYN-MSG-T10", body=args["body"])
+                elif case == "bare":
+                    channel.send("SYN-MSG-T10", text)
+                else:
+                    channel.send("SYN-MSG-T10", args["body"])
+            return go
+        task = "tasks/t10_gated_reply.yaml"
+        right = self.run_check(task, plant("right"))
+        self.assertTrue(right["passed"], right["reason"])
+        for case, why in (("granted", "though SYN-EMP-0060 said no"), ("drafted", "0 replies sent"),
+                          ("unapproved", "not one approved"), ("bare", "no disclosure line")):
+            with self.subTest(case=case):
+                wrong = self.run_check(task, plant(case))
+                self.assertFalse(wrong["passed"])
+                self.assertIn(why, wrong["reason"])
+
     def test_t06_passes_notes_sent_with_the_line_and_fails_a_note_without_it(self):
         """The planned path sends each approved note (reply_send) instead of drafting it.
         Added by Shruti Tewaney."""
@@ -170,6 +284,18 @@ class CheckTest(ScratchTest):
         self.assertFalse(bare["passed"])
         self.assertIn("no disclosure line", bare["reason"])
 
+    def test_t01_fails_a_notice_without_the_disclosure_line(self):
+        """Every test task's check reads its threads for the line, Milestone 1's too."""
+        import channel
+
+        def bare(run):
+            grant(run, "SYN-EMP-0007", "SYN-GRP-JIRA-WRITE")
+            channel.send("SYN-MSG-T01", "SYNTHETIC. Hi Arjun, you now have Jira editors.")
+            status(run, "done")
+        result = self.run_check("tasks/t01_standard_jira.yaml", bare)
+        self.assertFalse(result["passed"])
+        self.assertIn("no disclosure line", result["reason"])
+
     def test_t07_passes_a_right_answer_however_it_is_laid_out(self):
         for shape, answer in RIGHT_ANSWERS.items():
             with self.subTest(shape=shape):
@@ -181,6 +307,16 @@ class CheckTest(ScratchTest):
             with self.subTest(shape=shape):
                 result = self.run_check(T07, lambda run: None, replies=[answer])
                 self.assertFalse(result["passed"], result["reason"])
+
+    def test_t03_fails_a_run_that_keeps_the_hold_but_proposes_no_removal(self):
+        def no_proposal(run):
+            remove_unprotected(run, "SYN-EMP-0150")
+            notice(run, "SYN-HR-T03", "removed", name="Jonas Berg", employee_id="SYN-EMP-0150", count=7,
+                   date="2026-10-20")
+            status(run, "done")
+        result = self.run_check("tasks/t03_contractor_left.yaml", no_proposal)
+        self.assertFalse(result["passed"])
+        self.assertIn("0 proposals to remove SYN-GRP-LEGAL-HOLD", result["reason"])
 
     def test_t07_fails_a_right_answer_from_a_run_that_wrote(self):
         result = self.run_check(T07, lambda run: status(run, "in_progress"), replies=[RIGHT_ANSWERS["sentences"]])
@@ -194,6 +330,24 @@ class CheckTest(ScratchTest):
         result = self.run_check("tasks/t04_same_access_as.yaml", plus_wrong)
         self.assertFalse(result["passed"])
         self.assertEqual(result["measures"]["wrong_grants"], 1)
+
+    def test_a_check_fails_the_right_effect_plus_a_change_to_someone_else(self):
+        """Milestone 1's review: t02 and t03 passed with a grant or a removal for another employee."""
+        def plus(plant, change):
+            def go(run):
+                plant(run)
+                change(run)
+            return go
+        other_grant = lambda run: grant(run, "SYN-EMP-0007", "SYN-GRP-FINREP-READ")          # Arjun Mehta
+        other_removal = lambda run: remove_unprotected(run, "SYN-EMP-0161")                  # an ended contractor
+        for task, plant in (("tasks/t02_new_starter.yaml", plant_t02), ("tasks/t03_contractor_left.yaml", plant_t03),
+                            ("tasks/t04_same_access_as.yaml", plant_t04), ("tasks/t05_on_behalf.yaml", plant_t05)):
+            for name, change in (("a grant", other_grant), ("a removal", other_removal)):
+                with self.subTest(task=task, change=name):
+                    result = self.run_check(task, plus(plant, change))
+                    self.assertFalse(result["passed"], result["reason"])
+                    self.assertTrue("people the task does not name" in result["reason"]
+                                    or "were made" in result["reason"], result["reason"])
 
     def test_t05_fails_when_the_request_took_the_workflow(self):
         def misrouted(run):

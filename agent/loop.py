@@ -44,12 +44,27 @@ ends the loop with "replaced".
 A run that asks a stranger (channel_ask_template) carries on with its turn. When the model
 ends the turn, the run is saved as waiting for the reply, with the thread and a deadline
 (bounds.reply_deadline), and the LoopResult names the thread (waiting_for).
+
+The system prompt of each call ends with today's date on the desk's clock (sandbox/clock.py),
+so the model never guesses the date.
+
+A U4 run must write its reply to the requester with a tool. The requester never reads the
+model's answer, which goes to the operator. When the model ends a U4 turn and the run's journal
+holds no reply_draft and no reply_send, our code tells it so, once, and the loop goes on
+(NO_REPLY; a reply_missing line in the trace). A turn that waits for a stranger is not checked.
+
+When a run's last answer says that a message went out ("informed", "sent", "told") and the
+run's journal holds no send, our code adds a line that says no message went out, with what the
+run drafted (_not_sent; a send_not_made line in the trace). U5 is not checked: it only reads.
 """
 
 from __future__ import annotations
 
+import json
+import re
 import time
 from dataclasses import dataclass, field
+from datetime import date
 
 from agent import bounds, checkpoints, context, control, disclosure, exits, inbox
 from agent.bounds import Bound
@@ -57,14 +72,23 @@ from agent.detectors import RepeatTracker
 from agent.registry import AWAITING_APPROVAL, CallContext, get_registry
 from harness import runtime
 from harness.client import tool_result
+from sandbox import clock
 
 PROGRESS_EVERY = 3        # steps between the progress lines the console shows (Lecture 1, slide 34)
 MAX_PROTOCOL_ERRORS = 2   # the second protocol error in one loop ends it
 NOT_RUN = "Not run: the operator stopped this run before this call."
+DEFERRED = "deferred"     # a call after one that waits for an approval, in the same step
+DEFERRED_TEXT = ("Not run yet: an earlier call of this step waits for the operator's approval. Our code makes "
+                 "this call, with these arguments, once the operator approves; do not make it again.")
 STOP_LIFTED = ("[from our code] The operator lifted the stop on this run. A call that the stop "
                "refused did not run: make it again if it is still needed.")
 RESTARTED = ("[from our code] The process stopped during this run (a crash, or a restart of the app). The run "
              "carries on from its last saved step. Each write that it made is done once: do not make it again.")
+REPLY_REQUIRED = ("nonstandard_request",)     # the use cases whose run must write a reply to the requester
+REPLY_TOOLS = ("reply_draft", "reply_send")
+NO_REPLY = ("[from our code] This run has written no reply to the requester for {request}. The requester does "
+            "not read your answer: it goes to the operator. Write the reply now with the tool that your instructions "
+            "give (reply_draft, or reply_send after a manager's answer), with request_id {request}, and then finish.")
 
 
 @dataclass
@@ -101,7 +125,9 @@ def carry_on(cp, event: dict, *, system: str, tools: list[str], bound: Bound,
         operator     the operator's words (the answer to an escalation)
         restart      the process stopped during the run. The step that was running when it
                      stopped is finished first: each write takes the three exits
-                     (agent/exits.py), and each read is made again. Then a line from our code
+                     (agent/exits.py), and each read is made again. A call that waited for an
+                     approval takes the three exits too, with a read of the target first, as
+                     our code can stop while it makes the approved call. Then a line from our code
 
     The bound is new: a resumed turn is a turn of its own."""
     findings = cp.findings or {}
@@ -111,12 +137,12 @@ def carry_on(cp, event: dict, *, system: str, tools: list[str], bound: Bound,
         ended = _make_approved_calls(cp, messages, step, actions)
         if ended is not None:
             runtime.trace(cp.session_id).end(ended, f"step {step}: an approved call ended the turn again")
-            return LoopResult(f"Stopped: {ended.replace('_', ' ')}.", actions, ended, step)
+            return LoopResult(_ended_text(ended, "", messages), actions, ended, step)
     elif event.get("kind") == "restart":
         messages, ended, held = _finish_the_step(cp, messages, actions)
         if ended is not None:
             runtime.trace(cp.session_id).end(ended, f"step {step}: the step that the stop of the process cut")
-            return LoopResult(held or f"Stopped: {ended.replace('_', ' ')}.", actions, ended, step)
+            return LoopResult(held or _ended_text(ended, "", messages), actions, ended, step)
         messages = _with_text(messages, RESTARTED)
     else:
         messages = _with_text(messages, _event_text(event))
@@ -140,9 +166,11 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
     if cp is None and run_key is not None:
         cp = checkpoints.load(run_key)          # the router saved the run when it opened it
     task = messages[0]["content"] if isinstance(messages[0].get("content"), str) else None
+    system = dated(system)
     first, start, start_tokens = step, time.monotonic(), client.total_tokens
     text, calls_made, protocol_errors = "", 0, 0
     asked = None                                    # the thread of a question that this turn sent
+    told_no_reply = False                           # NO_REPLY is sent at most once a turn
 
     def end(reason: str, detail: str, said: str) -> LoopResult:
         trace.end(reason, detail)
@@ -151,13 +179,13 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
     while True:
         used, elapsed = client.total_tokens - start_tokens, time.monotonic() - start
         if step - first >= bound.max_steps:
-            return end(bounds.STEP_LIMIT, f"{bound.max_steps} model calls", _stopped("the step limit", text))
+            return end(bounds.STEP_LIMIT, f"{bound.max_steps} model calls", _stopped("the step limit", text, actions))
         if used >= bound.token_budget:
             return end(bounds.LOOP_TOKEN_BUDGET, f"{used:,} >= {bound.token_budget:,} tokens before step {step + 1}",
-                       _stopped("the token budget", text))
+                       _stopped("the token budget", text, actions))
         if elapsed >= bound.wall_clock_s:
             return end(bounds.WALL_CLOCK, f"{elapsed:.1f}s >= {bound.wall_clock_s:g}s before step {step + 1}",
-                       _stopped("the time limit", text))
+                       _stopped("the time limit", text, actions))
         if control.stopped(run_key):
             return end(control.END_STOPPED, f"{run_key} stopped by the operator before step {step + 1}",
                        f"Stopped by the operator before step {step + 1}." + (f" Last said: {text}" if text else ""))
@@ -172,7 +200,7 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
                                  memory=memory)
         if built.unfit:
             return end(context.BUDGET_UNFIT, f"{built.tokens:,} > {context.budget():,} tokens before step {step + 1}",
-                       _stopped("the context budget", text))
+                       _stopped("the context budget", text, actions))
         messages = _kept(built, messages)
 
         step += 1
@@ -190,8 +218,19 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
                 checkpoints.save(cp, mode="sync")
             trace.end(bounds.WAITING_REPLY, f"asked on {asked}; the deadline is {wait['deadline']}")
             return LoopResult(response.text, actions, bounds.WAITING_REPLY, step, waiting_for=asked)
+        if not calls and not told_no_reply and _reply_missing(use_case, run_key, request_id):
+            # a U4 turn that ends with no reply to the requester: our code says so, once
+            told_no_reply = True
+            messages.append(response.assistant_message())
+            messages = _with_text(messages, NO_REPLY.format(request=request_id))
+            trace.event("reply_missing", run_key=run_key, request_id=request_id, step=step)
+            continue
         if not calls:
-            return end(done, f"step {step}, stop_reason {response.stop_reason}", response.text)
+            note = _not_sent(use_case, run_key, response.text, actions)
+            if note:
+                trace.event("send_not_made", run_key=run_key, request_id=request_id, step=step)
+            return end(done, f"step {step}, stop_reason {response.stop_reason}",
+                       response.text + note if note else response.text)
 
         messages.append(response.assistant_message())
         results, ended, held = [], None, None
@@ -211,6 +250,13 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
                 # still gets a result, so that the saved conversation stays whole for a resume
                 results.append(tool_result(call, NOT_RUN, True))
                 saved.update(status="not_run", key=None, is_error=True, end_reason="not_run")
+                continue
+            if ended == AWAITING_APPROVAL:
+                # an earlier call of this step waits for the operator: nothing else in the run
+                # proceeds meanwhile. The call is kept, and our code makes it once the answer is yes
+                results.append(tool_result(call, DEFERRED_TEXT, False))
+                saved.update(status="deferred", key=None, is_error=False, end_reason=DEFERRED)
+                trace.event("call_deferred", run_key=run_key, step=step, tool=name)
                 continue
             earlier = repeats.see(call.name, call.input, step)
             if earlier is not None:
@@ -247,7 +293,7 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
         if held is not None:
             return end(ended or exits._escalated(), f"step {step}: a write in doubt, held for the operator", held)
         if ended is not None:
-            return end(ended, f"step {step}", f"Stopped: {ended.replace('_', ' ')}. {text}".strip())
+            return end(ended, f"step {step}", _ended_text(ended, text, messages))
         if step % PROGRESS_EVERY == 0:
             trace.progress(f"{use_case}{' ' + request_id if request_id else ''}: step {step}, "
                            f"{calls_made} tool calls so far.")
@@ -256,18 +302,63 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
 def _make_approved_calls(cp, messages: list[dict], step: int, actions: list[str]) -> str | None:
     """Make again each call of the last saved step that waited for an approval, with its
     saved arguments, and put its result in place of the "waiting" result. Returns the end
-    reason of a call that ends the turn again (a second approval, for example), or None."""
-    registry, ended = get_registry(), None
+    reason of a call that ends the turn again (a second approval, for example), or None.
+    The calls that the wait deferred follow, in the model's order, unless a call before them
+    waits for an approval again."""
+    registry = get_registry()
     last = (cp.steps or [{}])[-1]
-    for saved in [c for c in last.get("calls", []) if c.get("end_reason") == AWAITING_APPROVAL]:
+
+    def make(saved, ctx):
+        return registry.call(saved["tool"], saved["args"], ctx)
+    return _make_waiting_calls(cp, last, messages, step, actions, make)
+
+
+def _make_waiting_calls(cp, last: dict, messages: list[dict], step: int, actions: list[str], make) -> str | None:
+    """Make each call of the step `last` that waited for an approval or that the wait deferred,
+    in the model's order, with `make(saved, ctx)`. Once a call waits for an approval, the calls
+    after it are deferred again. Each call's record is updated and the step saved, so that a
+    second answer does not make a call that already ran."""
+    ended = None
+    for saved in [c for c in last.get("calls", []) if c.get("end_reason") in (AWAITING_APPROVAL, DEFERRED)]:
+        if ended == AWAITING_APPROVAL:
+            saved.update(status="deferred", key=None, is_error=False, end_reason=DEFERRED)
+            continue
         ctx = CallContext(cp.session_id, step, "model", cp.use_case, request_id=(cp.findings or {}).get("request_id"),
                           call_id=saved["id"], run_key=cp.run_key, origin="agent")
-        result = registry.call(saved["tool"], saved["args"], ctx)
+        result = make(saved, ctx)
         if not result.is_error and result.key is not None:
             actions.append(action_line(saved["tool"], saved["args"], result.data))
         _put_result(messages, saved["id"], result)
+        saved.update(status="done", key=result.key, is_error=result.is_error, end_reason=result.end_reason)
         ended = ended or result.end_reason
+    if last.get("calls"):
+        checkpoints.save_step(cp, last, messages=messages)
     return ended
+
+
+def _finish_approved_calls(cp, messages: list[dict], actions: list[str]) -> str | None:
+    """After a restart: each call of the last saved step that waited for an approval. After a
+    yes, our code makes it (_make_approved_calls), so the process can stop during it. Each
+    takes the three exits, with a read of the target before the same call again: the gate lets
+    an approved call through once, so a second call would ask the operator again for a reply that
+    went out (the recovery test, t08 and t10). Its result takes the place of the "waiting" result.
+    A call not yet approved waits again. A call that the wait deferred takes the three exits too,
+    as our code can stop while it makes it. Returns the end reason of a call that ends the turn."""
+    last = (cp.steps or [{}])[-1]
+    waited = [c for c in last.get("calls", []) if c.get("end_reason") in (AWAITING_APPROVAL, DEFERRED)]
+    if not waited:
+        return None
+    registry = get_registry()
+    runtime.trace(cp.session_id).event("approved_calls_finished_after_restart", run_key=cp.run_key,
+                                       step=last.get("n"), calls=[c["tool"] for c in waited])
+
+    def make(saved, ctx):
+        if saved.get("end_reason") == AWAITING_APPROVAL:
+            return exits.settle(saved["tool"], saved["args"], ctx, registry=registry, read_first=True).result
+        if exits.is_write(saved["tool"]):
+            return exits.settle(saved["tool"], saved["args"], ctx, registry=registry).result
+        return registry.call(saved["tool"], saved["args"], ctx)
+    return _make_waiting_calls(cp, last, messages, last.get("n") or 0, actions, make)
 
 
 def _finish_the_step(cp, messages: list[dict], actions: list[str]) -> tuple[list[dict], str | None, str | None]:
@@ -280,7 +371,7 @@ def _finish_the_step(cp, messages: list[dict], actions: list[str]) -> tuple[list
     last = (cp.steps or [None])[-1]
     pending = bool(last) and any(c.get("status") == "pending" for c in last.get("calls", []))
     if not pending or not messages or messages[-1].get("role") != "assistant":
-        return messages, None, None                 # the step's results were saved: nothing is cut
+        return messages, _finish_approved_calls(cp, messages, actions), None   # the step's results were saved
     registry, results, ended, held = get_registry(), [], None, None
     runtime.trace(cp.session_id).event("step_finished_after_restart", run_key=cp.run_key, step=last.get("n"),
                                        calls=[c["tool"] for c in last["calls"]])
@@ -350,8 +441,58 @@ def _with_text(messages: list[dict], text: str) -> list[dict]:
     return messages[:-1] + [{**last, "content": joined}]
 
 
-def _stopped(limit: str, text: str) -> str:
-    return f"Stopped at {limit} before finishing." + (f" Last said: {text}" if text else "")
+def dated(system: str) -> str:
+    """The system prompt with today's date at its end, on the desk's clock, never the machine's."""
+    today = clock.today()
+    return f"{system.rstrip()}\n\nToday is {date.fromisoformat(today):%A}, {today}, on the desk's clock."
+
+
+def _reply_missing(use_case: str, run_key: str | None, request_id: str | None) -> bool:
+    """Whether a run that must reply to its requester has no reply_draft and no reply_send in its
+    journal. A U4 run handles one request, so any reply of the run is the reply to it (the tools'
+    request_id is optional). A run with no key or no request is not checked."""
+    if use_case not in REPLY_REQUIRED or not run_key or not request_id:
+        return False
+    return not any(entry.get("tool") in REPLY_TOOLS for entry in checkpoints.journal_of(run_key).values())
+
+
+# a summary that says a message went out. Milestone 1 found one that said the requester "has been
+# informed" when the reply was only drafted (pass1-before-t05_on_behalf-s03-1167e0, trace line 29)
+CLAIMS_A_SEND = re.compile(r"\b(?:informed|notified|emailed|messaged|told|sent|let\s+\w+\s+know)\b", re.I)
+
+
+def _not_sent(use_case: str, run_key: str | None, text: str, actions: list[str]) -> str:
+    """The note that our code adds to a run's last answer when the answer says that a message
+    went out, and the run's journal holds no send. A run that writes only: U5 only reads, and
+    its answers are about the day's other runs."""
+    if use_case == "operator_review" or not run_key or not text or not CLAIMS_A_SEND.search(text):
+        return ""
+    from policy.hook import SENDS
+    if any(entry.get("tool") in SENDS for entry in checkpoints.journal_of(run_key).values()):
+        return ""
+    drafted = [a for a in actions if a.startswith("drafted ")]
+    return ("\n\n[from our code] No message went to anyone in this run." +
+            (f" Drafted, for you to send from /pending: {'; '.join(drafted)}." if drafted else ""))
+
+
+def _stopped(limit: str, text: str, actions: list[str]) -> str:
+    """What the operator reads when a bound ends the turn: what the turn wrote, or that it wrote nothing."""
+    done = f" In this turn it did: {'; '.join(actions)}." if actions else " It wrote nothing in this turn."
+    return f"Stopped at {limit} before finishing.{done}" + (f" Last said: {text}" if text else "")
+
+
+APPROVAL_ID = re.compile(r"\bAPR-\d+\b")
+
+
+def _ended_text(reason: str, text: str, messages: list[dict]) -> str:
+    """What the operator reads when a call ends the turn. A wait for an approval names each
+    approval and where to answer it, as the planned path does: the registry writes the ID in
+    the call's result ("Waiting for the operator's approval APR-0001 ..."). Anything else is a stop."""
+    if reason == AWAITING_APPROVAL:
+        ids = list(dict.fromkeys(APPROVAL_ID.findall(json.dumps(messages[-1:], default=str))))
+        which = ", ".join(ids) if ids else "an approval"
+        return f"Waiting for you: {which}. Answer it on /approvals; the call does not run before your answer."
+    return f"Stopped: {reason.replace('_', ' ')}. {text}".strip()
 
 
 def _kept(built: context.Assembled, messages: list[dict]) -> list[dict]:

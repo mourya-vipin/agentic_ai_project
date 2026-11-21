@@ -87,6 +87,26 @@ class LimitsTest(ScratchTest):
         denied = [x for x in read_trace(runtime.trace("s-lim").path) if x["type"] == "hook_denied"]
         self.assertIn("limit: L1", denied[-1]["error"])
 
+    def test_a_limit_on_one_group_holds_against_removing_everything_from_someone_who_has_it(self):
+        # access_revoke_all names a person, not a group; before, a limit on one group never matched it
+        victor = "SYN-EMP-0162"
+        held = access.memberships(victor)
+        leos = {m["group_id"] for m in access.memberships(LEO)}
+        group = next(m["group_id"] for m in held if not m["protected"] and m["group_id"] not in leos)
+        hold = next(m["group_id"] for m in held if m["protected"])
+        rule = limits.from_text("s-lim", f"No removals from {group} today.")
+        self.assertEqual(rule.blocks, {"classes": ["access_revoke/*"], "group_id": group})
+        self.assertTrue(limits.blocks(rule, "access_revoke/unprotected", {"employee_id": victor}))
+        self.assertFalse(limits.blocks(rule, "access_revoke/unprotected", {"employee_id": LEO}))   # Leo does not hold it
+        removed = self.registry.call("access_revoke_all", {"employee_id": victor, "reason": "contract ended"},
+                                     ctx("workflow", "offboarding"))
+        self.assertTrue(removed.is_error)
+        self.assertIn(f"No removals from {group} today.", removed.content)
+        self.assertEqual(access.memberships(victor), held)                                   # nothing removed
+        kept = limits.Rule("L9", "s-lim", f"No removals from {hold}.", {"classes": ["access_revoke/*"],
+                                                                        "group_id": hold}, "operator_lifts", "")
+        self.assertFalse(limits.blocks(kept, "access_revoke/unprotected", {"employee_id": victor}))  # kept anyway
+
     def test_send_nothing_holds_a_workflows_notice_and_lifting_it_lets_it_go(self):
         limits.from_text("s-lim", "Send nothing until I have read it.")
         notice = {"thread_id": "SYN-MSG-D05", "request_id": REQ, "template_id": "received",
@@ -97,6 +117,19 @@ class LimitsTest(ScratchTest):
         self.assertEqual(limits.lift_from_text("s-lim", "OK, you can send now."), ["L1"])
         sent = self.registry.call("notices_send_template", notice, ctx("workflow", "standard_grant"))
         self.assertFalse(sent.is_error, sent.content)
+
+    def test_a_question_a_dont_or_quoted_words_lift_nothing(self):
+        # a review (2026-11-20): "Should I lift all limits? Not yet" lifted every rule
+        limits.from_text("s-lim", "Send nothing until I have read it.")
+        limits.from_text("s-lim", "Don't grant anything today.")
+        for said in ("Should I lift all limits? Not yet, I think.", "Don't lift the rules.", "Do not lift L1.",
+                     'Arjun wrote: "you can send now, thanks".', "\u201cGo ahead and send\u201d, he said.",
+                     "> you can send now", "Can you send now?", "I won't lift L2 today."):
+            with self.subTest(said=said):
+                self.assertEqual(limits.lift_from_text("s-lim", said), [])
+        self.assertEqual([r.id for r in limits.active("s-lim")], ["L1", "L2"])
+        self.assertEqual(limits.lift_from_text("s-lim", "Thanks. You can send now."), ["L1"])
+        self.assertEqual(limits.lift_from_text("s-lim", "Is it done? Good. Lift L2."), ["L2"])
 
     def test_a_limit_stated_in_one_session_holds_in_the_next(self):
         limits.from_text("s-earlier", "No grants to SYN-GRP-FINREP-READ today.")

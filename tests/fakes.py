@@ -415,6 +415,19 @@ class SlowPlanner(GoodPlanner):
         return super().create(system=system, messages=messages, tools=tools)
 
 
+class SlowReviser(SlowPlanner):
+    """SlowPlanner, with the reviser's call taking REVISER_S in all: the call a stop test lands in
+    (tests/test_stop.py: stopped_mid_run), wide enough that a slow machine's polling thread still
+    sends the stop while it runs. SlowPlanner itself stays as scripts/stop_conditions.py measured it."""
+    REVISER_S = 1.0
+
+    def create(self, *, system, messages, tools):
+        import time
+        if system.startswith("You are the reviser"):
+            time.sleep(self.REVISER_S - self.DELAY_S)
+        return super().create(system=system, messages=messages, tools=tools)
+
+
 class MidTaskOperator(GoodPlanner):
     """Plans t06 with the hold; while the plan is being written, the operator types MESSAGE in
     the same console session (agent/inbox.py: post). Every fill request is kept in `seen`."""
@@ -518,6 +531,55 @@ class SplitRolesNoProposal(SplitRoles):
     """No access role proposes the protected group it kept: Victor's role returns a candidate, its
     note says the hold was kept, every return keeps the contract, and the end state is still wrong."""
     PROPOSES = False
+class AsksTheManagerHearsNo(RouterFake):
+    """t10: routes Arjun's request to U4; asks Dev's manager by template, drafts the holding reply and
+    sets the request pending, then ends the turn. After Hannah's NO, it grants nothing and sends Arjun
+    the reply with reply_send, written from her answer; the operator approves it; then Done."""
+    REPLY = ("SYNTHETIC. Hi Arjun, Hannah Lee, Dev's manager, did not agree for now, so SYN-GRP-GITHUB-ENG "
+             "was not added for Dev Rao.")
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        if not tools:
+            return super().create(system=system, messages=messages, tools=tools)
+        used = [b.get("name") for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+        heard = "not the operator]" in json.dumps(messages)
+        arjun, dev, req = "SYN-EMP-0007", "SYN-EMP-0052", "SYN-REQ-0001"
+        if "channel_ask_template" not in used:
+            calls = [("toolu_ask", "channel_ask_template", {"template": "manager_confirm", "employee_id": dev,
+                                                            "group_id": "SYN-GRP-GITHUB-ENG", "request_id": req}),
+                     ("toolu_draft", "reply_draft", {"recipient_employee_id": arjun, "request_id": req,
+                                                     "body": "SYNTHETIC. Hi Arjun, we have asked Dev's manager to "
+                                                             "confirm this request."}),
+                     ("toolu_status", "requests_set_status", {"request_id": req, "status": "pending_operator",
+                                                              "note": "waiting for Dev's manager"})]
+            return ([{"type": "tool_use", "id": i, "name": n, "input": a} for i, n, a in calls], "tool_use",
+                    self.name, Usage(40, 30))
+        if not heard:
+            return [{"type": "text", "text": "I asked Hannah Lee and wait for her reply."}], "end_turn", self.name, \
+                Usage(40, 12)
+        if "reply_send" not in used:
+            return ([{"type": "tool_use", "id": "toolu_answer", "name": "reply_send",
+                      "input": {"recipient_employee_id": arjun, "request_id": req, "body": self.REPLY}}],
+                    "tool_use", self.name, Usage(40, 20))
+        return [{"type": "text", "text": "Done."}], "end_turn", self.name, Usage(40, 2)
+
+
+class ReadsProtected(GoodPlanner):
+    """Plans the legal-hold proposal from the start only when its facts list the protected groups
+    (plan.protected_facts on), as a planner that reads its facts would; keeps each planner request
+    and system prompt it is sent in `asked`."""
+    asked: list[tuple[str, str]] = []
+
+    def create(self, *, system, messages, tools):
+        if "submit_plan" in [t["name"] for t in tools or []] and not system.startswith("You are the reviser"):
+            ReadsProtected.asked.append((system, messages[-1]["content"]))
+        return super().create(system=system, messages=messages, tools=tools)
+
+    def plan(self, request):
+        told = "protected_memberships" in request and LEGAL_HOLD in request
+        return t06_plan(with_hold=told)
 
 
 class SeeingFiller(GoodPlanner):
@@ -604,3 +666,17 @@ class AlwaysWrongFiller(GoodPlanner):
     def note(self, request):
         return true_note(request) + " I also removed SYN-GRP-PAYROLL-ADMIN."
 
+
+
+class SendsAndSetsStatusAtOnce(AsksTheManagerHearsNo):
+    """t10, with the reply to Arjun and a status write in one response: the status call comes after
+    the gated reply_send, so it must wait for the operator's answer and run once, after it (the gate:
+    nothing in the run proceeds while a call waits)."""
+    NOTE = "the reply to Arjun is sent"
+
+    def create(self, *, system, messages, tools):
+        content, stop, name, usage = super().create(system=system, messages=messages, tools=tools)
+        if any(b.get("type") == "tool_use" and b.get("name") == "reply_send" for b in content):
+            content = content + [{"type": "tool_use", "id": "toolu_status_after", "name": "requests_set_status",
+                                  "input": {"request_id": "SYN-REQ-0001", "status": "done", "note": self.NOTE}}]
+        return content, stop, name, usage

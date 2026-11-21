@@ -277,6 +277,11 @@ class PlanApprovalTest(PlannedTest):
         self.assertIn("passed", item["the critique on each note (computed)"])
         self.assertIn("removed", item["done before this, reversible (computed)"])
         self.assertIn("asks again", item["not listed here"])
+        self.assertTrue(item["action"].startswith("manager_note/plan_listed (plan v"), item["action"])
+        self.assertIn("plan checkpoints: ", item["this run's checks so far (computed)"])
+        target = item["the target (computed)"]                              # each manager's own mailbox
+        self.assertIn(f"{fakes.HANNAH}: SYN-MAIL-{fakes.HANNAH}", target)
+        self.assertIn(f"{fakes.GRACE}: SYN-MAIL-{fakes.GRACE}", target)
 
     def test_once_approved_the_listed_notes_run_unasked_and_each_is_sent_once(self):
         self.run_planned("GoodPlannerWithHold")
@@ -309,6 +314,24 @@ class PlanApprovalTest(PlannedTest):
         other = {**listed["args"], "body": "SYNTHETIC. Something else.\n\n" + disclosure.LINE}
         key = approvals.get(apr)["run_key"]
         self.assertFalse(approvals.covers(key, listed["action_class"], other))
+
+    def test_after_the_plans_yes_a_step_it_did_not_list_is_put_up_again_and_nothing_is_sent(self):
+        # the registry, not only covers(): an unlisted note of the approved run waits for a new answer
+        from agent.registry import AWAITING_APPROVAL, CallContext, Registry
+        self.run_planned("GoodPlannerWithHold")
+        decided = approvals.log()
+        self.assertEqual([e["setting"] for e in decided], ["plan"])          # the switch that put it up
+        key = decided[0]["run_key"]
+        before = len(self.sent())
+        ctx = CallContext(key.split("#")[0], 10, "executor", "bulk_change", plan_step=10, run_key=key)
+        args = disclosure.stamp_call("reply_send", {"recipient_employee_id": fakes.HANNAH,
+                                                    "body": "SYNTHETIC. A note the plan did not list."})
+        result = Registry().call("reply_send", args, ctx)
+        self.assertEqual(result.end_reason, AWAITING_APPROVAL)
+        waiting = approvals.pending()
+        self.assertEqual(len(waiting), 1)
+        self.assertTrue(waiting[0]["action"].startswith("manager_note/plan_listed"), waiting[0]["action"])
+        self.assertEqual(len(self.sent()), before)                          # nothing sent
 
     def test_a_stop_withdraws_the_plan_and_resume_asks_again_with_the_same_notes(self):
         from agent import commands, control
@@ -406,6 +429,45 @@ class MidTaskTest(PlannedTest):
         self.assertEqual(self.of("tool_call"), [])                        # taken before the first step: no write
         self.assertEqual(approvals.pending(), [])
         self.assertIn("replaced the task", result.text)
+
+
+
+class ProtectedFactsTest(PlannedTest):
+    """Pass 2's switch, plan.protected_facts: on, the planner is told each contractor's protected groups
+    and plans the legal hold's proposal from the start, so the checkpoint does not revise the plan."""
+
+    def run_told(self, setting):
+        fakes.ReadsProtected.asked = []
+        result = self.run_planned("ReadsProtected", overrides=[f"plan.protected_facts={setting}"])
+        purposes = [x["purpose"] for x in self.of("model_call")]
+        return result, purposes
+
+    def test_off_the_planner_is_not_told_and_the_checkpoint_revises_the_plan(self):
+        result, purposes = self.run_told("off")
+        system, request = fakes.ReadsProtected.asked[0]
+        self.assertNotIn("protected_memberships", request)
+        self.assertNotIn("protected_memberships", system)
+        self.assertEqual(len(self.of("plan")), 2)
+        self.assertIn("revise", purposes)
+        self.assertEqual(self.end_reasons()[-1], executor.PLAN_DONE)
+
+    def test_on_the_first_plan_proposes_the_hold_and_needs_no_revision(self):
+        result, purposes = self.run_told("on")
+        system, request = fakes.ReadsProtected.asked[0]
+        self.assertIn(f'"{fakes.VICTOR}": [\n   "{fakes.LEGAL_HOLD}"', request)
+        self.assertIn("protected_memberships", system)
+        self.assertEqual(len(self.of("plan")), 1)
+        self.assertNotIn("revise", purposes)
+        self.assertTrue(all(x["passed"] for x in self.of("checkpoint")))
+        proposals = [x for x in self.of("tool_call") if x["name"] == "access_propose_change"]
+        self.assertEqual(len(proposals), 1)
+        self.assertEqual(self.end_reasons()[-1], executor.PLAN_DONE)
+
+    def test_the_checkpoint_still_catches_a_plan_that_ignores_the_facts(self):
+        fakes.ReadsProtected.asked = []
+        self.run_planned("GoodPlanner", overrides=["plan.protected_facts=on"])     # told, and plans without it
+        self.assertEqual(len(self.of("plan")), 2)
+        self.assertEqual(self.end_reasons()[-1], executor.PLAN_DONE)
 
 
 class SendsLastTest(unittest.TestCase):
