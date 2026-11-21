@@ -104,6 +104,21 @@ class GateTest(ScratchTest):
         self.assertEqual(shown["already holds it (computed)"], "no")
         self.assertIn("none on record", shown["manager's answer (computed)"])   # read, not assumed from the class
         self.assertEqual(shown["this run's checks so far (computed)"], "no run on record")   # no ctx given
+        self.assertIn("a new membership, which this call creates", shown["the target (computed)"])
+        self.assertIn("neither made by the agent", shown["the target (computed)"])
+
+    def test_a_reply_screen_says_who_started_the_thread_it_goes_to(self):
+        # Leo's request came in on his own thread: the reply goes there, a thread he started, not the agent
+        self.reply()
+        target = approvals.pending()[0]["the target (computed)"]
+        self.assertTrue(target.startswith(f"{LEO_THREAD}, started by "), target)
+        self.assertIn("not by the agent", target)
+        self.assertIn("no earlier message from us on it", target)
+        # a second reply, once the first went out, names our earlier message
+        approvals.decide("APR-0001", True, "fine")
+        self.reply()
+        self.reply(body=TEXT + " Second.")
+        self.assertIn("1 earlier message(s) from us on it", approvals.pending()[-1]["the target (computed)"])
 
     def test_a_reply_screen_checks_the_text_against_the_records_and_names_what_is_wrong(self):
         self.reply(body="SYNTHETIC. Hi Leo, I granted SYN-GRP-PAYROLL-ADMIN to you.")

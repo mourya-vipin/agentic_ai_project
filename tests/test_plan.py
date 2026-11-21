@@ -279,6 +279,9 @@ class PlanApprovalTest(PlannedTest):
         self.assertIn("asks again", item["not listed here"])
         self.assertTrue(item["action"].startswith("manager_note/plan_listed (plan v"), item["action"])
         self.assertIn("plan checkpoints: ", item["this run's checks so far (computed)"])
+        target = item["the target (computed)"]                              # each manager's own mailbox
+        self.assertIn(f"{fakes.HANNAH}: SYN-MAIL-{fakes.HANNAH}", target)
+        self.assertIn(f"{fakes.GRACE}: SYN-MAIL-{fakes.GRACE}", target)
 
     def test_once_approved_the_listed_notes_run_unasked_and_each_is_sent_once(self):
         self.run_planned("GoodPlannerWithHold")
