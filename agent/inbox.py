@@ -31,7 +31,9 @@ A run that waits for a stranger's reply or for an approval has not finished eith
 turn of it runs now (waiting_run). A message to it takes the same ways, from the same words:
 
     carry on     kept for that run (status "for_run"): when the reply or the answer resumes it,
-                 the run reads the message before its next model call, as a live run does
+                 the run reads the message before its next model call, as a live run does. If
+                 the run ends first (its deadline, a no, a cancel, a replacement), no run reads
+                 it: the router's next turn hands it back to the operator (unread)
     start over   the waiting run ends "replaced" at once, its approvals withdrawn; the router
                  starts a fresh run with the message, and the operator sees what the old run did
     queue        the router answers it now: the run makes no call while it waits, and a wait
@@ -39,6 +41,7 @@ turn of it runs now (waiting_run). A message to it takes the same ways, from the
 
     waiting_run(session_id)              the run of the session that waits for a reply or an approval
     post_to_waiting(session_id, text, cp)   (way, Reply or None) for one message to that run
+    unread(session_id)                   the messages kept for a run that ended before it read them
 """
 
 from __future__ import annotations
@@ -198,3 +201,27 @@ def post_to_waiting(session_id: str, text: str, cp) -> tuple[str, Reply | None]:
         return way, None
     trace.event("midtask_message", run_key=cp.run_key, way=way, waits_for=wait, answered_now=True)
     return way, None
+
+
+def unread(session_id: str) -> list[dict]:
+    """The messages kept for a run that waited (status "for_run") whose run ended before it
+    read them, oldest first, each with the run's end reason. Each is handed on once: the
+    operator was told that the run reads it, and no run will."""
+    from agent import checkpoints
+    with _connect() as conn:
+        kept = [dict(r) for r in conn.execute("SELECT * FROM messages WHERE session_id = ? AND status = ? ORDER BY id",
+                                              (session_id, FOR_RUN)).fetchall()]
+    gone = []
+    for said in kept:
+        cp = checkpoints.load(said["run_key"])
+        if cp is None or cp.status in checkpoints.ENDED:
+            gone.append({**said, "end_reason": (cp.findings or {}).get("end_reason") if cp else None})
+    if not gone:
+        return []
+    with _connect(write=True) as conn:
+        conn.executemany("UPDATE messages SET status = 'handed_on' WHERE id = ? AND status = ?",
+                         [(said["id"], FOR_RUN) for said in gone])
+    trace = runtime.trace(session_id)
+    for said in gone:
+        trace.event("midtask_message_unread", run_key=said["run_key"], end_reason=said["end_reason"])
+    return gone

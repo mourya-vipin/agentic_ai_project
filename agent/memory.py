@@ -26,7 +26,9 @@ The write policy (write):
            new record names the old one, and the old one names the new one). Never an update in
            place. Two preferences have no subject to compare, so our code cannot tell that they
            disagree: both stay, each call lists them newest first with their dates, and the call
-           says that the newer one holds (agent/context.py).
+           says that the newer one holds (agent/context.py). So a record said again after another
+           of its kind and subject is a new statement, not a merge: a new record supersedes the
+           old copy, and it is the newer one.
     with   its provenance: who said it (source), when (written_at), whether code derived it
            (derived), whether a person confirmed it (confirmed), and the session and run.
     when   at the end of the operator's turn that states it, never in the middle of a run on a
@@ -178,7 +180,11 @@ def write(record: Record) -> str | None:
         active = conn.execute("SELECT * FROM records WHERE superseded_by IS NULL AND kind = ? AND "
                               "COALESCE(subject, '') = ? ORDER BY n", (record.kind, record.subject or "")).fetchall()
         same = [r for r in active if _norm(r["text"]) == _norm(record.text) and r["source"] == record.source]
-        if same:
+        if same and any(r["n"] > same[0]["n"] for r in active):
+            # said again after another record of its kind and subject: a new statement. The newer
+            # one holds (agent/context.py), so it gets a new record that supersedes the old copy
+            record.supersedes = same[0]["id"]
+        elif same:
             # said again: the record keeps its first written_at (its age) and is marked as used now,
             # so eviction keeps it; nothing in the record is rewritten
             conn.execute("UPDATE records SET last_used = ? WHERE id = ?", (record.written_at, same[0]["id"]))

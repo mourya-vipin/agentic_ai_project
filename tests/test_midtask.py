@@ -164,7 +164,7 @@ DEV, HANNAH_THREAD = "SYN-EMP-0052", "SYN-MAIL-SYN-EMP-0060"
 GITHUB_ENG = "SYN-GRP-GITHUB-ENG"
 WAIT_ADDS = "Also tell Arjun that the GitHub group can take a day to sync."
 WAIT_REPLACES = "Forget that. Instead, just tell me which requests are open."
-HER_YES = "SYNTHETIC. YES. Dev is on my team now, so he can be in the GitHub engineers group."
+MANAGERS_YES = "SYNTHETIC. YES. Dev is on my team now, so he can be in the GitHub engineers group."
 
 
 class AsksThenHearsTheOperator(__import__("tests.test_wait", fromlist=["x"]).AsksTheManagerThenGrants):
@@ -213,7 +213,7 @@ class WhileARunWaits(ScratchTest):
             self.assertIn("waits for a reply. Your message is added to its task", mid.text)
             before = len(AsksThenHearsTheOperator.seen)
             self.assertFalse(any(WAIT_ADDS in c for c in AsksThenHearsTheOperator.seen))   # not before the reply
-            turns.outside_reply(HANNAH_THREAD, HER_YES, sender="hannah.lee@syn-corp.example")
+            turns.outside_reply(HANNAH_THREAD, MANAGERS_YES, sender="hannah.lee@syn-corp.example")
             self.approve_all()
         after = AsksThenHearsTheOperator.seen[before:]
         self.assertTrue(after and all("adding to the task] " + WAIT_ADDS in c for c in after))
@@ -222,7 +222,7 @@ class WhileARunWaits(ScratchTest):
         asked = [m for m in channel.messages(HANNAH_THREAD) if m.sender in channel.OURS]
         self.assertEqual(len(asked), 1, "the question went once")
 
-    def test_a_message_that_replaces_ends_the_waiting_run_and_her_late_reply_runs_nothing(self):
+    def test_a_message_that_replaces_ends_the_waiting_run_and_the_managers_late_reply_runs_nothing(self):
         from agent import checkpoints
         rid = "midtask-wait-replace"
         with fixed_run(T08, rid, backend="tests.test_midtask:AsksThenHearsTheOperator"):
@@ -232,12 +232,29 @@ class WhileARunWaits(ScratchTest):
             self.assertIn(AsksThenHearsTheOperator.ANSWER, reply.text)          # the new task's answer
             self.assertEqual(checkpoints.load(f"{rid}#1").status, checkpoints.CANCELLED)
             calls = len(AsksThenHearsTheOperator.seen)
-            late = turns.outside_reply(HANNAH_THREAD, HER_YES, sender="hannah.lee@syn-corp.example")
-            self.assertEqual(len(AsksThenHearsTheOperator.seen), calls, "no run took her reply")
+            late = turns.outside_reply(HANNAH_THREAD, MANAGERS_YES, sender="hannah.lee@syn-corp.example")
+            self.assertEqual(len(AsksThenHearsTheOperator.seen), calls, "no run took the manager's reply")
             self.assertNotIn(GITHUB_ENG, {m["group_id"] for m in access.memberships(DEV)})
             told = pending.open_items("outside_message")
         self.assertIsNotNone(late)
-        self.assertEqual(len(told), 1, "her reply goes to the operator on /pending, as no run waits for it")
+        self.assertEqual(len(told), 1, "the reply goes to the operator on /pending, as no run waits for it")
+
+    def test_a_message_kept_for_a_run_that_ends_before_it_resumes_goes_back_to_the_operator(self):
+        from agent import checkpoints
+        from sandbox import clock
+        rid = "midtask-wait-deadline"
+        with fixed_run(T08, rid, backend="tests.test_midtask:AsksThenHearsTheOperator"):
+            turns.operator_turn(rid, PROCESS)
+            kept = turns.operator_turn(rid, WAIT_ADDS)
+            self.assertIn("Your message is added to its task", kept.text)
+            clock.set_now("2026-10-23T09:00:01Z")                  # past the deadline; the manager never answered
+            told = turns.operator_turn(rid, "Is anything still open?")
+            again = turns.operator_turn(rid, "Is anything still open?")
+        self.assertEqual(checkpoints.load(f"{rid}#1").findings["end_reason"], bounds.REPLY_DEADLINE)
+        self.assertIn(f'ended (reply_deadline) before it read your message, so no run acted on it: "{WAIT_ADDS}"',
+                      told.text)
+        self.assertNotIn(WAIT_ADDS, again.text, "it goes back once")
+        self.assertFalse(any(WAIT_ADDS in c for c in AsksThenHearsTheOperator.seen), "no model call carried it")
 
 
 if __name__ == "__main__":
