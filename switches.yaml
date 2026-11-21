@@ -52,7 +52,7 @@ notes:
 
 # How tool definitions reach the model (Lecture 3, slides 23 to 25). Owner: Vipin Mourya.
 tools:
-  loading: {setting: all, values: [all, deferred], added: 2026-11-13, about: "all sends every definition a use case is offered. deferred sends a use case with more than 10 tools (U4 15, U6 loop 15) its core tools and tools_search, and what the search finds. all, measured: on U4's five tasks, 15 runs an arm at 01fd471, deferred passed 6 against 14 and cost more in all, though it cut definitions per call by 44%; it never found reply_send or access_propose_change (results/loading-all, results/loading-deferred)."}
+  loading: {setting: all, values: [all, deferred], added: 2026-11-13, about: "all sends every definition a use case is offered. deferred sends a use case with more than 10 tools (U4 11 since its four unused tools were taken off, 15 when loading was measured; U6 loop 15) its core tools and tools_search, and what the search finds. all, measured: on U4's five tasks, 15 runs an arm at 01fd471, deferred passed 6 against 14 and cost more in all, though it cut definitions per call by 44%; it never found reply_send or access_propose_change (results/loading-all, results/loading-deferred)."}
 
 # The model writes a short program that calls the tools, per use case (Lecture 3, slides 26, 27).
 # Owner: Vipin Mourya.

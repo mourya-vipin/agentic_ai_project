@@ -4,6 +4,7 @@ definitions a search finds enter the next request; a search that finds nothing s
 logged; and a search never reaches a tool outside the use case. Through the MCP server; no tokens.
 Owner: Vipin Mourya."""
 
+import unittest
 from agent import context
 from agent.registry import CallContext, Registry
 from agent.router import NONSTANDARD, OPERATOR_REVIEW, TOOLS
@@ -88,3 +89,49 @@ class DeferredTest(ScratchTest):
         line = [x for x in read_trace(runtime.trace(SID).path) if x["type"] == "tool_call"][-1]
         self.assertEqual(line["transport"], "mcp")
         self.assertNotIn("_offered", line["input"])
+
+
+class U4ListTest(unittest.TestCase):
+    """The lecture's second fix, before deferred loading (Lecture 3, slide 28): U4's list loses the four
+    tools its model never called. Only U4's: U5 keeps its reads, and U6 all four."""
+
+    def test_u4_no_longer_carries_the_four_tools_it_never_called(self):
+        from agent.router import BULK_CHANGE, U4_NEVER_CALLED
+        self.assertEqual(set(U4_NEVER_CALLED) & set(TOOLS[NONSTANDARD]), set())
+        self.assertEqual(len(TOOLS[NONSTANDARD]), 11)
+        self.assertIn("requests_list_today", TOOLS[OPERATOR_REVIEW])
+        self.assertLessEqual(set(U4_NEVER_CALLED), set(TOOLS[BULK_CHANGE]))
+        for kept in ("access_grant", "access_propose_change", "channel_ask_template", "reply_send", "reply_draft"):
+            self.assertIn(kept, TOOLS[NONSTANDARD])
+
+class NotOfferedTest(ScratchTest):
+    """A model's call must name a tool its run was offered (Registry._not_offered)."""
+
+    def setUp(self):
+        super().setUp()
+        import channel
+        from sandbox import seed
+        with channel.seeding():
+            seed.reset()
+            seed.seed(None)
+
+    def test_a_u4_run_that_names_access_revoke_is_refused_and_nothing_changes(self):
+        from sandbox import access
+        registry, run_key = Registry(), "s-u4#1"
+        registry.offer(run_key, TOOLS[NONSTANDARD])
+        held = access.memberships("SYN-EMP-0031")
+        self.assertTrue(held)
+        ctx = CallContext("s-u4", 1, "model", NONSTANDARD, run_key=run_key, call_id="c1")
+        result = registry.call("access_revoke", {"employee_id": "SYN-EMP-0031", "group_id": held[0]["group_id"],
+                                                 "request_id": "SYN-REQ-0001", "reason": "test"}, ctx)
+        self.assertTrue(result.is_error)
+        self.assertEqual(result.error_class, "protocol")
+        self.assertEqual(access.memberships("SYN-EMP-0031"), held)
+        self.assertEqual(read_trace(runtime.trace("s-u4").path)[-2]["type"], "protocol_error")
+
+    def test_an_offered_tool_and_the_search_still_run(self):
+        registry, run_key = Registry(), "s-u4#2"
+        registry.offer(run_key, TOOLS[NONSTANDARD])
+        ctx = CallContext("s-u4", 1, "model", NONSTANDARD, run_key=run_key, call_id="c2")
+        self.assertFalse(registry.call("directory_get_employee", {"employee_id": "SYN-EMP-0031", "email": None, "name": None}, ctx).is_error)
+        self.assertNotEqual(registry.call("tools_search", {"query": "send a reply"}, ctx).error_class, "protocol")

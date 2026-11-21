@@ -141,6 +141,17 @@ class Registry:
         """The tools a run's use case is offered: all a search may find for it."""
         self._offered[scope] = [self.resolve(n) or n for n in tool_names]
 
+    def _not_offered(self, canon: str, ctx) -> bool:
+        """Whether a model's call names a tool its run was not offered. Before, the list decided only
+        which definitions the model read, so a model that named another tool had it run: a U4 run
+        could call access_revoke, taken off its list (agent/router.py: U4_NEVER_CALLED). None of the
+        2,387 model calls in results/ named a tool outside its list. A run with no offer recorded in
+        this process, such as a replay after a restart, is not checked here."""
+        offered = self._offered.get(ctx.run_key or ctx.session_id)
+        if ctx.caller != "model" or offered is None or canon in offered or canon == "tools_search":
+            return False
+        return not (canon == "code_run" and str(runtime.switch(f"code_calls.{ctx.use_case}", "off")) == "on")
+
     def found(self, scope: str) -> list[str]:
         """The tools this run's searches have found so far, in the order found."""
         return list(self._found.get(scope, []))
@@ -164,8 +175,10 @@ class Registry:
         start = time.monotonic()
         self.served_by = None
         canon = self.resolve(name)
-        # 1. protocol: for us, not the model (slide 34)
-        if canon is None or ctx.caller not in impl.TOOLS[canon][1] or not isinstance(args, dict):
+        # 1. protocol: for us, not the model (slide 34). A model's call must also be one its run was
+        # offered: its use case's list (offer), the search tool, and code_run where its switch is on
+        if canon is None or ctx.caller not in impl.TOOLS[canon][1] or not isinstance(args, dict) \
+                or self._not_offered(canon, ctx):
             runtime.trace(ctx.session_id).event("protocol_error", tool=name, caller=ctx.caller,
                                                 use_case=ctx.use_case, step=ctx.step)
             result = ToolResult(GENERIC_PROTOCOL, is_error=True, error_class="protocol")
