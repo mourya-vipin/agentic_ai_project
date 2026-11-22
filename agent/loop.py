@@ -121,7 +121,9 @@ def carry_on(cp, event: dict, *, system: str, tools: list[str], bound: Bound,
                      result takes the place of the "waiting" result. A denial does not come here.
         reply        the stranger's reply, labelled as theirs (context.label)
         stop_lifted  a line from our code: the stop is lifted, and a call that the stop
-                     refused did not run. Then the operator's new words, if any
+                     refused did not run. Then the operator's new words, if any. Each call
+                     that waited for the approval the stop withdrew is made again, so the
+                     gate asks again and the run waits on the new approval
         operator     the operator's words (the answer to an escalation)
         restart      the process stopped during the run. The step that was running when it
                      stopped is finished first: each write takes the three exits
@@ -146,6 +148,14 @@ def carry_on(cp, event: dict, *, system: str, tools: list[str], bound: Bound,
         messages = _with_text(messages, RESTARTED)
     else:
         messages = _with_text(messages, _event_text(event))
+        if event.get("kind") == "stop_lifted":
+            # the brief's Resume: "ask again any approval the stop withdrew". The stop withdrew the
+            # approval each waiting call had, so making the call again asks again, and the run waits
+            # on the new approval; the operator's words, if any, are in the conversation already
+            ended = _make_approved_calls(cp, messages, step, actions)
+            if ended is not None:
+                runtime.trace(cp.session_id).end(ended, f"step {step}: the stop's withdrawn approval, asked again")
+                return LoopResult(_ended_text(ended, "", messages), actions, ended, step)
     return _drive(cp.session_id, use_case=cp.use_case, system=system, tools=tools, bound=bound,
                   request_id=findings.get("request_id"), run_key=cp.run_key, messages=messages, step=step,
                   actions=actions, cp=cp, memory=memory)
@@ -468,10 +478,15 @@ def _not_sent(use_case: str, run_key: str | None, text: str, actions: list[str])
     if use_case == "operator_review" or not run_key or not text or not CLAIMS_A_SEND.search(text):
         return ""
     from policy.hook import SENDS
-    if any(entry.get("tool") in SENDS for entry in checkpoints.journal_of(run_key).values()):
+    sent = {entry.get("tool") for entry in checkpoints.journal_of(run_key).values()} & set(SENDS)
+    if "reply_send" in sent:                 # the one send that reaches the requester from a loop
         return ""
     drafted = [a for a in actions if a.startswith("drafted ")]
-    return ("\n\n[from our code] No message went to anyone in this run." +
+    # a question to the manager (channel_ask_template) is a send, but not to the requester: a review
+    # (2026-11-22) saw "the requester has been informed" pass because of it
+    said = ("No reply went to the requester in this run; the only message was the question to the manager."
+            if sent else "No message went to anyone in this run.")
+    return (f"\n\n[from our code] {said}" +
             (f" Drafted, for you to send from /pending: {'; '.join(drafted)}." if drafted else ""))
 
 

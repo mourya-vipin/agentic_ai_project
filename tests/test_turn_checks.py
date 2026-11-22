@@ -248,6 +248,13 @@ class TheSummarysClaims(ScratchTest):
         self.assertIn("SYN-PEND-0002", note)
         self.assertEqual((said_draft, u5), ("", ""), "no claim; and U5 only reads")
 
+    def test_a_question_to_the_manager_is_not_a_reply_to_the_requester(self):
+        # a review (2026-11-22): "the requester has been informed" passed, as the question to Hannah counted as a send
+        from unittest import mock
+        with mock.patch.object(checkpoints, "journal_of", return_value={"k1": {"tool": "channel_ask_template"}}):
+            note = loop._not_sent("nonstandard_request", "s#1", "The requester has been informed.", self.DRAFTED)
+        self.assertIn("No reply went to the requester in this run", note)
+
     def test_a_send_in_the_journal_gets_no_line(self):
         from unittest import mock
         with mock.patch.object(checkpoints, "journal_of", return_value={"k1": {"tool": "reply_send"}}):
