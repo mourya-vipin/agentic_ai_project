@@ -198,7 +198,7 @@ class DefinitionsTest(ScratchTest):
         self.assertEqual((felix["requester_name"], felix["requester_role"]), ("Felix Wagner", "marketing_intern"))
 
     def test_an_empty_search_says_the_query_was_valid(self):
-        result = self.registry.call("directory_search_employees", {"query": "Zebedee"}, ctx("operator_review"))   # U4 lacks it
+        result = self.registry.call("directory_search_employees", {"query": "Zebedee"}, ctx())
         self.assertEqual(result.data["matches"], [])
         self.assertIn("The query was valid", result.data["note"])
 

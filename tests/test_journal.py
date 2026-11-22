@@ -64,9 +64,8 @@ class JournalTest(ScratchTest):
     def test_a_read_a_rejected_write_and_a_denied_write_are_not_journaled(self):
         self.registry.call("directory_get_employee", READ, ctx())
         rejected = self.registry.call("access_grant", {"employee_id": LEO}, ctx())                 # no group
-        u6 = CallContext("s-jr", 1, "model", "bulk_change", request_id=REQ, run_key="s-jr#1")    # U4 cannot remove
         denied = self.registry.call("access_revoke", {"employee_id": "SYN-EMP-0162", "group_id": "SYN-GRP-LEGAL-HOLD",
-                                                      "reason": "contract ended"}, u6)             # prohibited
+                                                      "reason": "contract ended"}, ctx())          # prohibited
         self.assertTrue(rejected.is_error)
         self.assertTrue(denied.is_error)
         self.assertEqual([x["tool"] for x in self.lines("hook_denied")], ["access_revoke"])

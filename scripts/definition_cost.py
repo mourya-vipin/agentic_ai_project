@@ -58,9 +58,11 @@ def prompt_tokens(client: ModelClient, tools: list[dict] | None) -> tuple[int, f
     return response.usage.prompt_tokens, response.cost_usd
 
 
-# when U4's list lost the four tools its model never called (agent/router.py: U4_NEVER_CALLED): runs
-# recorded before it carried them
-U4_NARROWED_AT = "2026-11-21T23:30:00+00:00"
+# U4's list went without the four tools its model never called for a while: measured (u4-before,
+# u4-narrow), then put back, as the long session stopped compacting (M2.md, Part 1, task 4). No list in
+# agent/router.py names them now. A run whose trace offers a loop call 11 tools ran without them
+U4_TAKEN_OFF = ("access_revoke", "directory_search_employees", "requests_get", "requests_list_today")
+U4_NARROW_COUNT = 11
 
 
 def _by_use_case(loops: dict) -> dict:
@@ -74,10 +76,10 @@ def per_run(arms: list[str], measured: Path, settings, prices) -> int:
     """What the definitions cost per run in recorded arms, priced by what each loop call carried:
     a loop call carries its use case's tools (agent/router.py: TOOLS), each at its own measured cost
     plus the fixed overhead once; routing calls carry none, and the planned path's calls only the
-    plan tool. A run recorded before U4's list was narrowed (U4_NARROWED_AT) carried the four tools
-    taken off it too. Reads the run records and traces and a saved measurement; no model call."""
-    from agent.router import NONSTANDARD, TOOLS, U4_NEVER_CALLED
-    lists = {"now": TOOLS, "before": {**TOOLS, NONSTANDARD: TOOLS[NONSTANDARD] + list(U4_NEVER_CALLED)}}
+    plan tool. A run whose trace offers a loop call 11 tools carried U4's list without its four unused
+    tools (U4_TAKEN_OFF). Reads the run records and traces and a saved measurement; no model call."""
+    from agent.router import NONSTANDARD, TOOLS
+    lists = {"full": TOOLS, "narrow": {**TOOLS, NONSTANDARD: [t for t in TOOLS[NONSTANDARD] if t not in U4_TAKEN_OFF]}}
     from agent.tools import definitions_v1
     report = json.loads(measured.read_text())
     first_draft_name = {canon: name for name, canon in definitions_v1.ALIASES.items()}
@@ -91,9 +93,9 @@ def per_run(arms: list[str], measured: Path, settings, prices) -> int:
                                for uc, tools in tools_of.items()} for era, tools_of in lists.items()}
     price = prices.find(settings.model)
     print(f"priced from {measured.relative_to(ROOT)} ({report['date']}); a loop call carries, in tokens: "
-          + "; ".join(f"{name} " + ", ".join(f"{uc} {n:,}" for uc, n in sets["before"].items()) for name, sets in carried.items())
-          + f"; after {U4_NARROWED_AT[:10]}, U4 (nonstandard_request) "
-          + ", ".join(f"{name} {sets['now'][NONSTANDARD]:,}" for name, sets in carried.items()))
+          + "; ".join(f"{name} " + ", ".join(f"{uc} {n:,}" for uc, n in sets["full"].items()) for name, sets in carried.items())
+          + f"; a run offered U4 {U4_NARROW_COUNT} tools (u4-narrow, release-check) carried "
+          + ", ".join(f"{name} {sets['narrow'][NONSTANDARD]:,}" for name, sets in carried.items()))
     for arm in arms:
         latest = {}
         for f in sorted(Path(arm).glob("*.json")):
@@ -106,9 +108,10 @@ def per_run(arms: list[str], measured: Path, settings, prices) -> int:
         for record, trace in latest.values():
             task = by_task.setdefault(record["task"], {"runs": 0, "prompt": 0, "loops": {}})
             task["runs"] += 1
-            era = "before" if record["started"] < U4_NARROWED_AT else "now"
-            for line in trace.read_text().splitlines():
-                call = json.loads(line)
+            lines = [json.loads(line) for line in trace.read_text().splitlines()]
+            era = "narrow" if any(x.get("type") == "context" and x.get("call_kind") == "loop"
+                                  and str(x.get("tools_offered")) == str(U4_NARROW_COUNT) for x in lines) else "full"
+            for call in lines:
                 if call.get("type") != "model_call":
                     continue
                 usage = call.get("usage") or {}
