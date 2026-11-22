@@ -182,6 +182,7 @@ class GateTest(ScratchTest):
         again = self.reply()          # the yes is used up: the same write again returns its recorded result,
         self.assertIsNone(again.end_reason or None)        # asks nothing and sends nothing (Registry._already_done)
         self.assertEqual(again.data["status"], "already_sent")
+        self.assertEqual(approvals.pending(), [])                               # and no new ask goes up
         self.assertEqual(len(self.sent()), 1)
 
     def test_an_approval_covers_no_other_text_and_no_other_run(self):

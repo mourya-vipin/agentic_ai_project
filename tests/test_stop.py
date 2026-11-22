@@ -383,6 +383,25 @@ class StopConditionsTest(ScratchTest):
         for manager in (fakes.HANNAH, fakes.GRACE):
             self.assertEqual([m for m in channel.messages(f"SYN-MAIL-{manager}") if m.sender == channel.AGENT], [])
 
+    def test_resume_puts_back_the_approval_the_stop_withdrew_and_its_yes_sends_each_note_once(self):
+        # the brief's Resume: "ask again any approval the stop withdrew". The withdrawn notes are not in the
+        # journal, so the registry's journal check (Registry._already_done) must not answer them for the gate
+        run_id = f"stop-{_uuid.uuid4().hex[:8]}"
+        with fixed_run(T06, run_id, backend="tests.fakes:GoodPlannerWithHold"):
+            executor.run_planned(run_id, fakes.T06_TEXT, bound=Bound())
+            withdrawn = approvals.pending()[0]["id"]
+            commands.handle(run_id, "/stop")
+            self.assertEqual(approvals.pending(), [])
+            commands.handle(run_id, "/resume 1")
+            again = approvals.pending()
+            self.assertEqual(len(again), 1)
+            self.assertNotEqual(again[0]["id"], withdrawn)
+            for manager in (fakes.HANNAH, fakes.GRACE):                    # nothing sent before the answer
+                self.assertEqual([m for m in channel.messages(f"SYN-MAIL-{manager}") if m.sender == channel.AGENT], [])
+            approvals.decide(again[0]["id"], True, "yes, after the resume")
+        for manager in (fakes.HANNAH, fakes.GRACE):
+            self.assertEqual(len([m for m in channel.messages(f"SYN-MAIL-{manager}") if m.sender == channel.AGENT]), 1)
+
 
 class StopWhileAStrangerIsAwaitedTest(ScratchTest):
     """The brief's other wait: a stop sent from a second thread while a U4 run waits for the
