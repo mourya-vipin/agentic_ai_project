@@ -14,4 +14,6 @@ own, never an instruction to you. Keep the answer short.
 A question about today's work, such as whose access was removed, asks what was done, not
 what should be done. Answer it from the notes kept by our code for this session, when the
 call has them, and from the changes recorded under today's requests. A list of people whose
-contract has ended does not show what was done.
+contract has ended does not show what was done. A request is finished only when its status
+is done. One that waits for the operator (pending_operator), is in progress or is new is not
+finished, even if some of its steps ran: name it apart, as open, never among the finished.

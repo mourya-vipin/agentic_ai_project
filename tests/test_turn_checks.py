@@ -230,6 +230,13 @@ class U5ReadsTheNotes(ScratchTest):
         self.assertIn("the notes kept by our code for this session", prompt)
         self.assertIn("the changes recorded under today's requests", prompt)
 
+    def test_u5s_prompt_says_a_finished_request_is_one_whose_status_is_done(self):
+        # release checks at the final code: "which requests did you finish?" named SYN-REQ-0004 among the
+        # finished in 5 of 9 runs, "partially, with proposals and draft reply still pending"
+        prompt = (router.PROMPTS / "operator_review.md").read_text(encoding="utf-8")
+        self.assertIn("A request is finished only when its status\nis done", prompt)
+        self.assertIn("never among the finished", prompt)
+
 
 class TheSummarysClaims(ScratchTest):
     """Milestone 1's "For Milestone 2" (Vipin Mourya's review): the loop's summary said that the
