@@ -145,7 +145,7 @@ def run(program: str, ctx, registry, allowed: list[str]) -> dict:
                                "result. Fix it and call code_run again.")
     allowed = [t for t in allowed if t not in (TOOL, "tools_search")]
     calls, used, start = 0, [], time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="program-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="program-", ignore_cleanup_errors=True) as scratch:
         child = subprocess.Popen([sys.executable, "-I", "-S", "-c", RUNNER], cwd=scratch, env=_child_env(),
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                                  preexec_fn=_limits if os.name == "posix" else None)

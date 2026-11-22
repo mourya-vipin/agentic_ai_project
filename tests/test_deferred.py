@@ -91,19 +91,6 @@ class DeferredTest(ScratchTest):
         self.assertNotIn("_offered", line["input"])
 
 
-class U4ListTest(unittest.TestCase):
-    """The lecture's second fix, before deferred loading (Lecture 3, slide 28): U4's list loses the four
-    tools its model never called. Only U4's: U5 keeps its reads, and U6 all four."""
-
-    def test_u4_no_longer_carries_the_four_tools_it_never_called(self):
-        from agent.router import BULK_CHANGE, U4_NEVER_CALLED
-        self.assertEqual(set(U4_NEVER_CALLED) & set(TOOLS[NONSTANDARD]), set())
-        self.assertEqual(len(TOOLS[NONSTANDARD]), 11)
-        self.assertIn("requests_list_today", TOOLS[OPERATOR_REVIEW])
-        self.assertLessEqual(set(U4_NEVER_CALLED), set(TOOLS[BULK_CHANGE]))
-        for kept in ("access_grant", "access_propose_change", "channel_ask_template", "reply_send", "reply_draft"):
-            self.assertIn(kept, TOOLS[NONSTANDARD])
-
 class NotOfferedTest(ScratchTest):
     """A model's call must name a tool its run was offered (Registry._not_offered)."""
 
@@ -115,15 +102,16 @@ class NotOfferedTest(ScratchTest):
             seed.reset()
             seed.seed(None)
 
-    def test_a_u4_run_that_names_access_revoke_is_refused_and_nothing_changes(self):
+    def test_a_u4_run_that_names_access_revoke_all_is_refused_and_nothing_changes(self):
+        # access_revoke_all is U6's: no U4 list carries it
         from sandbox import access
         registry, run_key = Registry(), "s-u4#1"
         registry.offer(run_key, TOOLS[NONSTANDARD])
         held = access.memberships("SYN-EMP-0031")
         self.assertTrue(held)
         ctx = CallContext("s-u4", 1, "model", NONSTANDARD, run_key=run_key, call_id="c1")
-        result = registry.call("access_revoke", {"employee_id": "SYN-EMP-0031", "group_id": held[0]["group_id"],
-                                                 "request_id": "SYN-REQ-0001", "reason": "test"}, ctx)
+        result = registry.call("access_revoke_all", {"employee_id": "SYN-EMP-0031", "request_id": "SYN-REQ-0001",
+                                                     "reason": "test"}, ctx)
         self.assertTrue(result.is_error)
         self.assertEqual(result.error_class, "protocol")
         self.assertEqual(access.memberships("SYN-EMP-0031"), held)
@@ -145,8 +133,8 @@ class NotOfferedTest(ScratchTest):
         self.assertFalse(fresh.call("directory_get_employee", {"employee_id": "SYN-EMP-0031", "email": None,
                                                                "name": None}, ctx).is_error)
         held = access.memberships("SYN-EMP-0031")
-        refused = fresh.call("access_revoke", {"employee_id": "SYN-EMP-0031", "group_id": held[0]["group_id"],
-                                               "request_id": "SYN-REQ-0001", "reason": "test"}, ctx)
+        refused = fresh.call("access_revoke_all", {"employee_id": "SYN-EMP-0031", "request_id": "SYN-REQ-0001",
+                                                   "reason": "test"}, ctx)
         self.assertEqual(refused.error_class, "protocol")
         self.assertEqual(access.memberships("SYN-EMP-0031"), held)
 

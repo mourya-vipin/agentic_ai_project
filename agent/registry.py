@@ -144,7 +144,7 @@ class Registry:
     def _not_offered(self, canon: str, ctx) -> bool:
         """Whether a model's call names a tool its run was not offered. Before, the list decided only
         which definitions the model read, so a model that named another tool had it run: a U4 run
-        could call access_revoke, taken off its list (agent/router.py: U4_NEVER_CALLED). None of the
+        could call a tool its use case's list does not hold, such as U6's access_revoke_all. None of the
         2,387 model calls in results/ named a tool outside its list. A run with no offer recorded in
         this process, such as the loop's saved call made again after a restart (_make_approved_calls,
         _finish_approved_calls, _finish_the_step) or exits.settle's retry, is checked against its use

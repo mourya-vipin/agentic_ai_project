@@ -81,17 +81,13 @@ READS = ["directory_get_employee", "directory_search_employees", "access_list_me
          "policy_check_access", "requests_get", "requests_list_today"]
 U4_WRITES = ["access_grant", "access_revoke", "access_propose_change", "reply_draft", "manager_confirmation_draft",
              "requests_set_status"]
-# Removed from U4's list only, the lecture's second fix (Lecture 3, slide 28): across the 142 runs in
-# results/ where U4 made calls, its model called these once (a requests_get that changed nothing), and
-# without access_revoke a request's own run cannot remove access. U5 still has the reads and U6 all four (added by Vipin Mourya, agreed with Aman Panigrahi).
-U4_NEVER_CALLED = ("access_revoke", "directory_search_employees", "requests_get", "requests_list_today")
 TOOLS = {
     OPERATOR_REVIEW: READS + ["directory_list_contractors_ended"],
     # U4 asks the stranger who alone has the fact: the person's manager, on a request made on
     # someone else's behalf (Milestone 2, Part 1, task 5). After the manager's answer, it sends
     # the reply to the requester with reply_send, which the operator approves first (t10's
     # per-action approval); otherwise it drafts the reply. U6's loop asks no one and sends nothing.
-    NONSTANDARD: [t for t in READS + U4_WRITES if t not in U4_NEVER_CALLED] + ["channel_ask_template", "reply_send"],
+    NONSTANDARD: READS + U4_WRITES + ["channel_ask_template", "reply_send"],
     BULK_CHANGE: READS + U4_WRITES + ["directory_list_contractors_ended", "access_revoke_all"],
 }
 
