@@ -42,6 +42,7 @@ On `m2-split`: U6 as a coordinator and two roles, split by tool surface (`agent/
 - **Every call goes through the one registry and hook.** Each role has its own run key, recorded with its parent. One budget, Milestone 1's 90,000 tokens, is shared by them all.
 - **The return contract** (`agent/split/return_schema.json`) holds the result, a status (found, candidate or out of budget), what was searched and not, what was spent, and what was not determined. Each return is checked against the schema and against the trace, since what was searched and spent comes from the role's own calls, never its model's words.
 - **What a return cannot say is lost:** the comms role never sees the access role's reasoning, only its result.
+- **No cycle and no shared write to guard:** the roles never wait on each other, since the coordinator calls them in turn, so there is no cycle to detect; and they write no shared state but the sandbox, whose every write the registry keys (`agent/split/checks.py` on the branch).
 
 Its benefit was to be **specialisation by tool surface**: the comms role cannot change access, and the access role cannot send. That needs truly different requirements: two tool lists that do not overlap.
 
