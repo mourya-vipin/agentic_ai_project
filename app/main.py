@@ -259,17 +259,30 @@ def queue(request: Request):
         approvals = turns.pending_approvals()
     except Exception as exc:
         approval_error = _agent_error(exc)
-    waiting = [t for t in channel.threads() if t["waiting_for_outside"]]
-    return page(request, "queue.html", items=items, item_error=item_error, waiting=waiting,
+    # A thread waits only when a run waits on it. A thread on which we wrote last, with no run
+    # waiting (a reply sent, a notice, a run that ended), is listed apart, as no reply is owed
+    waits, threads = _run_waits(), channel.threads()
+    waiting = [t | {"run": waits[t["thread_id"]]} for t in threads if t["thread_id"] in waits]
+    quiet = [t for t in threads if t["waiting_for_outside"] and t["thread_id"] not in waits]
+    return page(request, "queue.html", items=items, item_error=item_error, waiting=waiting, quiet=quiet,
                 approvals=approvals, approval_error=approval_error)
 
 
 # -- the outside channel --------------------------------------------------------------------
 
+def _run_waits() -> dict[str, dict]:
+    """The threads on which a run waits for a reply (agent.service.threads_waiting). If the agent
+    raises, no thread is marked as waiting, and the page still opens."""
+    try:
+        return service.threads_waiting()
+    except Exception:
+        return {}
+
+
 def _threads() -> list[dict]:
-    """The channel's threads, each with the person outside on it and the request that arrived on
-    it, so the page can name them."""
-    out = []
+    """The channel's threads, each with the person outside on it, the request that arrived on
+    it, and the run that waits on it, if any, so the page can name them."""
+    out, waits = [], _run_waits()
     for t in channel.threads():
         try:
             from sandbox import requests as sandbox_requests
@@ -277,7 +290,7 @@ def _threads() -> list[dict]:
         except Exception:
             found = None
         them = next((m.sender for m in channel.messages(t["thread_id"]) if m.sender not in ("agent", "operator")), None)
-        out.append(t | {"them": them, "request_id": found["id"] if found else None})
+        out.append(t | {"them": them, "request_id": found["id"] if found else None, "run": waits.get(t["thread_id"])})
     return out
 
 

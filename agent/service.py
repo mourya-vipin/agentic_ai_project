@@ -300,6 +300,21 @@ def sessions_waiting() -> dict[str, int]:
     return out
 
 
+def threads_waiting() -> dict[str, dict]:
+    """The threads on which a run waits for a stranger's reply (checkpoints.waiting("reply")),
+    each with the oldest run that waits on it: its key, number, session and deadline, and whether
+    the deadline has passed. The threads page and the queue mark only these threads as waiting.
+    Before, they marked every thread on which we wrote last (channel.threads()), so a thread whose
+    run had ended looked like a wait (Vipin Mourya's review). It only reads. Owner: Aman Panigrahi."""
+    out: dict[str, dict] = {}
+    for cp in checkpoints.waiting("reply"):
+        thread_id = (cp.waiting_for or {}).get("thread_id")
+        if thread_id and thread_id not in out:
+            out[thread_id] = {"run_key": cp.run_key, "run_no": cp.run_no, "session_id": cp.session_id,
+                              "deadline": (cp.waiting_for or {}).get("deadline"), "late": _past_its_deadline(cp)}
+    return out
+
+
 def _this_session() -> str | None:
     """The session of this turn: the run ID in a run.py run, else the console session."""
     run = runtime.current_run()

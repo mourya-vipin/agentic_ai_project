@@ -8,7 +8,8 @@ holds (source and age). Owner: Aman Panigrahi. No tokens: no model is called.
     the list       a session with a waiting run says so
     the words      the chat shows "/stop 1" as "Stop run 1", and a run key as "run 1"; the trace keeps the command
     no side effect reading the panel writes no trace line and changes no run
-    the threads    a person's mailbox thread writes as that person by default
+    the threads    a person's mailbox thread writes as that person by default; only a thread that a
+                   run waits on shows as waiting, on the threads page and the queue
     the start-up   a claim that a stopped process left is released
 """
 
@@ -177,6 +178,26 @@ class ConsolePanelTest(ScratchTest):
         self.assertIn(f'href="/console/{SESSION}"', page)
         self.assertNotIn("step: None", page)
         self.assertNotIn("SYNTHETIC.", page)
+
+    def test_only_a_thread_that_a_run_waits_on_shows_as_waiting(self):
+        channel.send("TH-0001", "Can you confirm the access for Leo?")       # run 1 asks here, then waits
+        channel.send("TH-DONE", "Your access is granted.")                   # we wrote last; no run waits
+        waits, _ = self.runs()
+        threads = self.client.get("/threads").text
+        self.assertEqual(threads.count("waits for their reply</span>"), 1)
+        self.assertIn('title="run 1 waits until 18 Nov, 17:00"', threads)
+        queue = self.client.get("/queue").text
+        self.assertIn("No reply yet on TH-0001", queue)
+        self.assertIn("Run 1 waits for it, until 18 Nov, 17:00.", queue)
+        self.assertNotIn("No reply yet on TH-DONE", queue)
+        self.assertIn("no run waits for a reply on it", queue)
+        self.assertIn('href="/threads?thread=TH-DONE"', queue)
+        checkpoints.end_turn(waits, "done")                                  # the run ends: nothing waits
+        checkpoints.flush()
+        self.assertNotIn("waits for their reply</span>", self.client.get("/threads").text)
+        queue = self.client.get("/queue").text
+        self.assertIn("Nobody outside owes a reply.", queue)
+        self.assertNotIn("No reply yet on TH-0001", queue)
 
     def test_the_page_still_opens_when_the_agent_raises(self):
         with mock.patch.object(service, "session_panel", side_effect=NotImplementedError("session_panel: x")):
