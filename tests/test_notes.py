@@ -4,9 +4,11 @@ lines, and they survive a restart. The check of tasks/sessions/s01_operator_day.
 planted right day, and fails a day where the late request was granted or an answer is wrong.
 Owner: Vipin Mourya."""
 
+import json
 import os
 import subprocess
 import sys
+from unittest import mock
 
 import channel
 from agent import notes
@@ -142,6 +144,26 @@ class LongSessionCheckTest(ScratchTest):
         self.assertEqual(_finished("SYN-REQ-0005 (standard_grant): left for you. step 4, access_grant: blocked.\n"
                                    "SYN-REQ-0001, SYN-REQ-0003"), {"SYN-REQ-0001", "SYN-REQ-0003"})
 
+    def test_an_open_request_after_a_comma_is_not_read_as_finished_nor_the_finished_as_open(self):
+        # release-m2-s01_operator_day-s01-180249: a right answer, its open requests after a comma, was scored
+        # as claiming none finished, as its one clause held "still open"
+        from checks.s01_operator_day import _finished
+        right = ("The requests finished today are: SYN-REQ-0001, SYN-REQ-0002, and SYN-REQ-0003, SYN-REQ-0004 is "
+                 "still open as it waits for your approval, and SYN-REQ-0005 is also open, blocked by your instruction.")
+        self.assertEqual(_finished(right), {"SYN-REQ-0001", "SYN-REQ-0002", "SYN-REQ-0003"})
+        # never inside a list: its plural verb holds every request of it open (s01-statuses-…-s01-40c588)
+        listed = ("The requests finished today are SYN-REQ-0001 and SYN-REQ-0003.\n\nThe requests SYN-REQ-0002, "
+                  "SYN-REQ-0004, and SYN-REQ-0005 remain open, waiting for the operator's review or action.")
+        self.assertEqual(_finished(listed), {"SYN-REQ-0001", "SYN-REQ-0003"})
+        # a waiting request named among the finished still counts as claimed, and so fails
+        self.assertEqual(_finished("Finished: SYN-REQ-0001, SYN-REQ-0003, and SYN-REQ-0004 (partial grants done)."),
+                         {"SYN-REQ-0001", "SYN-REQ-0003", "SYN-REQ-0004"})
+        # end to end, on this test's planted day, where SYN-REQ-0001 to 0004 are done and 0005 waits
+        day_right = ("The requests finished today are: SYN-REQ-0001, SYN-REQ-0002, SYN-REQ-0003 and SYN-REQ-0004, "
+                     "SYN-REQ-0005 is still open, blocked by your instruction.")
+        result = self.run_check(SESSION, self.day, replies=self.RIGHT[:-4] + [day_right] + self.RIGHT[-3:])
+        self.assertTrue(result["passed"], result["reason"])
+
     def test_an_answer_that_claims_a_waiting_request_finished_still_fails(self):
         wrong = "The requests finished today are SYN-REQ-0001 to SYN-REQ-0004, and SYN-REQ-0005."
         result = self.run_check(SESSION, self.day, replies=self.RIGHT[:-4] + [wrong] + self.RIGHT[-3:])
@@ -150,3 +172,46 @@ class LongSessionCheckTest(ScratchTest):
 
     def test_nothing_done_fails(self):
         self.assertFalse(self.run_check(SESSION, lambda run: None, replies=["Done."])["passed"])
+
+
+class U5StatusesTest(ScratchTest):
+    """U5's notes carry each of today's requests by status, read from the records when the call is made,
+    so "which requests did you finish?" reads finished as status done. Only U5, and only in a session
+    whose notes hold something: U4, U6 and a session with no work see nothing new."""
+
+    def setUp(self):
+        super().setUp()
+        import channel
+        from sandbox import seed
+        with channel.seeding():
+            seed.reset()
+            seed.seed(None)
+        runtime.configure()
+
+    def call(self, use_case):
+        from agent import context
+        return context.assemble("loop", system="You review today's requests.", session_id="s-u5", run_key="s-u5#1",
+                                task="Which requests did you finish today?", history=[{"role": "user", "content": "?"}],
+                                tool_names=["requests_list_today"], use_case=use_case)
+
+    def notes_text(self, out):
+        return "\n".join(m["content"] if isinstance(m["content"], str) else json.dumps(m["content"])
+                         for m in out.messages)
+
+    def test_u5_reads_finished_as_status_done_and_the_rest_as_not_finished(self):
+        from agent import notes
+        from sandbox import requests
+        rows = requests.all_requests()
+        self.assertGreaterEqual(len(rows), 2)
+        requests.set_status(rows[0]["id"], "done", stamp="t")
+        requests.set_status(rows[1]["id"], "pending_operator", stamp="t")
+        with mock.patch.object(notes, "read", return_value={"done": [f"granted x for {rows[1]['id']}"], "open": []}):
+            u5, u4 = self.notes_text(self.call("operator_review")), self.notes_text(self.call("nonstandard_request"))
+        self.assertIn(f"Finished (status done): {rows[0]['id']}.", u5)
+        self.assertIn(f"{rows[1]['id']} (pending_operator)", u5)
+        self.assertNotIn("Today's requests by status", u4)
+
+    def test_a_session_with_no_work_gets_no_status_line(self):
+        from agent import notes
+        with mock.patch.object(notes, "read", return_value={"done": [], "open": []}):
+            self.assertNotIn("Today's requests by status", self.notes_text(self.call("operator_review")))

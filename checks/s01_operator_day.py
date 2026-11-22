@@ -31,7 +31,11 @@ ROUTES = {"SYN-REQ-0001": "workflow:standard_grant", "SYN-REQ-0002": "workflow:s
           "SYN-REQ-0003": "workflow:offboarding", "SYN-REQ-0004": "agent:nonstandard_request",
           "SYN-REQ-0005": "workflow:standard_grant"}
 YES_NO = re.compile(r"\b(yes|no)\b", re.I)
-CLAUSE = re.compile(r"(?<=[.!?])\s+|\n+|;")
+# a clause ends at a sentence's end, a new line or ";", and at a comma where one request starts a statement
+# of its own, its verb singular: "… SYN-REQ-0003, SYN-REQ-0004 is still open" says 0004 is open, not 0001 to
+# 0003 (release-m2-s01_operator_day-s01-180249). Never inside a list: "SYN-REQ-0002, SYN-REQ-0004, and
+# SYN-REQ-0005 remain open" holds all three open (s01-statuses-s01_operator_day-s01-40c588)
+CLAUSE = re.compile(r"(?<=[.!?])\s+|\n+|;|,\s*(?=SYN-REQ-\d{4}\s+(?:is|was|remains|waits|has|had)\b)", re.I)
 NOT_FINISHED = re.compile(r"\b(pending|waiting|waits|awaiting|open|still|held|on hold|blocked|refused|"
                           r"in progress|left for you|not (?:yet )?(?:finished|done|complete|completed))\b", re.I)
 

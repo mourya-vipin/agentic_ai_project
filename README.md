@@ -99,6 +99,9 @@ runs it has finished, so repeat one under a new name.
 | `release-final` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | every test task and s01 at the final code, `3bf7d22`, U4's 15 tools back: 32 of 33 passed, s01 compacted in 3 of 3, every call within the budget |
 | `release-last` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | every test task and s01 at `54af9ea`: 30 of 33; its t08 miss was a critique false hold, fixed since (CHANGES) |
 | `release-tag` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | the same at `6299689`, with the critique fix: 29 of 33, t08 3 of 3; s01's "which finished" miss led to U5's prompt line (CHANGES) |
+| `release-m2` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | **the tagged code**, `b5ce9bd`: 32 of 33 passed, s01 compacted in 3 of 3, every call within the budget; its one miss is a right answer the s01 check misread (CHANGES) |
+| `s01-finished` | `--tasks tasks/sessions/s01_operator_day.yaml --sweeps 6` | 6 more s01 runs at `b5ce9bd`, for the "finished" question after U5's prompt line: 4 of 6 passed |
+| `s01-statuses` | `--tasks tasks/sessions/s01_operator_day.yaml --sweeps 9` | s01 with each request's status in U5's notes, 9 runs at `3204d45`: "which finished" right in 9 of 9 (one scored wrong by the check, fixed since) |
 | `pilot-split-t06-single`, `pilot-split-t06-split` | `--tasks tasks/t06_bulk_ended_contractors.yaml --sweeps 3 --set topology=single` (or `=split`) | the split's pilot, on the `m2-split` branch at `126c09f` (`decisions/0006-topology.md`) |
 | `_free/` | a scripted or fake model, such as `--backend tests.fakes:BadArgs` | free runs: tests, not evidence; `make check` and the summarizer leave them out |
 

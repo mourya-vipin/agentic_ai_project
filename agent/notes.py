@@ -122,6 +122,21 @@ def thread_answered(session_id: str, thread_id: str) -> None:
     _write(session_id, notes)
 
 
+def statuses() -> str:
+    """Today's requests by status, read from the records by our code when a call is made: what U5 answers
+    "which requests did you finish?" from (agent/context.py adds it to U5's notes). Finished means status
+    done; every other status is open or refused. Release checks at the final code named SYN-REQ-0004
+    among the finished in 2 of 9 runs, its grants under "Done:" though it waited for the operator."""
+    from sandbox import requests
+    rows = requests.all_requests(clock.today())
+    if not rows:
+        return ""
+    done = [r["id"] for r in rows if r["status"] == "done"]
+    rest = [f"{r['id']} ({r['status']})" for r in rows if r["status"] != "done"]
+    return ("[Today's requests by status, read from the records by our code] Finished (status done): "
+            + (", ".join(done) or "none") + ". Not finished: " + (", ".join(rest) or "none") + ".")
+
+
 def render(session_id: str) -> str:
     """The notes as a call reads them, or "" when there are none."""
     notes = read(session_id)
