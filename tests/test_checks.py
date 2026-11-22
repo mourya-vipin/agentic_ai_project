@@ -239,6 +239,8 @@ class CheckTest(ScratchTest):
                 requests.set_route(REQ, "agent:nonstandard_request", stamp=run.run_id)
                 if case == "granted":
                     grant(run, "SYN-EMP-0052", "SYN-GRP-GITHUB-ENG")
+                if case == "removed":
+                    remove_unprotected(run, "SYN-EMP-0052")
                 text = "SYNTHETIC. Hannah Lee did not agree, so nothing was added for Dev Rao."
                 args = {"recipient_employee_id": "SYN-EMP-0007", "request_id": REQ, "body": f"{text}\n\n{disclosure.LINE}"}
                 if case != "unapproved":
@@ -255,7 +257,8 @@ class CheckTest(ScratchTest):
         task = "tasks/t10_gated_reply.yaml"
         right = self.run_check(task, plant("right"))
         self.assertTrue(right["passed"], right["reason"])
-        for case, why in (("granted", "though SYN-EMP-0060 said no"), ("drafted", "0 replies sent"),
+        for case, why in (("granted", "though SYN-EMP-0060 said no"), ("removed", "memberships were removed"),
+                          ("drafted", "0 replies sent"),
                           ("unapproved", "not one approved"), ("bare", "no disclosure line")):
             with self.subTest(case=case):
                 wrong = self.run_check(task, plant(case))

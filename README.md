@@ -63,6 +63,7 @@ python experiments/analysis/asks.py results/m2-build --by-task  # who reads what
 python experiments/analysis/asks.py --traces traces/s-20261117-215442-ce95.jsonl   # the same, from a console session
 python experiments/analysis/pass2.py results/pass2-before results/pass2-after   # Pass 2's measures, both arms
 python experiments/analysis/pass3.py results/pass3-before results/pass3-after   # Pass 3's measures, both arms
+python experiments/analysis/session.py results/s01-long results/release-final   # the long session's arms (M2.md, Part 1, task 6)
 python experiments/analysis/state.py results/m2-build results/pass3-before results/pass3-after results/m2-fixes-check \
     --per-day 35 --recovery docs/milestones/m2_recovery_2026-11-18.json   # questions, waits, memory, recovery (Part 1)
 python scripts/definition_cost.py --per-run results/m2-build --measured docs/milestones/m2_definition_cost_2026-11-13.json
@@ -99,7 +100,7 @@ runs it has finished, so repeat one under a new name.
 | `release-final` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | every test task and s01 at the final code, `3bf7d22`, U4's 15 tools back: 32 of 33 passed, s01 compacted in 3 of 3, every call within the budget |
 | `release-last` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | every test task and s01 at `54af9ea`: 30 of 33; its t08 miss was a critique false hold, fixed since (CHANGES) |
 | `release-tag` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | the same at `6299689`, with the critique fix: 29 of 33, t08 3 of 3; s01's "which finished" miss led to U5's prompt line (CHANGES) |
-| `release-m2` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | **the tagged code**, `b5ce9bd`: 32 of 33 passed, s01 compacted in 3 of 3, every call within the budget; its one miss is a right answer the s01 check misread (CHANGES) |
+| `release-m2` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | every test task and s01 at `b5ce9bd`, the last full release check: 32 of 33 passed, s01 compacted in 3 of 3, every call within the budget; its one miss is a right answer the s01 check misread (CHANGES). After it, only U5's statuses in its notes (`3204d45`, measured on s01 in `s01-statuses`) and the s01 check's fix changed the code |
 | `s01-finished` | `--tasks tasks/sessions/s01_operator_day.yaml --sweeps 6` | 6 more s01 runs at `b5ce9bd`, for the "finished" question after U5's prompt line: 4 of 6 passed |
 | `s01-statuses` | `--tasks tasks/sessions/s01_operator_day.yaml --sweeps 9` | s01 with each request's status in U5's notes, 9 runs at `3204d45`: "which finished" right in 9 of 9 (one scored wrong by the check, fixed since) |
 | `pilot-split-t06-single`, `pilot-split-t06-split` | `--tasks tasks/t06_bulk_ended_contractors.yaml --sweeps 3 --set topology=single` (or `=split`) | the split's pilot, on the `m2-split` branch at `126c09f` (`decisions/0006-topology.md`) |
