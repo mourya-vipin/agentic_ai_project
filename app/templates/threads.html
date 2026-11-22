@@ -18,7 +18,8 @@
           <span class="inbox-top"><b>{{ name }}</b><span class="muted small">{{ t.last_at|when }}</span></span>
           <span class="small inbox-preview">{% if t.last_sender == 'agent' %}<span class="muted">Agent:</span> {% elif t.last_sender == 'operator' %}<span class="muted">You:</span> {% endif %}{{ t.last_text|plain }}</span>
           <span class="inbox-tags">
-            {% if t.waiting_for_outside %}<span class="chip waiting">waits for their reply</span>{% endif %}
+            {# only a thread on which a run waits (agent.service.threads_waiting), not every thread where we wrote last #}
+            {% if t.run %}<span class="chip waiting" title="run {{ t.run.run_no }} waits{% if t.run.deadline %} until {{ t.run.deadline|when }}{% endif %}">{{ 'past its deadline' if t.run.late else 'waits for their reply' }}</span>{% endif %}
             {% if t.request_id %}<span class="chip">{{ t.request_id }}</span>{% endif %}
             <span class="muted small">{{ t.messages }} message{{ 's' if t.messages != 1 }}</span>
           </span>
