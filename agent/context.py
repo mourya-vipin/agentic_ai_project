@@ -337,6 +337,10 @@ def assemble(kind: str, *, system: str, session_id: str, run_key: str | None, ta
             left_out.append({"what": "notes", "why": "a plan step is filled from its own steps' results", "id": session_id})
         if use_notes and kind in NOTES_KINDS:
             text = notes_module.render(session_id)
+            if text and use_case == "operator_review":
+                # U5, in a session that has done work: each request's status, from the records, so that
+                # "which requests did you finish?" reads finished as status done (agent/notes.py: statuses)
+                text = "\n".join(t for t in (text, notes_module.statuses()) if t)
             if text:
                 outside.append(("notes", text, session_id))
         if memory:

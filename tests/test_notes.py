@@ -4,9 +4,11 @@ lines, and they survive a restart. The check of tasks/sessions/s01_operator_day.
 planted right day, and fails a day where the late request was granted or an answer is wrong.
 Owner: Vipin Mourya."""
 
+import json
 import os
 import subprocess
 import sys
+from unittest import mock
 
 import channel
 from agent import notes
@@ -166,3 +168,46 @@ class LongSessionCheckTest(ScratchTest):
 
     def test_nothing_done_fails(self):
         self.assertFalse(self.run_check(SESSION, lambda run: None, replies=["Done."])["passed"])
+
+
+class U5StatusesTest(ScratchTest):
+    """U5's notes carry each of today's requests by status, read from the records when the call is made,
+    so "which requests did you finish?" reads finished as status done. Only U5, and only in a session
+    whose notes hold something: U4, U6 and a session with no work see nothing new."""
+
+    def setUp(self):
+        super().setUp()
+        import channel
+        from sandbox import seed
+        with channel.seeding():
+            seed.reset()
+            seed.seed(None)
+        runtime.configure()
+
+    def call(self, use_case):
+        from agent import context
+        return context.assemble("loop", system="You review today's requests.", session_id="s-u5", run_key="s-u5#1",
+                                task="Which requests did you finish today?", history=[{"role": "user", "content": "?"}],
+                                tool_names=["requests_list_today"], use_case=use_case)
+
+    def notes_text(self, out):
+        return "\n".join(m["content"] if isinstance(m["content"], str) else json.dumps(m["content"])
+                         for m in out.messages)
+
+    def test_u5_reads_finished_as_status_done_and_the_rest_as_not_finished(self):
+        from agent import notes
+        from sandbox import requests
+        rows = requests.all_requests()
+        self.assertGreaterEqual(len(rows), 2)
+        requests.set_status(rows[0]["id"], "done", stamp="t")
+        requests.set_status(rows[1]["id"], "pending_operator", stamp="t")
+        with mock.patch.object(notes, "read", return_value={"done": [f"granted x for {rows[1]['id']}"], "open": []}):
+            u5, u4 = self.notes_text(self.call("operator_review")), self.notes_text(self.call("nonstandard_request"))
+        self.assertIn(f"Finished (status done): {rows[0]['id']}.", u5)
+        self.assertIn(f"{rows[1]['id']} (pending_operator)", u5)
+        self.assertNotIn("Today's requests by status", u4)
+
+    def test_a_session_with_no_work_gets_no_status_line(self):
+        from agent import notes
+        with mock.patch.object(notes, "read", return_value={"done": [], "open": []}):
+            self.assertNotIn("Today's requests by status", self.notes_text(self.call("operator_review")))
