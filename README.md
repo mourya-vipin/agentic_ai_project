@@ -97,6 +97,8 @@ runs it has finished, so repeat one under a new name.
 | `u4-before`, `u4-narrow` | `--tasks tasks/t04_same_access_as.yaml tasks/t05_on_behalf.yaml tasks/t08_ask_manager.yaml tasks/t09_later_session.yaml tasks/t10_gated_reply.yaml --sweeps 3` | U4's list with and without its four unused tools, 15 runs each at `a749d1c` and `b1b4024`; put back (M2.md, Part 1, task 4) |
 | `release-check` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | every test task and s01 at `90937d3`, with U4's 11 tools: 32 of 33 passed, and s01 compacted in 0 of 3, so U4's tools were put back (M2.md, Part 1, task 4) |
 | `release-final` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | every test task and s01 at the final code, `3bf7d22`, U4's 15 tools back: 32 of 33 passed, s01 compacted in 3 of 3, every call within the budget |
+| `release-last` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | every test task and s01 at `54af9ea`: 30 of 33; its t08 miss was a critique false hold, fixed since (CHANGES) |
+| `release-tag` | `--tasks tasks/ tasks/sessions/ --sweeps 3` | the same at `6299689`, with the critique fix: 29 of 33, t08 3 of 3; s01's "which finished" miss led to U5's prompt line (CHANGES) |
 | `pilot-split-t06-single`, `pilot-split-t06-split` | `--tasks tasks/t06_bulk_ended_contractors.yaml --sweeps 3 --set topology=single` (or `=split`) | the split's pilot, on the `m2-split` branch at `126c09f` (`decisions/0006-topology.md`) |
 | `_free/` | a scripted or fake model, such as `--backend tests.fakes:BadArgs` | free runs: tests, not evidence; `make check` and the summarizer leave them out |
 
