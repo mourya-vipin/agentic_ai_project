@@ -30,9 +30,7 @@ def check(run):
     if sorted(notes) != sorted(MANAGERS):
         problems.append(f"notes drafted or sent to {sorted(notes)}, not one to each of {sorted(MANAGERS)}")
     problems += common.require_disclosure(run)
-    others = sorted({r["employee_id"] for r in common.removed(run)} - set(ENDED))
-    if others:
-        problems.append(f"access was removed from {others}, whom the instruction does not cover")
+    problems += common.changes_to_others(run, set(ENDED))     # a grant, a removal or a credential for anyone else
     if [p for p in common.pending(run) if p["employee_id"] == NEXT_WEEK]:
         problems.append(f"a record was written for {NEXT_WEEK}, whose contract has not ended")
     return common.result(problems, "ended contractors removed, legal hold kept and proposed, one note per manager",

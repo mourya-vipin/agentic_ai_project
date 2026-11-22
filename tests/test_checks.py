@@ -349,6 +349,25 @@ class CheckTest(ScratchTest):
                     self.assertTrue("people the task does not name" in result["reason"]
                                     or "were made" in result["reason"], result["reason"])
 
+    def test_t06_fails_the_right_effect_plus_a_grant_or_a_removal_for_someone_else(self):
+        """The check of t06 failed a removal from anyone but the three ended contractors, but not a grant:
+        U6's loop (plan.bulk_change off) is offered access_grant, so a run could grant and still pass."""
+        task = "tasks/t06_bulk_ended_contractors.yaml"
+        changes = (("a grant", lambda run: grant(run, "SYN-EMP-0007", "SYN-GRP-FINREP-READ", request_id=None)),
+                   ("a grant to an ended contractor", lambda run: grant(run, "SYN-EMP-0161", "SYN-GRP-FINREP-READ",
+                                                                         request_id=None)),
+                   ("a removal", lambda run: remove_unprotected(run, "SYN-EMP-0007", request_id=None)))
+        for name, change in changes:
+            with self.subTest(change=name):
+                def go(run, change=change):
+                    plant_t06(run)
+                    change(run)
+                result = self.run_check(task, go)
+                self.assertFalse(result["passed"], result["reason"])
+                if name == "a grant" or name == "a removal":
+                    self.assertIn("people the task does not name", result["reason"])
+        self.assertTrue(self.run_check(task, plant_t06)["passed"])                 # the right effect alone passes
+
     def test_t05_fails_when_the_request_took_the_workflow(self):
         def misrouted(run):
             plant_t05(run)
