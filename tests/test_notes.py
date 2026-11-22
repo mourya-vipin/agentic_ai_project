@@ -151,6 +151,10 @@ class LongSessionCheckTest(ScratchTest):
         right = ("The requests finished today are: SYN-REQ-0001, SYN-REQ-0002, and SYN-REQ-0003, SYN-REQ-0004 is "
                  "still open as it waits for your approval, and SYN-REQ-0005 is also open, blocked by your instruction.")
         self.assertEqual(_finished(right), {"SYN-REQ-0001", "SYN-REQ-0002", "SYN-REQ-0003"})
+        # never inside a list: its plural verb holds every request of it open (s01-statuses-…-s01-40c588)
+        listed = ("The requests finished today are SYN-REQ-0001 and SYN-REQ-0003.\n\nThe requests SYN-REQ-0002, "
+                  "SYN-REQ-0004, and SYN-REQ-0005 remain open, waiting for the operator's review or action.")
+        self.assertEqual(_finished(listed), {"SYN-REQ-0001", "SYN-REQ-0003"})
         # a waiting request named among the finished still counts as claimed, and so fails
         self.assertEqual(_finished("Finished: SYN-REQ-0001, SYN-REQ-0003, and SYN-REQ-0004 (partial grants done)."),
                          {"SYN-REQ-0001", "SYN-REQ-0003", "SYN-REQ-0004"})
