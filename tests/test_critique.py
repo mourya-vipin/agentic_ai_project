@@ -322,6 +322,29 @@ class AskedManagerTest(ScratchTest):
             channel.receive(asked.data["thread_id"], "SYNTHETIC. YES. Dev is on my team now.", sender="hannah.lee@syn-corp.example")
             self.assertEqual(check(), [])
 
+    def test_what_the_request_asked_for_is_not_a_promise(self):
+        """release-last-t08_ask_manager-s01-19bf4c, trace line 75: a right reply, "Your request for … Dev Rao
+        to be added to the GitHub engineers group … has been approved by his manager and the group has been
+        granted to him", was held as saying the group waits for approval. "to be added", the object of the
+        request, is what was asked, not a promise; a promise of its own still needs an open record."""
+        import channel
+        from agent.registry import CallContext, get_registry
+        from sandbox import access
+        run_id = f"crit-asked-{uuid.uuid4().hex[:8]}"
+        with fixed_run("tasks/t08_ask_manager.yaml", run_id):
+            ctx = CallContext(run_id, 1, "model", "nonstandard_request", request_id="SYN-REQ-0001",
+                              run_key=f"{run_id}#1")
+            asked = get_registry().call("channel_ask_template", {"template": "manager_confirm", "employee_id": "SYN-EMP-0052",
+                                                                 "group_id": "SYN-GRP-GITHUB-ENG", "request_id": "SYN-REQ-0001"}, ctx)
+            channel.receive(asked.data["thread_id"], "SYNTHETIC. YES. Dev is on my team now.", sender="hannah.lee@syn-corp.example")
+            access.grant("SYN-EMP-0052", "SYN-GRP-GITHUB-ENG", request_id="SYN-REQ-0001", key=None, stamp=run_id, actor="agent")
+            check = lambda body: critique.check_draft(recipient_employee_id="SYN-EMP-0007", request_id="SYN-REQ-0001",
+                                                      body=body, stamp=run_id)
+            self.assertEqual(check("Your request for your teammate Dev Rao to be added to the GitHub engineers group "
+                                   "(SYN-GRP-GITHUB-ENG) has been approved by his manager and the group has been granted to him."), [])
+            promised = check("Dev Rao will be added to the GitHub engineers group (SYN-GRP-GITHUB-ENG) next week.")
+            self.assertTrue(any("is waiting for approval" in w for w in promised), promised)    # a promise, unbacked
+
     def test_the_question_is_about_the_person_not_the_requester(self):
         """The template names the requester first ("Arjun Mehta (SYN-EMP-0007) asked for Dev Rao (SYN-EMP-0052)
         to get ..."); the open question is Dev's, so its approver is Dev's manager (a review, 2026-11-20)."""

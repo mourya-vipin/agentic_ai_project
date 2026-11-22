@@ -67,6 +67,12 @@ NEGATED = re.compile(r"(\b(?:can)?not|n't|\bnever|\bno)\s+(?:(?:yet|then|only|be
 # or confirmation backs it (rule 3), and a promise nothing backs fails.
 PROMISED = re.compile(r"(\bcan|\bcould|\bwill|\bwould|\bmay|\bmight|\bto)"
                       r"\s+(?:(?:yet|then|only|be|been|have|once|\w+ly)\s+)*$", re.I)
+# A promise word that is the object of a request describes what was asked, not what will happen:
+# "your request for Dev Rao to be added to …", "you asked for it to be granted". A review (2026-11-22)
+# saw a right reply held for it ("… to be added to … has been approved by his manager and the group has
+# been granted to him" read as waiting), which cost a second approval and failed t08's run
+ASKED_FOR = re.compile(r"\b(?:request(?:ed|s)?|ask(?:ed|s)?|want(?:ed|s)?)\b(?:\s+for)?(?:\s+[\w()'-]+){0,6}?\s+to\s+(?:be\s+)?$",
+                       re.I)
 WAITING_KINDS = ("proposed_change", "manager_confirmation")
 # Rule 6. An approval said to have happened, by someone the clause names; and a request
 # that the recipient approve. A clause is hedged when a condition or a negation comes
@@ -237,7 +243,7 @@ def _claim(body: str, start: int, end: int) -> str | None:
     for kind, pattern in CLAIMS:
         for m in pattern.finditer(body, left, right):
             before = body[max(left, m.start() - 40):m.start()]
-            if NEGATED.search(before):
+            if NEGATED.search(before) or ASKED_FOR.search(body[left:m.start()]):
                 continue
             said = "waiting" if kind in ("granted", "removed") and PROMISED.search(before) else kind
             d = m.start() - end if m.start() >= end else start - m.end()
