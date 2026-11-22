@@ -174,8 +174,9 @@ class StopTest(ScratchTest):
         self.assertEqual(self.lines("end")[-1]["terminal_reason"], control.END_ROLLED_BACK)
 
     def test_the_operator_picks_which_writes_to_undo_and_the_others_stay(self):
-        cp = checkpoints.new_run(SID, "nonstandard_request", "grant Leo, remove Jira")
-        ctx_ = CallContext(SID, 1, "model", "nonstandard_request", request_id=REQ, run_key=cp.run_key)
+        # U6's loop, whose list has both writes: U4 can no longer remove access (agent/router.py: U4_NEVER_CALLED)
+        cp = checkpoints.new_run(SID, "bulk_change", "grant Leo, remove Jira")
+        ctx_ = CallContext(SID, 1, "model", "bulk_change", request_id=REQ, run_key=cp.run_key)
         grant = self.registry.call("access_grant", {"employee_id": LEO, "group_id": ALLOWED, "request_id": REQ}, ctx_)
         self.assertFalse(grant.is_error, grant.content)
         revoke = self.registry.call("access_revoke", {"employee_id": LEO, "group_id": JIRA, "request_id": REQ,

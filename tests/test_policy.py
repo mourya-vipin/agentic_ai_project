@@ -192,12 +192,12 @@ class PolicyTest(ScratchTest):
         self.assertTrue(self.holds(LEO, NEEDS_MANAGER))
         self.assertTrue(self.lines("tool_call")[-1]["approved"])
 
-    def test_without_the_gate_a_confirmed_grant_is_refused_by_its_tool_as_in_m1(self):
+    def test_without_the_gate_a_confirmed_grant_is_refused_before_its_tool(self):
         self.confirm(NEEDS_MANAGER)
         with mock.patch.object(reg, "_approvals", return_value=None):
             result = self.grant(NEEDS_MANAGER)
         self.assertTrue(result.is_error)
-        self.assertIn("Use access_propose_change", result.content)
+        self.assertIn("approval gate is not available", result.content)          # failing closed
         self.assertFalse(self.holds(LEO, NEEDS_MANAGER))
         self.assertEqual(len(self.lines("approval_unavailable")), 1)
 
