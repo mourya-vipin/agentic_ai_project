@@ -457,3 +457,35 @@ class StopWhileAStrangerIsAwaitedTest(ScratchTest):
             grants = conn.execute("SELECT COUNT(*) AS n FROM memberships WHERE employee_id = ? AND group_id = ?",
                                   (self.DEV, self.GITHUB_ENG)).fetchone()["n"]
         self.assertEqual(grants, 1, "granted once")
+
+
+class U4ResumeReasksTest(ScratchTest):
+    """The brief's Resume, on U4's loop: "ask again any approval the stop withdrew". A review
+    (2026-11-22) saw /resume make one model call and end "done", with the reply to Arjun neither
+    asked again nor sent. Now the loop makes the call that waited again, so the gate asks again."""
+
+    def test_resume_asks_again_for_the_reply_the_stop_withdrew_and_its_yes_sends_it_once(self):
+        import uuid
+        from agent import approvals
+        from harness import turns
+        from tests.support import fixed_run
+        rid, arjun_thread = f"u4-stop-{uuid.uuid4().hex[:8]}", "SYN-MSG-T10"
+        sent = lambda: [m for m in channel.messages(arjun_thread) if m.sender == channel.AGENT]
+        with fixed_run("tasks/t10_gated_reply.yaml", rid, backend="tests.fakes:AsksTheManagerHearsNo"):
+            asked = turns.operator_turn(rid, "Please handle the new access requests.")
+            turns.outside_reply(asked.waiting_for, "SYNTHETIC. NO. Dev is still in his first week; please hold "
+                                "the GitHub engineers group for now.", sender="hannah.lee@syn-corp.example")
+            first = approvals.pending()
+            self.assertEqual(len(first), 1)
+            run_no = checkpoints.waiting("approval")[0].run_no
+            before = len(sent())
+            commands.handle(rid, f"/stop {run_no}")
+            self.assertEqual(approvals.pending(), [])
+            commands.handle(rid, f"/resume {run_no}")
+            again = approvals.pending()
+            self.assertEqual(len(again), 1, "the withdrawn reply is asked again")
+            self.assertNotEqual(again[0]["id"], first[0]["id"])
+            self.assertEqual(again[0]["action"], first[0]["action"])
+            self.assertEqual(len(sent()), before, "nothing is sent before the operator's answer")
+            approvals.decide(again[0]["id"], True, "yes, after the resume")
+            self.assertEqual(len(sent()), before + 1, "its yes sends the reply once")
