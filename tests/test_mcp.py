@@ -91,7 +91,8 @@ class McpTest(ScratchTest):
                    ("requests_set_status", {"request_id": REQ, "status": "done"}, [REQ])]
         for name, args, ids in returns:
             with self.subTest(tool=name):
-                result = self.registry.call(name, args, ctx())
+                use = "operator_review" if name == "requests_list_today" else "nonstandard_request"   # U4 lacks it
+                result = self.registry.call(name, args, ctx(use_case=use))
                 self.assertFalse(result.is_error, result.content)
                 for want in ids:
                     self.assertIn(want, result.content)

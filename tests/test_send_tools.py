@@ -95,14 +95,46 @@ class SendToolsTest(ScratchTest):
         self.assertEqual(self.agent_messages(LEO_THREAD), [])
         self.assertEqual(self.lines("tool_call")[-1]["action_class"], "reply_send/model_text")
 
-    def test_without_the_gate_the_tool_itself_refuses_to_send(self):
-        # the tool's own wall, behind the gate: with agent/approvals.py hidden, the call
-        # reaches the tool unapproved, and the tool sends nothing
+    def test_without_the_gate_a_call_that_needs_approval_is_refused(self):
+        # with agent/approvals.py hidden, the registry fails closed: the call is refused before
+        # the tool, and nothing is sent (before, it reached the tool unapproved, which refused it)
         with mock.patch.dict(sys.modules, {"agent.approvals": None}):
             result = self.reply("SYNTHETIC. Hi Leo, your request is with the IT team.")
         self.assertTrue(result.is_error)
-        self.assertIn("only once the operator has approved", result.content)
+        self.assertIn("approval", result.content)
         self.assertEqual(self.agent_messages(LEO_THREAD), [])
+        self.assertEqual(self.lines("approval_unavailable")[-1]["tool"], "reply_send")
+
+    def test_a_write_already_in_the_runs_journal_is_not_asked_again(self):
+        # a review (2026-11-21): after /stop and /resume, the model made a write's call again and the
+        # gate asked the operator a second time. Now its recorded result comes back, and nothing more is sent
+        body = "SYNTHETIC. Hi Leo, your request is with the IT team."
+        with approvals(covers=True):
+            first = self.reply(body)
+        self.assertFalse(first.is_error, first.content)
+        with approvals(covers=False):                       # a new ask would wait for the operator
+            again = self.reply(body)
+            reworded = self.reply("SYNTHETIC. Hi Leo, a second note.")
+        self.assertIsNone(again.end_reason)
+        self.assertEqual(again.data["message_id"], first.data["message_id"])
+        self.assertEqual(again.data["status"], "already_sent")              # never read as a second send
+        self.assertNotIn("differs", again.data["note"])
+        # the same person and request, other words: the key leaves the words out, so it is the same write,
+        # and the model is told that its new words were not sent
+        self.assertEqual(reworded.data["status"], "already_sent")
+        self.assertIn("differs (body)", reworded.data["note"])
+        self.assertEqual([x["changed"] for x in self.lines("journal_reused")], [[], ["body"]])
+        self.assertEqual(len(self.agent_messages(LEO_THREAD)), 1)
+
+    def test_a_stopped_run_is_refused_even_for_a_write_in_its_journal(self):
+        body = "SYNTHETIC. Hi Leo, your request is with the IT team."
+        with approvals(covers=True):
+            self.reply(body)
+        with approvals(covers=False), mock.patch("agent.control.stopped", return_value=True):
+            again = self.reply(body)
+        self.assertTrue(again.is_error)
+        self.assertIn("stopped", again.content)
+        self.assertEqual(self.lines("journal_reused"), [])
 
     def test_an_approved_reply_goes_out_once_with_the_line(self):
         with approvals(covers=True):

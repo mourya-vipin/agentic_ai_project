@@ -135,3 +135,26 @@ class NotOfferedTest(ScratchTest):
         ctx = CallContext("s-u4", 1, "model", NONSTANDARD, run_key=run_key, call_id="c2")
         self.assertFalse(registry.call("directory_get_employee", {"employee_id": "SYN-EMP-0031", "email": None, "name": None}, ctx).is_error)
         self.assertNotEqual(registry.call("tools_search", {"query": "send a reply"}, ctx).error_class, "protocol")
+
+    def test_after_a_restart_the_runs_use_case_list_decides(self):
+        # a new process: no offer recorded, as when the loop makes a saved call again after the
+        # operator's yes or exits.settle retries (Aman Panigrahi's review)
+        from sandbox import access
+        fresh = Registry()
+        ctx = CallContext("s-u4", 3, "model", NONSTANDARD, run_key="s-u4#3", call_id="c3", request_id="SYN-REQ-0001")
+        self.assertFalse(fresh.call("directory_get_employee", {"employee_id": "SYN-EMP-0031", "email": None,
+                                                               "name": None}, ctx).is_error)
+        held = access.memberships("SYN-EMP-0031")
+        refused = fresh.call("access_revoke", {"employee_id": "SYN-EMP-0031", "group_id": held[0]["group_id"],
+                                               "request_id": "SYN-REQ-0001", "reason": "test"}, ctx)
+        self.assertEqual(refused.error_class, "protocol")
+        self.assertEqual(access.memberships("SYN-EMP-0031"), held)
+
+    def test_a_tool_a_search_found_counts_as_offered(self):
+        registry, run_key = Registry(), "s-u4#4"
+        registry.offer(run_key, TOOLS[NONSTANDARD])
+        ctx = CallContext("s-u4", 1, "model", NONSTANDARD, run_key=run_key, call_id="c4")
+        registry.call("tools_search", {"query": "send the reply to the requester"}, ctx)
+        for name in registry.found(run_key):
+            self.assertFalse(registry._not_offered(name, ctx), name)
+

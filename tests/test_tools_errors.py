@@ -4,6 +4,7 @@ wrong, what would be right, and whether a retry can work. The two tools only our
 code calls get theirs here too. No tokens. Owner: Vipin Mourya."""
 
 import channel
+from agent.router import TOOLS
 from agent.registry import GENERIC_PROTOCOL, CallContext, Registry
 from agent.tools import impl
 from harness import runtime
@@ -37,7 +38,9 @@ class RepairableErrorsTest(ScratchTest):
         for tool, args in {**BAD_ARGS, **CODE_ONLY_BAD}.items():
             caller = "workflow" if tool in CODE_ONLY_BAD else "model"
             with self.subTest(tool=tool):
-                result = self.registry.call(tool, args, CallContext("s-err", 1, caller, "nonstandard_request"))
+                # a use case whose list holds the tool (Registry._not_offered), or none for a tool on no list
+                use = next((u for u, names in TOOLS.items() if tool in names), "no_list")
+                result = self.registry.call(tool, args, CallContext("s-err", 1, caller, use))
                 self.assertTrue(result.is_error, result.content)
                 self.assertNotEqual(result.error_class, "protocol")
                 self.assertNotEqual(result.content, GENERIC_PROTOCOL)

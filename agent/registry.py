@@ -146,8 +146,14 @@ class Registry:
         which definitions the model read, so a model that named another tool had it run: a U4 run
         could call access_revoke, taken off its list (agent/router.py: U4_NEVER_CALLED). None of the
         2,387 model calls in results/ named a tool outside its list. A run with no offer recorded in
-        this process, such as a replay after a restart, is not checked here."""
+        this process, such as the loop's saved call made again after a restart (_make_approved_calls,
+        _finish_approved_calls, _finish_the_step) or exits.settle's retry, is checked against its use
+        case's list (agent/router.py: TOOLS), which is what offer records. A tool tools_search found is
+        on that list too: a search finds only among the tools offered (Aman Panigrahi's review)."""
         offered = self._offered.get(ctx.run_key or ctx.session_id)
+        if offered is None and ctx.caller == "model":
+            from agent.router import TOOLS          # here, not at the top: the router imports the registry
+            offered = TOOLS.get(ctx.use_case)
         if ctx.caller != "model" or offered is None or canon in offered or canon == "tools_search":
             return False
         return not (canon == "code_run" and str(runtime.switch(f"code_calls.{ctx.use_case}", "off")) == "on")
@@ -205,13 +211,19 @@ class Registry:
             try:
                 hook(canon, fixed, ctx)
             except AskApproval as ask:
+                done = self._already_done(canon, fixed, ctx) if writes else None
+                if done is not None:
+                    return self._record(name, canon, args, ctx, done, start)
                 approvals = _approvals()
                 if approvals is None:
-                    # without the gate, the call runs unapproved: every gated effect's tool
-                    # refuses without ctx.approved, as in Milestone 1
+                    # without the gate, the call is refused: failing closed. Before, it ran unapproved
+                    # and only each gated effect's tool refused it (a review, 2026-11-21)
                     runtime.trace(ctx.session_id).event("approval_unavailable", tool=canon,
                                                         action_class=ask.action_class, run_key=ctx.run_key)
-                    continue
+                    return self._record(name, canon, args, ctx, ToolResult(
+                        _cap(f"{canon} needs the operator's approval ({ask.action_class}), and the approval gate "
+                             "is not available, so nothing ran. Do not retry this call.", REPAIR_CHARS),
+                        is_error=True, error_class="permanent"), start, denied=True)
                 approval_id = approvals.request(ctx, canon, fixed, ask.action_class, ask.facts)
                 result = ToolResult(f"Waiting for the operator's approval {approval_id}. Nothing has run; end the "
                                     "turn here.", end_reason=AWAITING_APPROVAL)
@@ -277,6 +289,37 @@ class Registry:
             except Exception as exc:           # the notes never fail the call they record
                 runtime.trace(ctx.session_id).event("notes_error", tool=canon, error=f"{type(exc).__name__}: {exc}"[:200])
         return self._record(name, canon, args, ctx, result, start, attempts=attempts)
+
+    def _already_done(self, canon: str, fixed: dict, ctx: CallContext) -> "ToolResult | None":
+        """The recorded result of a write whose approval would be asked, when the same write (its
+        key) is already in this run's journal: the brief's resume, "skip a step whose key is among
+        the completed calls, or reuse its recorded result". Before, a run resumed after /stop could
+        make the write's call again, and the gate asked the operator a second time for a write that
+        had run. Reached only after the stop check and the prohibitions, which raise before an ask."""
+        if ctx.run_key is None:
+            return None
+        key = derive_key(canon, fixed, ctx)
+        try:
+            entry = importlib.import_module("agent.checkpoints").journal_of(ctx.run_key).get(key)
+        except Exception:
+            return None
+        if entry is None:
+            return None
+        # what changed since the call that ran: a field the key leaves out, such as a reply's words
+        ran = entry.get("args") or {}
+        changed = sorted(k for k in fixed if json.dumps(fixed.get(k), sort_keys=True, default=str)
+                         != json.dumps(ran.get(k), sort_keys=True, default=str))
+        runtime.trace(ctx.session_id).event("journal_reused", tool=canon, run_key=ctx.run_key, key=key,
+                                            action_class=ctx.action_class, changed=changed)
+        data = entry["result"]
+        if isinstance(data, dict):
+            # said as the target says a repeat of a key ("already_sent", sandbox/notices.py), so neither the
+            # model nor the turn's report reads a second send
+            data = {**data, "status": "already_sent"} if data.get("status") == "sent" else dict(data)
+            data["note"] = ("Already done earlier in this run, so nothing new ran and no approval was asked: "
+                            "this is that call's result." + (f" What you sent now differs ({', '.join(changed)}) "
+                                                             "and was not used." if changed else ""))
+        return ToolResult(_cap(json.dumps(data, default=str), MAX_CHARS), data=data, key=key)
 
     def _journal(self, canon: str, fixed: dict, ctx: CallContext, key: str, data) -> None:
         """Add a successful write to its run's journal, with the arguments that ran and the

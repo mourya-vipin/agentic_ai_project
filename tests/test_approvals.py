@@ -114,10 +114,11 @@ class GateTest(ScratchTest):
         self.assertTrue(target.startswith(f"{LEO_THREAD}, started by "), target)
         self.assertIn("not by the agent", target)
         self.assertIn("no earlier message from us on it", target)
-        # a second reply, once the first went out, names our earlier message
+        # a second reply, once the first went out, names our earlier message. It comes from a later run:
+        # in the same run, a reply to the same person on the same request has the first one's key
         approvals.decide("APR-0001", True, "fine")
         self.reply()
-        self.reply(body=TEXT + " Second.")
+        self.reply(body=TEXT + " Second.", run_key=f"{SID}#2")
         self.assertIn("1 earlier message(s) from us on it", approvals.pending()[-1]["the target (computed)"])
 
     def test_a_reply_screen_checks_the_text_against_the_records_and_names_what_is_wrong(self):
@@ -178,8 +179,9 @@ class GateTest(ScratchTest):
         self.assertIsNone(first.end_reason or None)
         self.assertEqual(len(self.sent()), 1)
         self.assertTrue(self.sent()[0].text.endswith(disclosure.LINE))
-        again = self.reply()                                                    # the yes is used up
-        self.assertEqual(again.end_reason, approvals.AWAITING_APPROVAL)
+        again = self.reply()          # the yes is used up: the same write again returns its recorded result,
+        self.assertIsNone(again.end_reason or None)        # asks nothing and sends nothing (Registry._already_done)
+        self.assertEqual(again.data["status"], "already_sent")
         self.assertEqual(len(self.sent()), 1)
 
     def test_an_approval_covers_no_other_text_and_no_other_run(self):
