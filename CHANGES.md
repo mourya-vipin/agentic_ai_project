@@ -1,5 +1,11 @@
 # Changes
 
+## Final submission
+
+### Added
+
+- The kill switch, beside the stop (`agent/control.py`): `kill(who, why)`, `killed()` and `revive(who)`, one flag for the whole desk in `state_dir()/control.sqlite3`, read on every call, so pulling it needs no restart and a shell command can pull it while the app runs. Each change is logged with who, why and its time (`history("desk")`); pulling it twice keeps the first pull; a sandbox reset clears it, as it clears the stop. The hook's side (`killed()` checked first, the run ended `killed`, no retry) is Vipin Mourya's. Tests in `tests/test_kill_switch.py`. (Shruti Tewaney)
+
 ## Milestone 2
 
 ### Added
