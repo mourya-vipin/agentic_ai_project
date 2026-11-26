@@ -1,5 +1,15 @@
 # Changes
 
+## Final submission
+
+### Added
+
+- The release gate's statistics, `eval/stats.py`: pass@k as 1 − C(n−c, k)/C(n, k) and pass^k as C(c, k)/C(n, k), counted, never pass@1 to the kth power; a configuration's mean with its 95% interval (`mean_ci`), a difference with its interval (`diff_ci`), pass^k across test tasks with its interval (`pass_hat_k_ci`), the sweeps a claim needs (`sweeps_needed`), the pilot's spread scaled to the measured set (`scale_sigma`), and the smallest drop a stratum's tasks can detect (`detectable_drop`). Each is tested against a case worked by hand in `tests/test_eval_stats.py`. (Shruti Tewaney)
+
+### Reused from our assignments and the course code
+
+- Shruti Tewaney's Assignment 7 (`shruti072003/agentic-ai-assignment7`): `eval/stats.py` → our `eval/stats.py`. `pass_at_k`, `pass_hat_k`, `over_tasks`, `spread`, `margin`, `interval` and `sweeps_needed` are unchanged; `mean_ci`, `diff_ci`, `pass_hat_k_ci`, `scale_sigma` and `detectable_drop` are new. Its tests for those seven are in `tests/test_eval_stats.py`, with new hand-worked cases.
+
 ## Milestone 2
 
 ### Added
