@@ -75,7 +75,7 @@ DEMO_FACTS = [{"kind": "fact", "table": "employees", "id": "SYN-EMP-0150", "set"
 # The agent's own stores under state_dir(), each emptied with the sandbox, so that no saved
 # run, conversation, approval or stop points at records the reset deleted.
 AGENT_STORES = ("agent.checkpoints", "agent.session", "agent.approvals", "agent.control", "agent.escalation",
-                "agent.memory", "agent.inbox", "agent.provenance")
+                "agent.memory", "agent.inbox", "agent.provenance", "agent.spend")
 
 
 def reset() -> None:

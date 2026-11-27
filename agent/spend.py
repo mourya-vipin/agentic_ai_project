@@ -69,7 +69,8 @@ def _connect():
 
 
 def reset() -> None:
-    """Delete the spend file, when the sandbox is reset (make app, run.py)."""
+    """Delete the spend file. The sandbox's reset calls it (sandbox/seed.py: AGENT_STORES), so
+    make app and each run.py run start every session with its whole ceiling."""
     for suffix in ("", "-journal", "-wal", "-shm"):
         Path(str(state_dir() / DB_FILE) + suffix).unlink(missing_ok=True)
 

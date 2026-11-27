@@ -69,6 +69,13 @@ class SpendCap(ScratchTest):
         spend.reset()
         self.assertEqual(spend.spent("console-1"), 0.0)
 
+    def test_a_sandbox_reset_empties_it(self):
+        from sandbox import seed
+        self.assertIn("agent.spend", seed.AGENT_STORES)
+        spend.charge("console-1", tokens_in=100, tokens_out=10, cost=0.04, who="loop")
+        seed.reset()
+        self.assertEqual(spend.spent("console-1"), 0.0)
+
     def test_a_charge_needs_its_session(self):
         with self.assertRaises(ValueError):
             spend.charge("", tokens_in=1, tokens_out=1, cost=0.01, who="loop")
