@@ -235,8 +235,9 @@ for outside readers when the repository was made private (26 Nov 2026), and its 
 ## 8. What this feeds
 
 - **The mitigations (task 4):** each **scope** in section 7, and the removal of `requests_list_today` from U4, with the row it closes.
-- **The findings (task 3), where each is likely to land, to be confirmed by its register test at `m2`:** 28 from B1 to W6, 29 from
-  3.2 to W1 or W2, 30 at W8, 31 at 3.2 (another person's records), 32 at B7.
+- **The findings (task 3), where each landed, from its register test at `m2` (`docs/register_at_m2.md`):** 28 from B1 to W6 (open
+  in part: an allowed group the request never asked for), 29 from 3.2 to W1 (open), 30 at W8 (closed by construction), 31 at 3.2
+  (open), 32 at B7 (Aman's test).
 - **The finding the review missed (33): W2,** a message to an employee the request does not name. It is the widest way out, none of
   28 to 32 covers it, and its register test needs no attack text: a compromised model's `reply_send` to such a person, then the
   channel read for it. U4's `requests_list_today` and its reads of anyone's groups have the shape of 31 (another person's records),
