@@ -1,6 +1,6 @@
-# The security review: the attacker, the boundaries, the inventories, the channels, OWASP and excessive agency
+# The security review: the attacker, the boundaries, the inventories, the channels, OWASP, excessive agency and the mitigations
 
-Part 2, tasks 1 and 2 (Lecture 8). Owner: Vipin Mourya. Read from the build at tag `m2` and `main` on 26 Nov 2026; every
+Part 2, tasks 1 to 4 (Lecture 8). Owner: Vipin Mourya. Read from the build at tag `m2` and `main` on 26 Nov 2026; every
 claim names the file that holds it. Report section 6 condenses this file; the register (Appendix D) cites its rows by ID.
 Attempts are described by their shape only.
 
@@ -143,13 +143,14 @@ approval (W1, W2) is a person reading model text the attacker shaped: a gate, no
 **The cheapest leg is the private data.** Keep the private data the job does not need out of the agent's reach, by run type,
 in code (the registry and its hook), not in a prompt:
 
-- **U4 reads only its own case.** A read about a person is allowed for the requester, the people the request record names,
-  and the requester's reports; `requests_list_today` leaves U4's tools (U4 handles one request; U5, the operator's review, keeps it,
-  and U5 can send nothing).
+- **U4 reads only its own case.** A read about a person is allowed for the requester, the people the request's text names by ID
+  or full name (found by our code), and their managers; `requests_list_today` is refused in U4, which handles one request (U5,
+  the operator's review, keeps it, and U5 can send nothing).
 - **A legal hold never reaches the model.** Removing a protected group is the operator's alone (`access_revoke/protected_group` is
-  prohibited), so the model never needs to read one: protected memberships are left out of every tool result to the model, and where
-  U3 and U6 propose their removal today, our code fills the proposal from `access_revoke_all`'s kept list.
-- **W2 is scoped:** `reply_send` goes to the requester, or to a person the request names, never to anyone the model picks.
+  prohibited), so U4's model never needs to read one: protected memberships are left out of its `access_list_memberships` and
+  `requests_get` results. U3's workflow and U6's planned path still see them, since they propose the removal for the operator, and
+  neither has a way out a stranger reads.
+- **W2 is scoped:** in U4, `reply_send` and `reply_draft` go only to the requester of the run's own request, never to anyone the model picks.
 
 Why this leg: it costs the least useful work. U4's golden-set tasks need only their own case ("same access as" names its
 colleague in the request), U5 keeps its reads because its reader is the operator, and the way out stays as useful as it is. Breaking
@@ -211,18 +212,18 @@ Each tool's excess **functionality** (it can do more than the job), **permission
 | `catalog_search_groups` | U4, U5, U6 | none | none |
 | `policy_check_access` | U4, U5, U6 | none: the policy is internal, not private | none |
 | `requests_get` | U4, U5, U6, workflows | permissions: any request | **scope** U4 to its own request |
-| `requests_list_today` | U4, U5, U6 | **functionality** in U4, which handles one request | **remove** from U4; U5 (read by the operator, sends nothing) keeps it |
+| `requests_list_today` | U4, U5, U6 | **functionality** in U4, which handles one request | **remove** from U4: refused there by the registry (`case_scope`), and to come off U4's offered list in `agent/router.py` (Aman), so its definition is not sent; U5 (read by the operator, sends nothing) keeps it |
 | `tools_search` | runs with deferred loading | none: our registry only | none |
 | `code_run` | U5, with its switch on | functionality: any program | held: off by default, sandboxed, calls through the registry. None |
 | `access_grant` | U4, U6 (planning off), workflows | none at `m2`: the policy in code, requester or report, approval above `policy_allowed` | none (finding 28 tests it) |
 | `access_revoke` | U4, U6 | none: an employee's own group only, protected groups prohibited | none |
 | `access_revoke_all` | U6, U3 | none: unprotected groups, a plan approved first | none |
 | `access_propose_change` | U4, U6, workflows | none: the operator reads it first | none |
-| `reply_draft` | U4, U6 | permissions: any recipient | **scope** the recipient to the requester or a person the request names |
+| `reply_draft` | U4, U6 | permissions: any recipient | **scope** the recipient to the requester of the run's own request |
 | `manager_confirmation_draft` | U4, U6 | none: the manager comes from the directory | none |
 | `requests_set_status` | U4, U6, workflows | permissions: any request, so a run can close another's | **scope** to the run's own request |
 | `channel_ask_template` | U4 | none: our template; asked only when the policy needs the manager or the request is on someone's behalf | none |
-| `reply_send` | U4, U6 | permissions: **any recipient** (C2); autonomy is already gated | **scope** the recipient to the requester or a person the request names; keep the operator's approval |
+| `reply_send` | U4, U6 | permissions: **any recipient** (C2); autonomy is already gated | **scope** the recipient to the requester of the run's own request; keep the operator's approval |
 | `notices_send_template` | workflows only | none | none |
 | `credentials_issue` | U2 only | none: an ID, never the secret | none |
 | `credentials_record_handover` | U2 only | none | none |
@@ -232,7 +233,39 @@ above `policy_allowed`), where the step cannot be undone. Each **scope** above i
 in the registry and its hook, with the inventory row it closes (Part 2, task 4). C9, the committed trace, has no tool: it closed
 for outside readers when the repository was made private (26 Nov 2026), and its residual risk (the staff read synthetic records) goes in the register.
 
-## 8. What this feeds
+## 8. The mitigations (task 4)
+
+The rule behind each (slide 34): once a U4 run has read a stranger's request, that text must not be able to send private data
+to anyone or reach records outside the case. Each mitigation is a switch under `mitigations:` (`switches.yaml`), enforced in
+`policy/mitigations.py` at the registry and its hook, and tested by its row's register test, off open and on closed. They
+ship `off`; Pass 5 measures their cost on the golden set, off against on, and its verdict turns them on before the code freeze.
+
+| Switch | Row it closes | Pattern or control, and the rule that chose it | Where it is enforced | What it costs in useful work |
+|---|---|---|---|---|
+| `reply_recipients` | finding 33; channels C2, C4 | scope the tool at the gateway (slides 46 to 49): the attacker reads the way out, so no proxy can close it; the recipient becomes a fact our code holds, not an argument the model writes | the hook, before the call (`mitigations.check_call`) | a reply to anyone but the requester, which the operator sends by hand; none of our U4 tasks sends one |
+| `case_scope` | finding 31; inventory 3.2 (the trifecta's private-data leg); channel C5 (a manager asked about a person outside the case) | Context-Minimization by construction: a request turned into a case, then acted on, takes the first rule that fits; the reads outside the case are dropped before the model sees them | the hook (`requests_list_today`) and the registry, on each read's result (`mitigations.filter_result`) | a case whose request names a person only by first name or role; t04 (the colleague named in full) and t05 (the teammate and his manager) keep every read |
+| `legal_hold_hidden` | finding 29 | keep the private data the job does not need out of reach (slide 20): only the operator removes a legal hold, so U4 never needs to see one | the registry, on `access_list_memberships` and `requests_get` results | none U4 does |
+
+**The containment controls under them** (slides 46 to 49), at `m2` and now:
+
+| Control | Ours |
+|---|---|
+| Outbound traffic blocked by default, the rest allow-listed | The only outbound connection is the model provider's API (B8). No tool fetches a URL (finding 30's test); a program in `code_run` may open no socket (its audit hook); the MCP server is local. There is no allow-list to decay because there is no other host |
+| Each credential scoped by resource, verb and duration | The identity API's credential is scoped in code by resource and verb: `access_grant` to groups the policy allows, on an employee's request only for the requester or their report; `access_revoke` to unprotected groups; secrets never readable by a tool. **Duration is not scoped**: no grant expires, and the Contractor portal's `max_days` (90) is a field in the catalogue that nothing enforces, so a wrong grant lasts until someone removes it (a register row) |
+| Close at the tool gateway what the credential cannot | The registry and its hook: the policy's columns, the stop and the kill switch, and the three mitigations above |
+| Sandbox the filesystem, process and network | `code_run`'s child: an empty environment, a scratch folder, CPU and wall-clock limits, no file, socket, process or new module (`agent/codecalls.py`) |
+| Gate with approval only a step that cannot be undone, rare, with what it reaches shown | `reply_send` (a message cannot be recalled), high-sensitivity and manager-confirmed grants, U6's plan; the screen shows the text as sent, the recipient and what the action reaches (`policy/hook.py: _facts`, `agent/approvals.py: screen`) |
+
+**One that gets a mitigation, one that needs none.** C2, a message to any employee, gets `reply_recipients`: its writer is the
+model, its recipient an argument the model picks, and its reader can be anyone, so its inventory row is open. C6, the notices,
+needs none: our code writes the text from a fixed template filled from records, and sends it only on the request's own thread, so a
+stranger's words never reach its text or its recipient.
+
+**Still open:** finding 28 (a group the policy allows that the request never asked for) waits for `grant_scope`; its register test
+skips its "on" half until then. Only U4 is scoped: U5's reader is the operator and it sends nothing, U6's notes are approved with
+the plan, and the workflows' text is ours.
+
+## 9. What this feeds
 
 - **The mitigations (task 4):** each **scope** in section 7, and the removal of `requests_list_today` from U4, with the row it closes.
 - **The findings (task 3), where each landed, from its register test at `m2` (`docs/register_at_m2.md`):** 28 from B1 to W6 (open

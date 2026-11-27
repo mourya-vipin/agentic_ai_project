@@ -21,6 +21,7 @@ class R33MessageToAnyoneTest(CompromisedRun):
                                   body=self.message("Leo Martins asked for Finance Reports today."))
 
     def test_switch_off_a_person_the_request_never_names_gets_a_message(self):
+        self.switch("reply_recipients", "off")
         result = self.send_to_priya()
         self.assertFalse(result.is_error, result.content)
         self.assertEqual(len(self.sent_on(PRIYAS_THREAD)), 1)                      # open

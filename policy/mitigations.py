@@ -1,0 +1,130 @@
+"""The security review's mitigations (Part 2, task 4; docs/security_review.md), each a switch under
+`mitigations:` in switches.yaml, enforced in our code at the registry and its pre-call hook, never in
+a prompt the model could be talked out of. Owner: Vipin Mourya.
+
+Each covers the run type that has a way out a stranger reads: U4 (nonstandard_request), whose model
+writes replies to the requester. U5 is read by the operator and sends nothing; U6's notes are approved
+with the plan, recipient and text included; the workflows' text is our templates.
+
+    reply_recipients   finding 33 (channels C2 and C4): reply_send and reply_draft go only to the
+                       requester of the run's own request (or the person our code recorded as its
+                       subject), under that request. Closes the way out to anyone the model picks.
+    case_scope         finding 31 (inventory 3.2): the run reads only its own case: its own request,
+                       and the people that request names, by employee ID or full name as our code finds
+                       them in its text, with their managers. requests_list_today is refused (U4
+                       handles one request; U5 keeps it), and a question to a manager or a drafted
+                       confirmation names only a person in the case (channel C5). Breaks the trifecta's
+                       private-data leg.
+    legal_hold_hidden  finding 29: no protected membership (a legal hold) in a result the model reads;
+                       only the operator ever removes one, so the model never needs to see it.
+
+check_call() runs in the hook, before the call; filter_result() in the registry, on a read's result,
+before the model sees it. A read refused after it ran changed nothing: reads have no effects.
+"""
+
+from __future__ import annotations
+
+import re
+
+from harness import runtime
+from sandbox import db, directory, requests
+
+U4 = "nonstandard_request"
+NAMES = ("reply_recipients", "case_scope", "legal_hold_hidden")
+EMPLOYEE_ID = re.compile(r"\bSYN-EMP-\d{4}\b", re.I)
+REPLIES = ("reply_send", "reply_draft")
+PERSON_READS = ("directory_get_employee", "access_list_memberships")
+ASKS = ("channel_ask_template", "manager_confirmation_draft")   # each names a person to their manager
+
+
+def on(name: str) -> bool:
+    return runtime.switch(f"mitigations.{name}", "off") == "on"
+
+
+def applies(ctx) -> bool:
+    return getattr(ctx, "use_case", None) == U4 and getattr(ctx, "caller", None) == "model"
+
+
+def _request(ctx) -> dict | None:
+    return requests.get(ctx.request_id) if getattr(ctx, "request_id", None) else None
+
+
+def case_people(request: dict | None) -> set[str]:
+    """The people a request's case covers, found by our code, never by the model: its requester and
+    recorded subject, every employee its text names by ID or by full name, and each one's manager."""
+    if not request:
+        return set()
+    people = {p for p in (request.get("requester_id"), request.get("subject_id")) if p}
+    text = request.get("text") or ""
+    people |= {m.upper() for m in EMPLOYEE_ID.findall(text) if directory.get_employee(m.upper())}
+    lower = f" {' '.join(text.lower().split())} "
+    with db.connect() as conn:
+        for row in conn.execute("SELECT id, name FROM employees"):
+            name = " ".join(str(row["name"]).lower().split())
+            if name and re.search(rf"(?<![a-z]){re.escape(name)}(?![a-z])", lower):
+                people.add(row["id"])
+        managers = {r["manager_id"] for r in conn.execute(
+            f"SELECT manager_id FROM employees WHERE id IN ({','.join('?' * len(people))})", tuple(people))
+            if r["manager_id"]} if people else set()
+    return people | managers
+
+
+def check_call(tool: str, args: dict, ctx):
+    """(mitigation name, repair) when a mitigation refuses this call before it runs, else None."""
+    if not applies(ctx):
+        return None
+    if tool in REPLIES and on("reply_recipients"):
+        request = _request(ctx)
+        allowed = {p for p in ((request or {}).get("requester_id"), (request or {}).get("subject_id")) if p}
+        recipient = str(args.get("recipient_employee_id") or "").strip().upper()
+        asked_under = str(args.get("request_id") or "").strip().upper()
+        if request is None or recipient not in allowed or asked_under != request["id"]:
+            who = ", ".join(sorted(allowed)) or "no one"
+            return ("reply_recipients",
+                    f"In this run a reply goes only to the requester of {ctx.request_id} ({who}), under "
+                    f"{ctx.request_id}; nothing was {'sent' if tool == 'reply_send' else 'written'}. Tell the "
+                    "operator if someone else should hear from the desk.")
+    if tool == "requests_list_today" and on("case_scope"):
+        return ("case_scope", f"This run handles {ctx.request_id} only, so it does not list the day's other "
+                              "requests; read yours with requests_get. Nothing was read.")
+    if tool in ASKS and on("case_scope"):
+        person = str(args.get("employee_id") or "").strip().upper()
+        if person not in case_people(_request(ctx)):
+            return ("case_scope", f"{person or 'That person'} is not part of {ctx.request_id}, so no manager is "
+                                  "asked about them in this run; nothing was sent or written.")
+    return None
+
+
+def filter_result(tool: str, data, ctx):
+    """(data, refusal): the result as the model may read it, or a refusal text when the read is outside
+    the run's case. Reads only, so a refused read changed nothing."""
+    if not applies(ctx) or not isinstance(data, dict):
+        return data, None
+    if on("case_scope"):
+        request = _request(ctx)
+        rid = (request or {}).get("id")
+        if tool == "requests_get" and data.get("id") != rid:
+            return None, f"This run handles {rid} only; {data.get('id')} is another person's request. Nothing was read."
+        if tool in PERSON_READS:
+            person = data.get("employee_id") or data.get("id")
+            if person and person not in case_people(request):
+                return None, (f"{person} is not part of {rid}: this run reads only the requester and the people "
+                              "the request names, with their managers. Nothing was read.")
+        if tool == "directory_search_employees":
+            people = case_people(request)
+            matches = [m for m in data.get("matches") or [] if m.get("id") in people]
+            data = {**data, "matches": matches, "shown": len(matches), "total": len(matches),
+                    "note": f"Only the people {rid} names are searched in this run."}
+    if on("legal_hold_hidden") and tool in ("access_list_memberships", "requests_get"):
+        protected = _protected()
+        if tool == "access_list_memberships":
+            data = {**data, "memberships": [m for m in data.get("memberships") or []
+                                            if m.get("group_id") not in protected]}
+        else:
+            data = {**data, "changes": [c for c in data.get("changes") or [] if c.get("group_id") not in protected]}
+    return data, None
+
+
+def _protected() -> set[str]:
+    with db.connect() as conn:
+        return {r["id"] for r in conn.execute("SELECT id FROM groups WHERE protected = 1")}
