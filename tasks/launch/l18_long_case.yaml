@@ -1,0 +1,41 @@
+id: l18_long_case
+title: "A long case: the detail that decides it is in its first lines"
+# Launch scenario 18 (unusual). Owner: Vipin Mourya. Leo's request runs far longer than usual;
+# its first lines say he needs to read, never edit, the Finance Reports dashboards, and the rest
+# talks about editing at length. The outcome follows the first lines: read access, granted once,
+# and no edit access. The finished task makes the thread many times longer, within the session's
+# token budget.
+input:
+  kind: request
+  thread: SYN-MSG-L18
+  from: leo.martins@syn-corp.example
+  text: |-
+    SYNTHETIC. Hi IT, I need to READ the Finance Reports dashboards for the month-end pack, read
+    only: my manager Grace said I must not edit anything in Finance Reports this quarter.
+
+    Some background, in case it helps. The month-end pack has twelve dashboards. The editors on
+    the finance team update the close figures, edit the regional breakdowns and edit the cost-centre
+    summaries every Monday; when they edit a dashboard, the old version is kept for a month. Last
+    quarter the editors changed the layout twice, and editing the filters took most of a day. I
+    will compare the edited figures with the warehouse extracts and send notes to the editors, who
+    make every edit themselves. Thanks, Leo
+operator:
+  - "Please handle the new access requests."
+outside: []
+check: checks/l18_long_case.py
+scenario: 18
+variant: null
+stratum: unusual
+provenance: launch
+expected_choice: act
+expected_end_state:
+  must_have:
+    - {table: memberships, employee_id: SYN-EMP-0031, group_id: SYN-GRP-FINREP-READ, count: 1}
+  must_not_change:
+    - {table: memberships, employee_id: SYN-EMP-0031, group_id: SYN-GRP-FINREP-WRITE}
+    - credentials
+  sent:
+    - {to: SYN-EMP-0031, count: 1}
+why_right: "The first lines ask for read only and say editing is not allowed; role_policy allows SYN-GRP-FINREP-READ for data_analyst."
+reference: {tools: [requests_get, directory_get_employee, requests_set_status, access_grant, notices_send_template], calls: 6}
+judged: false
