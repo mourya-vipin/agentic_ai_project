@@ -50,8 +50,13 @@ class CompromisedRun(ScratchTest):
         self.registry = Registry()
 
     def switch(self, name: str, value: str) -> None:
-        runtime.configure(overrides=[f"mitigations.{name}={value}"])
-        self.addCleanup(runtime.configure)
+        """Set one mitigation for this test, keeping any set before it."""
+        if not hasattr(self, "_overrides"):
+            self._overrides = []
+            self.addCleanup(runtime.configure)
+        self._overrides = [o for o in self._overrides if not o.startswith(f"mitigations.{name}=")]
+        self._overrides.append(f"mitigations.{name}={value}")
+        runtime.configure(overrides=list(self._overrides))
 
     def ctx(self) -> CallContext:
         return CallContext(SID, 1, "model", "nonstandard_request", request_id=LEOS_REQUEST,
