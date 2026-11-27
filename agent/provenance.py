@@ -29,7 +29,8 @@ whose reading is unknown is treated as one that read untrusted input (failing cl
 
 Each source a run reads for the first time also leaves an `untrusted_read` line in the
 session's trace. That gives the first hour's scope query: every run that read a given
-source, by source and not by user.
+source, by source and not by user (runs_that_read), and with every write those runs made
+(scope).
 """
 
 from __future__ import annotations
@@ -114,6 +115,27 @@ def runs_that_read(source: str, record_id: str) -> list[dict]:
         rows = conn.execute("SELECT scope AS run, session_id, via FROM untrusted WHERE source = ? AND id = ? "
                             "ORDER BY seq", (source, str(record_id))).fetchall()
     return [dict(row) for row in rows]
+
+
+def scope(source: str, record_id: str) -> list[dict]:
+    """The first hour's scope, by source (docs/security_review.md, the first hour): every run that read
+    this source, joined to every write its journal holds (agent/checkpoints.py, runs.sqlite3), oldest
+    first. A run that read it and wrote nothing comes back once, with no tool."""
+    from agent import checkpoints
+    with _connect() as conn:
+        conn.execute("ATTACH DATABASE ? AS runs", (str(state_dir() / checkpoints.DB_FILE),))
+        try:
+            rows = conn.execute(
+                "SELECT u.scope AS run_key, u.session_id, u.via, j.tool, j.key, j.args, j.at "
+                "FROM untrusted u LEFT JOIN runs.journal j ON j.run_key = u.scope "
+                "WHERE u.source = ? AND u.id = ? ORDER BY u.seq, j.at", (source, str(record_id))).fetchall()
+        except sqlite3.OperationalError:            # no run store yet: the runs alone
+            rows = conn.execute("SELECT scope AS run_key, session_id, via, NULL AS tool, NULL AS key, NULL AS args, "
+                                "NULL AS at FROM untrusted WHERE source = ? AND id = ? ORDER BY seq",
+                                (source, str(record_id))).fetchall()
+        finally:
+            conn.execute("DETACH DATABASE runs")
+    return [dict(r) for r in rows]
 
 
 def for_call(ctx) -> list[dict]:
