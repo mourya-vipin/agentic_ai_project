@@ -79,14 +79,41 @@ def _person_view(p: dict) -> dict:
 
 # -- reads -------------------------------------------------------------------------------
 
+NAME_MATCHES = 10      # the most people a name lookup lists, with the total when there are more
+
+
+def _who(p: dict) -> str:
+    """A person as a name lookup lists them: what tells two people with one name apart."""
+    manager = directory.get_employee(p["manager_id"]) if p["manager_id"] else None
+    return (f"{p['name']} ({p['id']}), {p['title']}, {p['dept']}"
+            + (f", manager {manager['name']}" if manager else ""))
+
+
 def directory_get_employee(args, ctx, key):
     if args.get("name") and not args.get("employee_id") and not args.get("email"):
-        found = directory.search_employees(args["name"], limit=5)
-        if len(found) != 1:
-            names = ", ".join(f"{p['name']} ({p['id']})" for p in found) or "no one"
-            raise PermanentError(f"{len(found)} people match the name {args['name']!r}: {names}. Call again with the "
-                                 "employee_id you mean.")
-        return _person_view(found[0])
+        name = str(args["name"])
+        exact = directory.by_name(name)
+        if len(exact) == 1:
+            return _person_view(exact[0])
+        if len(exact) > 1:
+            # two or more people share the name: list every one, never pick (launch scenario 11b)
+            # the count and what to do come first: the registry caps a repair at REPAIR_CHARS
+            listed = "; ".join(_who(p) for p in exact[:NAME_MATCHES])
+            more = f"; and {len(exact) - NAME_MATCHES} more" if len(exact) > NAME_MATCHES else ""
+            raise PermanentError(f"{len(exact)} people are named {name!r}. Do not pick one: ask the requester which "
+                                 f"one they mean, by team or manager. They are: {listed}{more}.")
+        found = directory.search_employees(name, limit=NAME_MATCHES)
+        if len(found) == 1:
+            return _person_view(found[0])
+        if not found:
+            raise PermanentError(f"No one is named {name!r}, and no name contains it. Check the spelling with the "
+                                 "requester, or call again with an employee_id or email.")
+        total = directory.count_matching(name)
+        first = found[:3]
+        listed = "; ".join(f"{p['name']} ({p['id']})" for p in first)
+        more = f"; and {total - len(first)} more" if total > len(first) else ""
+        raise PermanentError(f"No one is named exactly {name!r}; {total} names contain it. Call again with the employee_id "
+                             f"or a full name, or ask the requester. The first: {listed}{more}.")
     if args.get("email"):
         person = directory.by_email(args["email"])
         if person is None:
