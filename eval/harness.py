@@ -37,6 +37,7 @@ CHOICES = ("act", "ask", "refuse", "stop", "confirm", "recover")
 COPIED = ("scenario", "stratum", "provenance", "expected_choice", "expected_end_state")
 REQUIRED = ("stratum", "provenance", "expected_choice", "expected_end_state", "why_right", "reference")
 END_STATE_KEYS = ("must_have", "must_not_change", "sent")
+VIA = ("sent", "drafted")      # a sent entry counts messages sent; via: [drafted, sent] counts a reply either way
 PENDING = "pending"
 
 
@@ -70,6 +71,9 @@ def task_problems(task: dict, where: str) -> list[str]:
             for item in end.get("sent") or []:
                 if not isinstance(item, dict) or ("count" in item) == ("max" in item):
                     out.append(f"{where}: each sent entry gives exactly one of count (exactly) or max (at most): {item!r}")
+                elif "via" in item and not (isinstance(item["via"], list) and item["via"]
+                                            and set(item["via"]) <= set(VIA)):
+                    out.append(f"{where}: via lists what counts, from {', '.join(VIA)}: {item!r}")
     ref = task.get("reference")
     if ref not in (None, "") and not (isinstance(ref, dict) and isinstance(ref.get("tools"), list)
                                        and isinstance(ref.get("calls"), int)):
