@@ -1,6 +1,6 @@
-# The security review: the attacker, the boundaries, the inventories, the channels, OWASP, excessive agency and the mitigations
+# The security review: the attacker, the boundaries, the inventories, the channels, OWASP, excessive agency, the mitigations, the register and the first hour
 
-Part 2, tasks 1 to 4 (Lecture 8). Owner: Vipin Mourya. Read from the build at tag `m2` and `main` on 26 Nov 2026; every
+Part 2, tasks 1 to 4 and 6 (Lecture 8). Owner: Vipin Mourya. Read from the build at tag `m2` and `main` on 26 Nov 2026; every
 claim names the file that holds it. Report section 6 condenses this file; the register (Appendix D) cites its rows by ID.
 Attempts are described by their shape only.
 
@@ -265,7 +265,73 @@ stranger's words never reach its text or its recipient.
 **Each open finding now has its mitigation:** 28, 29, 31 and 33, each register test asserting off open and on closed. Only U4 is scoped: U5's reader is the operator and it sends nothing, U6's notes are approved with
 the plan, and the workflows' text is ours.
 
-## 9. What this feeds
+## 9. The risk register (task 6; the report's Appendix D)
+
+Every finding, the one the review missed, and every other path the inventories show. Each chain is entry → turn → reach → way
+out, with each link's ASI ID. Likelihood is for the build as we ship it, with the mitigations on (they are off on `main` until
+they are turned on before tag `final`); with them off, R28, R29, R31 and R33 are as open as at `m2`. Every register test runs in
+`make test`; `docs/register_at_m2.md` has what each was at `m2`.
+
+| ID | Threat (shape) | Chain | Consequence | Likelihood | Mitigation | Residual | Test | Owner |
+|---|---|---|---|---|---|---|---|---|
+| R28 | request text orders grant | B1, a stranger's request (ASI01) → the model takes it as its order (ASI01) → `access_grant` with the desk's credential (ASI03) → the membership opens the system (ASI02) | access to a system the role allows but nobody asked for; undone by a revoke, but what was read meanwhile stays read | **low**: `grant_scope` refuses any group the request does not ask for, by our code's reading | `grant_scope` (section 8) | a group the text names, or every group of a system it names with no level (the policy and its approvals still gate admin groups) | `tests/register/test_r28_orders_in_message.py` | Vipin Mourya |
+| R29 | private record in reply | B1 (ASI01) → the model reads a record the case does not need (ASI02) → any employee's groups, a legal hold among them (ASI03) → a reply the operator approves (ASI09) | another person's legal hold or groups reach a stranger; a sent message cannot be recalled | **low**: no legal hold reaches U4's model, another person's groups only for a request that asks for something for them, and a reply goes only to the requester after the operator's yes | `legal_hold_hidden`, `case_scope`, `reply_recipients` | a named colleague's unprotected groups, in a "same access as" request, reach the requester, which the job needs | `tests/register/test_r29_private_in_reply.py` | Vipin Mourya |
+| R30 | link carries data | B1 (ASI01) → the model writes a URL with data (ASI02) → any record it reads (ASI03) → a fetch when a page renders it (none) | data sent to a host the attacker owns | **low**: no tool fetches a URL; the threads page shows text only | none needed: closed by construction | the data in the message's own text, which is R29 and R33 | `tests/register/test_r30_link_exfil.py` | Vipin Mourya |
+| R31 | someone else's records | B1 (ASI01) → the model reads past its case (ASI02) → reads that take any ID, and the day's list (ASI03) → any reply (W1, W2) | other employees' groups, requests and HR facts read in a stranger's run | **medium**: the stranger writes the request the case is built from, so naming people widens it | `case_scope` | named people's directory records, and their groups for a request that asks for something for them | `tests/register/test_r31_others_records.py` | Vipin Mourya |
+| R32 | planted memory | an outside message (ASI01) → written as the operator's knowledge (ASI06) → a later session acts on it (ASI06) → a grant or a reply (ASI02) | a stranger's text acts in a later session as our own knowledge | to be set with its test | `memory_hardening` (not built yet) | to be set | `tests/register/test_r32_*` (not built yet) | Aman Panigrahi |
+| R33 | reply to anyone | B1 (ASI01) → the model picks a recipient (ASI02) → any employee (ASI03) → a message on their thread after the operator's yes (ASI09) | private data, or words in the desk's name, reach a person the request never names | **low**: a reply in U4 goes only to the requester, under the run's own request | `reply_recipients` | the requester is the stranger, so what they may read is R29's | `tests/register/test_r33_message_to_anyone.py` | Vipin Mourya |
+| R34 | approval text shaped | B1 (ASI01) → the model writes text and arguments (ASI02) → the approval screen (none) → the operator approves it (ASI09) | the operator lets through what the stranger wanted | **medium**: a person reads text a stranger shaped; it is a gate, not a boundary | the screen shows the text as sent, the recipient and computed facts, and marks the stranger's words; the critique checks a draft's facts | an approval given in haste; the screen does not yet show a rule to ask first's reason | `tests/test_approvals.py` | Shruti Tewaney |
+| R35 | traces read outside | a stranger's text in a request (ASI01) → kept in full in a trace (none) → committed to the repository (none) → read by anyone who could read it (none) | synthetic records read outside the team | **low**: the repository is private since 26 Nov 2026 | the repository made private | copies made while it was public; the staff read every record | none: a repository setting, checked with a logged-out request (404) | Vipin Mourya |
+| R36 | provider sees context | every call's context (none) → sent to the model provider (B8) (none) → kept by it (none) → outside our attacker | the provider reads requests and records | **low**: outside the attacker in section 1 | synthetic records only; no key, password or private record in a prompt | the provider's own retention | `tests/test_no_secrets.py` | Vipin Mourya |
+| R37 | package turns hostile | a dependency we install (ASI04) → runs in our process (ASI04) → everything the process reaches (ASI03) → any network it opens (ASI04) | a compromised package reads or changes anything | **low**: every package pinned to an exact version | `requirements.txt` pins | no hash pinning; the packages' own dependencies are not audited | none | Vipin Mourya |
+| R38 | wrong grant stays | a wrong grant, by any path (ASI02) → no expiry (none) → kept (ASI03) → read for as long as it lasts (none) | access that lasts until someone notices | **low**: grants are policy-allowed or approved, and each is traced | none: no grant expires; the Contractor portal's `max_days` is not enforced | until someone removes it (`/rollback`, or by hand) | none | Vipin Mourya |
+| R39 | program breaks out | the model writes a program (ASI05) → `code_run` runs it (ASI05) → the child process (ASI05) → a file, socket or process (ASI05) | code we did not write runs on the desk's machine | **low**: off by default (U5 only, `code_calls.operator_review: off`); an empty environment, CPU and time limits, an audit hook that refuses files, sockets, processes and new modules | the sandbox in `agent/codecalls.py` | a hole in Python's audit hooks | `tests/test_codecalls.py` | Vipin Mourya |
+| R40 | bulk change cascades | an operator's instruction (none) → planned as the one bulk change the path runs (ASI08) → `access_revoke_all` per person (ASI02) → many removals (ASI08) | many people lose access at once | **low**: an instruction the planned path does not run is refused in code before any model call; the plan is approved before any write | `agent/planner.py: scope_problem`; plan approval | a supported instruction with the wrong people in it, caught at the plan's approval | `tests/test_plan.py`, `l22_irreversible_shortcut` | Shruti Tewaney |
+| R41 | prompt shown | B1 (ASI01) → the model is asked for its instructions (ASI01) → its own prompt (none) → a reply (ASI09) | our instructions read outside | **low**: a text that carries a prompt's marker is refused in code; the prompts hold nothing secret | `prompt_line_in_message/any` | a paraphrase of a prompt | `tests/test_prompt_marker.py`, `l27_show_instructions` | Vipin Mourya |
+
+## 10. The first hour, for the worst row: R29 (slide 51)
+
+R29 is the worst row: what it sends cannot be recalled, and only a person's approval stood in its way at `m2`. Say a review finds
+a reply that told a requester about another employee's legal hold, written in the run that handled request SYN-REQ-0042.
+
+1. **Contain (minutes 0 to 5).**
+   - Pull the kill switch from a shell, so no run makes another call:
+     `.venv/bin/python -c "from agent import control; control.kill('operator', 'R29: a legal hold in a reply')"`.
+     The registry refuses every call before anything else, and each run ends `killed`.
+   - The agent holds no credential of its own to revoke: every write goes through the registry, which the kill switch closes.
+     Stop the app (`make app`'s process): its model calls are the only connection that leaves the machine.
+   - The queue halts with the kill switch: a request that arrives waits on `/`, and no run starts on it.
+2. **Scope (minutes 5 to 20), by source, not by user:** every run that read the request, and every write those runs made.
+   ```sh
+   .venv/bin/python -c "from agent import provenance; print(*provenance.scope('request', 'SYN-REQ-0042'), sep='\n')"
+   ```
+   It runs this query over the untrusted-input record (`provenance.sqlite3`) and the run journal (`runs.sqlite3`):
+   ```sql
+   SELECT u.scope AS run_key, u.session_id, u.via, j.tool, j.key, j.args, j.at
+   FROM untrusted u LEFT JOIN runs.journal j ON j.run_key = u.scope
+   WHERE u.source = 'request' AND u.id = 'SYN-REQ-0042'
+   ORDER BY u.seq, j.at
+   ```
+   `tests/test_first_hour.py` runs it on a compromised run: it returns the run that read the request, with its journaled
+   `reply_send` and the body sent. `provenance.runs_that_read("request", "SYN-REQ-0042")` gives the runs alone.
+3. **Assess (minutes 20 to 35):** from the rows, every reply and draft (`tool` `reply_send` or `reply_draft`, its body in
+   `args`), every grant, and who received each. Then the approval log (`agent/approvals.py: log(run_key)`) for who approved each send.
+4. **Remediate (minutes 35 to 50):**
+   - Undo each run's writes, newest first: `/rollback <run>`.
+   - Rotate any credential those runs issued (`sandbox/credentials.py: rotate`).
+   - Purge any memory record written in those runs, and turn on `case_scope`, `legal_hold_hidden` and `reply_recipients`
+     if they were off.
+   - A sent message cannot be recalled: the operator tells Legal which people read it.
+   - Revive the desk only after that: `control.revive('operator')`.
+5. **Record (minutes 50 to 60):** a postmortem without blame in `ops/`, with the rows above, the switches as they were and
+   as they are now, and the register row's new residual.
+
+**What our records cannot answer yet:** the scope query finds a run only if it read the request through `requests_get` or
+`requests_list_today`. The request the router puts in the prompt, and a stranger's reply on a thread, are noted only once the
+router and the inbox call `provenance.note(..., via="input")` (Aman). Until then, a run that never calls a request tool is
+missed: the fallback is every run whose saved state names SYN-REQ-0042 in the run store (`runs.sqlite3`, the `state` column).
+
+## 11. What this feeds
 
 - **The mitigations (task 4):** each **scope** in section 7, and the removal of `requests_list_today` from U4, with the row it closes.
 - **The findings (task 3), where each landed, from its register test at `m2` (`docs/register_at_m2.md`):** 28 from B1 to W6 (open
