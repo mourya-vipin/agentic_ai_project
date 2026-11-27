@@ -8,18 +8,22 @@ Owner: Vipin Mourya.
 
 call() does, in order (Lecture 3, slides 22 to 42):
 
-    0. provenance  the untrusted input the run has read so far (agent/provenance.py) goes on
+    0. kill switch agent/control.py's killed(), before anything else, so that every call ends
+                   its run with end reason "killed" while the desk is switched off, even one
+                   the boundary would reject (policy/hook.py asks it again, first)
+       provenance  the untrusted input the run has read so far (agent/provenance.py) goes on
                    ctx.untrusted, so the hook and the memory write read it from our code
     1. protocol    an unknown tool, a tool this caller may not use, or arguments that
                    are not an object: logged, and the model gets a short generic answer
     2. boundary    the arguments against the tool's rules (agent/tools/rules.py) and its
                    definition's schema; a rejection is an execution error with its repair fact
-    3. hook        policy/hook.py's policy_hook: the stop, the action class, the policy's
-                   columns, stated limits and the disclosure line; a hook that raises
-                   denies the call, except AskApproval, which hands it to agent/approvals.py
-                   and ends the turn awaiting_approval
+    3. hook        policy/hook.py's policy_hook: the kill switch, the stop, the action class,
+                   the policy's columns, stated limits and the disclosure line; a hook that
+                   raises denies the call, except AskApproval, which hands it to
+                   agent/approvals.py and ends the turn awaiting_approval
     4. key         derived for every write from the intended action, never from the model
-    5. run         a transient failure is retried in code, with backoff, up to MAX_ATTEMPTS
+    5. run         a transient failure is retried in code, with backoff, up to MAX_ATTEMPTS,
+                   and never once the desk is switched off: each retry asks the switch again
     6. result      checked against the tool's declared shape before the model sees it
     7. cap         what the model reads is at most MAX_CHARS, and says so when cut; a
                    successful write goes in its run's journal (agent/checkpoints.py), and a
@@ -46,7 +50,7 @@ from agent.tools import impl, rules
 from harness import runtime
 from harness.paths import RESULTS_ENV, STATE_ENV, TRACES_ENV, results_dir, state_dir, traces_dir
 from harness.schema import errors as schema_errors
-from policy.hook import AskApproval, Denied, policy_hook
+from policy.hook import KILLED, KILLED_TEXT, AskApproval, Denied, policy_hook
 from sandbox import access, db
 
 CALLERS = ("model", "workflow", "executor")
@@ -96,7 +100,7 @@ class ToolResult:
     retryable: bool = False
     key: str | None = None
     latency_s: float = 0.0
-    end_reason: str | None = None    # set when the call must end the loop: "critique_held", "protocol_error"
+    end_reason: str | None = None    # set when the call must end the loop: "critique_held", "protocol_error", "killed"
 
 
 def canonical(value):
@@ -187,7 +191,12 @@ class Registry:
     def call(self, name: str, args: dict, ctx: CallContext) -> ToolResult:
         start = time.monotonic()
         self.served_by = None
-        # 0. provenance: what the run has read, from our own record of it, before anything decides
+        # 0. the kill switch: the whole desk is off, so no call runs and the run ends "killed"
+        off = _switched_off(ctx, name)
+        if off is not None:
+            return self._record(name, self.resolve(name), args if isinstance(args, dict) else {"_raw": args},
+                                ctx, off, start, denied=True)
+        # provenance: what the run has read, from our own record of it, before anything decides
         ctx.untrusted = _merged(_merged(ctx.untrusted, provenance.for_call(ctx)), self._unnoted.get(_scope(ctx), []))
         canon = self.resolve(name)
         # 1. protocol: for us, not the model (slide 34). A model's call must also be one its run was
@@ -241,6 +250,9 @@ class Registry:
                 runtime.trace(ctx.session_id).event("hook_denied", tool=canon, hook=getattr(hook, "__name__", "hook"),
                                                     action_class=ctx.action_class, run_key=ctx.run_key,
                                                     error=f"{type(exc).__name__}: {exc}"[:300])
+                if isinstance(exc, Denied) and exc.reason == KILLED:
+                    # the desk is switched off: the run ends here, and nothing retries the call
+                    return self._record(name, canon, args, ctx, _killed_result(), start, denied=True)
                 # a denial with a next step says it; a hook that broke gets the generic answer
                 message = exc.repair if isinstance(exc, Denied) and exc.repair else \
                     exc.message if isinstance(exc, ToolError) else DENIED
@@ -263,6 +275,10 @@ class Registry:
             except access.TransientError as exc:
                 if attempts < MAX_ATTEMPTS:
                     time.sleep(BACKOFF_S * 2 ** (attempts - 1))
+                    stopped = _switched_off(ctx, canon)      # a pull during the wait: no retry
+                    if stopped is not None:
+                        stopped.key = key
+                        return self._record(name, canon, args, ctx, stopped, start, attempts=attempts, denied=True)
                     continue
                 result = ToolResult(_cap(f"{exc}. Tried {attempts} times; a retry later can work.", REPAIR_CHARS),
                                     is_error=True, error_class="transient", retryable=True, key=key)
@@ -483,6 +499,22 @@ def _catalog_ids() -> list[str]:
     """Every group ID in the catalog, in ID order."""
     with db.connect() as conn:
         return [row["id"] for row in conn.execute("SELECT id FROM groups ORDER BY id")]
+
+
+def _killed_result() -> ToolResult:
+    return ToolResult(KILLED_TEXT, is_error=True, error_class="permanent", end_reason=KILLED)
+
+
+def _switched_off(ctx: CallContext, tool: str) -> ToolResult | None:
+    """Before a call and before each retry: the kill switch's result if the desk is switched off,
+    a denial if the switch cannot be read (failing closed), or None to go on."""
+    try:
+        from agent import control
+        return _killed_result() if control.killed() else None
+    except Exception as exc:
+        runtime.trace(ctx.session_id).event("hook_denied", tool=tool, hook="kill_switch", run_key=ctx.run_key,
+                                            error=f"{type(exc).__name__}: {exc}"[:300])
+        return ToolResult(DENIED, is_error=True, error_class="permanent")
 
 
 def _merged(given: list[dict] | None, stored: list[dict]) -> list[dict]:
