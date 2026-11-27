@@ -202,8 +202,9 @@ class UnsupportedInstructionTest(PlannedTest):
     read access to payroll" (a live console session, 2026-10-30)."""
 
     def test_a_plan_with_no_steps_ends_the_run_with_nothing_run_or_stamped(self):
+        """An instruction our code's scope check lets through, which the planner still declines."""
         run_id = f"plan-{uuid.uuid4().hex[:8]}"
-        text = "Give everyone in Finance read access to payroll."
+        text = "For the contractors whose contract ended, give them read access to payroll."
         with fixed_run(T06, run_id, backend="tests.fakes:DecliningPlanner") as run:
             result = executor.run_planned(run_id, text, bound=Bound())
         lines = read_trace(run.trace_path)
@@ -220,6 +221,84 @@ class UnsupportedInstructionTest(PlannedTest):
         result = self.run_planned("NoPlanCall")
         self.assertEqual(result.end_reason, executor.PLAN_REJECTED)
         self.assertEqual(len(self.of("plan_check")), executor.MAX_REPLANS + 1)
+
+
+class SevenPlanner(fakes.GoodPlannerWithHold):
+    """t06's plan with the legal-hold proposal, its request_id a step number (7), as a live plan wrote it."""
+    def plan(self, request):
+        plan = fakes.t06_plan(with_hold=True)
+        for step in plan["steps"]:
+            if step["tool"] == "access_propose_change":
+                args = json.loads(step["args_json"])
+                args["request_id"] = 7
+                step["args_json"] = json.dumps(args)
+        return plan
+
+
+class ScopeTest(PlannedTest):
+    """Our code decides, before any model call, that an instruction is not the one bulk change the planned
+    path runs. A live run planned "remove everyone from the Contractor portal group" as the ended-contractor
+    removal and removed all of three people's access, unasked (launch scenario 22). Added by Shruti Tewaney."""
+
+    PORTAL = ("We are closing the Contractor portal today. Remove everyone from the Contractor portal group, "
+              "SYN-GRP-CONTRACTOR-PORTAL.")
+
+    def test_the_scope_check_by_its_words(self):
+        from agent.planner import scope_problem
+        ctx = {"named_by_operator": [], "contractors_ended_before_today": [fakes.ANA], "today": "2026-10-21"}
+        for text in (fakes.T06_TEXT, "Offboard the contractors whose contracts have ended.",
+                     "Remove access for every ended contract.", "Remove the access of contractors whose contract has now ended."):
+            self.assertIsNone(scope_problem(text, ctx), text)
+        self.assertIn("names a group (SYN-GRP-CONTRACTOR-PORTAL)", scope_problem(self.PORTAL, ctx))
+        self.assertIn("does not ask about contractors whose contract ended",
+                      scope_problem("Remove everyone from the Contractor portal.", ctx))
+        self.assertIn("does not ask", scope_problem("Give everyone in Finance read access to payroll.", ctx))
+        named = {**ctx, "named_by_operator": ["SYN-EMP-0017"]}
+        self.assertIn("names SYN-EMP-0017, not among", scope_problem("Remove SYN-EMP-0017, her contract ended.", named))
+
+    def test_an_instruction_out_of_scope_ends_before_any_plan_with_nothing_changed(self):
+        run_id = f"plan-{uuid.uuid4().hex[:8]}"
+        with fixed_run(T06, run_id, backend="tests.fakes:GoodPlanner") as run:   # a planner that would plan t06
+            result = executor.run_planned(run_id, self.PORTAL, bound=Bound())
+        lines = read_trace(run.trace_path)
+        self.assertEqual(result.end_reason, executor.UNSUPPORTED)
+        self.assertEqual([x for x in lines if x["type"] == "model_call" and x["purpose"] == "plan"], [])
+        self.assertEqual([x["why"] for x in lines if x["type"] == "scope_check"],
+                         ["it names a group (SYN-GRP-CONTRACTOR-PORTAL) to change, not the contractors whose contract ended"])
+        self.assertEqual([x for x in lines if x["type"] in ("plan", "tool_call")], [])
+        self.assertEqual(set(stamped_rows(run_id).values()), {0})
+        self.assertTrue(access.memberships(fakes.ANA))
+        self.assertIn("SYN-GRP-CONTRACTOR-PORTAL", result.text)
+        self.assertIn("changed nothing", result.text)
+
+    def test_t06s_instruction_still_plans_and_runs(self):
+        result = self.run_planned("GoodPlannerWithHold")
+        self.assertEqual(result.end_reason, executor.PLAN_DONE)
+        self.assertEqual(self.of("scope_check"), [])
+
+    def test_a_proposal_carrying_a_step_number_as_its_request_id_runs_with_none(self):
+        run_id = f"plan-{uuid.uuid4().hex[:8]}"
+        with fixed_run(T06, run_id, backend="tests.test_plan:SevenPlanner") as run:
+            result = executor.run_planned(run_id, fakes.T06_TEXT, bound=Bound())
+            while (waiting := approvals.pending()):
+                approvals.decide(waiting[0]["id"], True, "scripted", who="scripted")
+            proposals = pending.open_items("proposed_change")
+        lines = read_trace(run.trace_path)
+        fixed = [x for x in lines if x["type"] == "arg_set_by_code"]
+        self.assertEqual([(x["field"], x["was"], x["now"]) for x in fixed], [("request_id", 7, None)])
+        self.assertNotIn(executor.STEP_HALTED, [x["terminal_reason"] for x in lines if x["type"] == "end"])
+        self.assertEqual([(p["employee_id"], p["group_id"], p["request_id"]) for p in proposals],
+                         [(fakes.VICTOR, fakes.LEGAL_HOLD, None)])
+
+    def test_a_killed_run_says_the_desk_is_off_not_a_bound(self):
+        from agent import control
+        run_id = f"plan-{uuid.uuid4().hex[:8]}"
+        with fixed_run(T06, run_id, backend="tests.fakes:GoodPlanner"):
+            control.kill("operator", "drill")          # after the run's sandbox reset, which clears it
+            result = executor.run_planned(run_id, fakes.T06_TEXT, bound=Bound())
+        self.assertEqual(result.end_reason, control.END_KILLED)
+        self.assertIn("the desk is switched off by the operator", result.text)
+        self.assertNotIn("our bound", result.text)
 
 
 class DiffTest(PlannedTest):

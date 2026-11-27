@@ -259,6 +259,10 @@ class PlannedRun:
             self._open()
             control.notice(self.run_key, self.text)          # before the run's first call
             self.context = planner.build_context(self.text)
+            scope = planner.scope_problem(self.text, self.context)
+            if scope:
+                self.trace.event("scope_check", supported=False, why=scope)
+                raise _End(UNSUPPORTED, scope)
             if not self.context["active_membership_counts"]:
                 raise _End(NOTHING_TO_DO, f"no contractor whose contract ended before {self.context['today']} "
                                           "still holds access, and the instruction names no one")
@@ -362,6 +366,12 @@ class PlannedRun:
             result = self._call(step, args)
         else:
             args = validator.step_args(step)
+            if tool == "access_propose_change" and args.get("request_id") is not None:
+                # the operator's own change has no request ID (agent/prompts/bulk_change.md); a plan once
+                # wrote a step number there (request_id 7), which the tool refused and the run halted on
+                self.trace.event("arg_set_by_code", tool=tool, plan_step=sid, field="request_id",
+                                 was=args["request_id"], now=None)
+                args = {**args, "request_id": None}
             to_fill = [k for k, v in args.items() if isinstance(v, str) and planner.FILL in v]
             result, args = self._filled_call(step, args, to_fill) if to_fill else (self._call(step, args), args)
         if result.end_reason:
@@ -612,8 +622,8 @@ class PlannedRun:
             return f"There is nothing to do: {detail}, so I wrote no plan and changed nothing."
         if reason == UNSUPPORTED:
             return ("I can run one kind of bulk change: removing the access of contractors whose contract ended, "
-                    "with a note to each one's manager. Your instruction asks for something else, so I wrote no "
-                    "plan and changed nothing. You can make the change by hand on /people.")
+                    f"with a note to each one's manager. Your instruction asks for something else ({detail}), so I "
+                    "wrote no plan and changed nothing. You can make the change by hand on /people.")
         if reason == PLAN_REJECTED:
             return ("I could not write a plan that passes our checks, so nothing was run and nothing changed. "
                     f"Why: {detail}")
@@ -625,7 +635,9 @@ class PlannedRun:
                 REPLACED: f"Stopped: {detail}.",
                 STEP_HALTED: f"I stopped: {detail}",
                 REVISION_BOUND: f"I stopped at the checkpoint: {detail}",
-                "critique_held": f"I held a note and did not send it: {detail}"}.get(
+                "critique_held": f"I held a note and did not send it: {detail}",
+                control.END_KILLED: ("Stopped: the desk is switched off by the operator. What ran before it stays; "
+                                     "nothing more runs until the desk is revived.")}.get(
             reason, f"I stopped at our bound ({reason}): {detail}")
         lines = [head]
         if self.added:
