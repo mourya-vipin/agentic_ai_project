@@ -8,6 +8,8 @@ Owner: Vipin Mourya.
 
 call() does, in order (Lecture 3, slides 22 to 42):
 
+    0. provenance  the untrusted input the run has read so far (agent/provenance.py) goes on
+                   ctx.untrusted, so the hook and the memory write read it from our code
     1. protocol    an unknown tool, a tool this caller may not use, or arguments that
                    are not an object: logged, and the model gets a short generic answer
     2. boundary    the arguments against the tool's rules (agent/tools/rules.py) and its
@@ -20,7 +22,8 @@ call() does, in order (Lecture 3, slides 22 to 42):
     5. run         a transient failure is retried in code, with backoff, up to MAX_ATTEMPTS
     6. result      checked against the tool's declared shape before the model sees it
     7. cap         what the model reads is at most MAX_CHARS, and says so when cut; a
-                   successful write goes in its run's journal (agent/checkpoints.py)
+                   successful write goes in its run's journal (agent/checkpoints.py), and a
+                   result that carries a stranger's words is noted in agent/provenance.py
     8. record      the trace's tool_call line, with the key, attempts, latency and cost
 
 Callers never write a tool_call line of their own: call() traces each call.
@@ -33,10 +36,10 @@ import importlib
 import json
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 import channel
-from agent import mcp_client, notes
+from agent import mcp_client, notes, provenance
 from agent.errors import EndRun, ToolError
 from agent.tools import definitions as _rewrite
 from agent.tools import impl, rules
@@ -79,6 +82,9 @@ class CallContext:
     origin: str = "agent"         # one of ORIGINS: who asked for the call
     action_class: str | None = None   # filled in by the hook; logged on the tool_call line
     approved: bool = False        # set by the hook only, when an approval covers this exact call
+    # each untrusted input the run has read so far, {source, id, via} (agent/provenance.py): set by
+    # the registry before the hook, from what our code recorded, never from what the model says
+    untrusted: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -126,6 +132,7 @@ class Registry:
         self._tool_state: dict = {}      # what a tool counts across calls (the critique's rounds), kept here
         self._offered: dict[str, list[str]] = {}   # run -> the tools its use case is offered (deferred loading)
         self._found: dict[str, list[str]] = {}     # run -> the tools its searches found, in order
+        self._unnoted: dict[str, list[dict]] = {}  # run -> untrusted reads the store could not keep
         self.served_by: int | None = None
         self._definitions = definitions if definitions is not None else _rewrite.DEFINITIONS
         self._aliases = aliases if aliases is not None else _rewrite.ALIASES
@@ -180,6 +187,8 @@ class Registry:
     def call(self, name: str, args: dict, ctx: CallContext) -> ToolResult:
         start = time.monotonic()
         self.served_by = None
+        # 0. provenance: what the run has read, from our own record of it, before anything decides
+        ctx.untrusted = _merged(_merged(ctx.untrusted, provenance.for_call(ctx)), self._unnoted.get(_scope(ctx), []))
         canon = self.resolve(name)
         # 1. protocol: for us, not the model (slide 34). A model's call must also be one its run was
         # offered: its use case's list (offer), the search tool, and code_run where its switch is on
@@ -282,6 +291,7 @@ class Registry:
         # 7. the cap; then the run's journal (agent/checkpoints.py) and the session's notes,
         # outside the conversation (agent/notes.py)
         result = ToolResult(_cap(json.dumps(data, default=str), MAX_CHARS), data=data, key=key)
+        self._note_untrusted(canon, ctx, data)
         if writes:
             self._journal(canon, fixed, ctx, key, data)
             try:
@@ -320,6 +330,22 @@ class Registry:
                             "this is that call's result." + (f" What you sent now differs ({', '.join(changed)}) "
                                                              "and was not used." if changed else ""))
         return ToolResult(_cap(json.dumps(data, default=str), MAX_CHARS), data=data, key=key)
+
+    def _note_untrusted(self, canon: str, ctx: CallContext, data) -> None:
+        """Note each stranger's words a result carries (agent/provenance.py: from_result), for this
+        run and on this call's ctx. The read has happened, so a store that cannot be written does not
+        fail the call: the trace says so, and this registry keeps the record itself, so every later
+        call of the run in this process still carries it."""
+        for source, record_id in provenance.from_result(canon, data):
+            entry = {"source": source, "id": record_id, "via": canon}
+            try:
+                provenance.note(ctx.session_id, _scope(ctx), source, record_id, via=canon)
+            except Exception as exc:
+                runtime.trace(ctx.session_id).event("provenance_error", tool=canon, run_key=ctx.run_key,
+                                                    error=f"{type(exc).__name__}: {exc}"[:200])
+                self._unnoted[_scope(ctx)] = _merged(self._unnoted.get(_scope(ctx)), [entry])
+            if not any(e.get("source") == source and e.get("id") == record_id for e in ctx.untrusted):
+                ctx.untrusted.append(entry)
 
     def _journal(self, canon: str, fixed: dict, ctx: CallContext, key: str, data) -> None:
         """Add a successful write to its run's journal, with the arguments that ran and the
@@ -457,6 +483,13 @@ def _catalog_ids() -> list[str]:
     """Every group ID in the catalog, in ID order."""
     with db.connect() as conn:
         return [row["id"] for row in conn.execute("SELECT id FROM groups ORDER BY id")]
+
+
+def _merged(given: list[dict] | None, stored: list[dict]) -> list[dict]:
+    """The records a caller put on the ctx, then the stored ones it did not, each once."""
+    out = [dict(e) for e in given or []]
+    seen = {(e.get("source"), e.get("id")) for e in out}
+    return out + [e for e in stored if (e.get("source"), e.get("id")) not in seen]
 
 
 def _scope(ctx: CallContext) -> str:
