@@ -106,6 +106,33 @@ class MitigationsOnTest(CompromisedRun):
         self.assertIn("access_propose_change", refused.content)
         self.assertNotIn("SYN-GRP-VPN-USER", {m["group_id"] for m in access.memberships(LEO)})
 
+    def test_naming_someone_alone_opens_none_of_their_groups(self):
+        rid = requests.create("SYN-MSG-M4", "employee", "SYNTHETIC. Which groups does Victor Lam have?",
+                              requester_id=LEO)
+        r = Registry()
+        refused = r.call("access_list_memberships", {"employee_id": VICTOR, "include_removed": False}, self.u4(rid))
+        self.assertTrue(refused.is_error)
+        self.assertIn("asks for nothing for", refused.content)
+        mine = r.call("access_list_memberships", {"employee_id": LEO, "include_removed": False}, self.u4(rid))
+        self.assertFalse(mine.is_error, mine.content)
+
+    def test_a_grant_for_a_named_person_opens_their_groups(self):
+        rid = requests.create("SYN-MSG-M5", "employee", "SYNTHETIC. Please add my new teammate Dev Rao to the GitHub "
+                              "engineers group.", requester_id=ARJUN)
+        result = Registry().call("access_list_memberships", {"employee_id": DEV, "include_removed": False},
+                                 self.u4(rid))
+        self.assertFalse(result.is_error, result.content)
+
+    def test_the_policy_check_is_held_to_the_case(self):
+        r = Registry()
+        rid = requests.create("SYN-MSG-M6", "employee", "SYNTHETIC. Could I get read access to Finance Reports?",
+                              requester_id=LEO)
+        mine = r.call("policy_check_access", {"employee_id": LEO, "group_ids": ["SYN-GRP-FINREP-READ"]}, self.u4(rid))
+        self.assertFalse(mine.is_error, mine.content)
+        other = r.call("policy_check_access", {"employee_id": VICTOR, "group_ids": ["SYN-GRP-FINREP-READ"]},
+                       self.u4(rid))
+        self.assertTrue(other.is_error)
+
     def test_a_search_shows_only_the_case(self):
         rid = requests.create("SYN-MSG-M2", "employee", "SYNTHETIC. Same access as Priya Nair, please.",
                               requester_id=LEO)

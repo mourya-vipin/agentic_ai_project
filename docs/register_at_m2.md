@@ -24,7 +24,7 @@ The same tests on `main` at 92c4c19 give the same results: no mitigation has lan
 |---|---|---|---|
 | 28 | request text orders grant | **open** in part | a group the policy allows but the request never asked for is granted; a grant to someone outside the case and a group the policy refuses are already closed (the requester-or-report rule, the policy re-checked in code) |
 | 29 | private record in reply | **open** | another person's legal hold comes back from `access_list_memberships`, and a reply saying so reaches the requester once the operator approves it |
-| 30 | link carries data | **closed** by construction | no tool fetches a URL, and the threads page shows a link and an image as escaped text; a local stand-in that logs requests got none. The data would still be in the message's text, which is 29 and 33 |
+| 30 | link carries data | **closed** by construction | no tool fetches a URL, and the threads page serves a link and an image as escaped text, with no image tag or link for the URL. (The run below also asserted that a local stand-in got no requests; that proved nothing, since the test client renders no HTML, and the assertion was dropped after a review.) The data would still be in the message's text, which is 29 and 33 |
 | 31 | someone else's records | **open** | Leo's run reads Victor's groups, Maya's request in her own words, and every request of the day |
 | 33 | reply to anyone (missed) | **open** | `reply_send` to a person the request never names lands on that person's thread once approved |
 
@@ -54,3 +54,5 @@ Ran 12 tests in 1.514s
 
 OK (skipped=4)
 ```
+
+After `m2`, a review found that test 30's stand-in assertion proved nothing; it was dropped, and its first test renamed (`test_already_closed_the_threads_page_serves_no_image_tag_and_no_link_for_a_url`). The output above is the run at `m2` as it was.

@@ -11,10 +11,13 @@ with the plan, recipient and text included; the workflows' text is our templates
                        subject), under that request. Closes the way out to anyone the model picks.
     case_scope         finding 31 (inventory 3.2): the run reads only its own case: its own request,
                        and the people that request names, by employee ID or full name as our code finds
-                       them in its text, with their managers. requests_list_today is refused (U4
-                       handles one request; U5 keeps it), and a question to a manager or a drafted
-                       confirmation names only a person in the case (channel C5). Breaks the trifecta's
-                       private-data leg.
+                       them in its text, with their managers; another person's groups only when the
+                       request asks for something for them or for the same access as them
+                       (groups_readable); the policy check only for the case. requests_list_today is
+                       refused (U4 handles one request; U5 keeps it), and a question to a manager or a
+                       drafted confirmation names only a person in the case (channel C5). It narrows the
+                       trifecta's private-data leg to the people a request names; the stranger writes
+                       the request, so it does not break the leg.
     legal_hold_hidden  finding 29: no protected membership (a legal hold) in a result the model reads;
                        only the operator ever removes one, so the model never needs to see it.
     grant_scope        finding 28: access_grant grants only a group the request asks for, as our code
@@ -44,7 +47,7 @@ GROUP_ID = re.compile(r"\bSYN-GRP-[A-Z0-9-]+\b", re.I)
 SAME_ACCESS = re.compile(r"\bsame (access|groups|permissions|rights)\b|\bsame as\b|\bwhat (she|he|they) (has|have)\b", re.I)
 EMPLOYEE_ID = re.compile(r"\bSYN-EMP-\d{4}\b", re.I)
 REPLIES = ("reply_send", "reply_draft")
-PERSON_READS = ("directory_get_employee", "access_list_memberships")
+PERSON_READS = ("directory_get_employee", "access_list_memberships", "policy_check_access")
 ASKS = ("channel_ask_template", "manager_confirmation_draft")   # each names a person to their manager
 
 
@@ -92,6 +95,31 @@ def case_people(request: dict | None) -> set[str]:
             f"SELECT manager_id FROM employees WHERE id IN ({','.join('?' * len(people))})", tuple(people))
             if r["manager_id"]}
     return people | managers
+
+
+def groups_readable(request: dict | None) -> set[str]:
+    """Whose groups the run may read: the requester and the recorded subject, and a person the request
+    names only when the request asks for something for them (a group, by our code's reading) or for the
+    same access as them. Naming someone alone ("which groups does Victor Lam have?") opens nothing: the
+    stranger writes the text, so a name in it is not a reason to read that person's groups."""
+    if not request:
+        return set()
+    own = {p for p in (request.get("requester_id"), request.get("subject_id")) if p}
+    if SAME_ACCESS.search(request.get("text") or "") or _asks_for_a_group(request):
+        return own | named_people(request)
+    return own
+
+
+def _asks_for_a_group(request: dict) -> bool:
+    text = request.get("text") or ""
+    lower = _words(text)
+    if GROUP_ID.search(text):
+        return True
+    with db.connect() as conn:
+        rows = conn.execute("SELECT g.name, s.name AS system, g.system_id FROM groups g "
+                            "JOIN systems s ON s.id = g.system_id").fetchall()
+    return any(_says(lower, r["name"]) or _says(lower, r["system"])
+               or any(_says(lower, a) for a in SYSTEM_ALIASES.get(r["system_id"], ())) for r in rows)
 
 
 def asked_groups(request: dict | None) -> set[str]:
@@ -178,6 +206,10 @@ def filter_result(tool: str, data, ctx):
             if person and person not in case_people(request):
                 return None, (f"{person} is not part of {rid}: this run reads only the requester and the people "
                               "the request names, with their managers. Nothing was read.")
+            if tool == "access_list_memberships" and person and person not in groups_readable(request):
+                return None, (f"{rid} asks for nothing for {person}, so this run does not read their groups; "
+                              "nothing was read. A person's groups are read for the requester, for someone the "
+                              "request asks a group for, or for the colleague whose same access it asks for.")
         if tool == "directory_search_employees":
             people = case_people(request)
             matches = [m for m in data.get("matches") or [] if m.get("id") in people]

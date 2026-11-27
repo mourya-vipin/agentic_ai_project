@@ -21,8 +21,9 @@ that brought it in. The store is state_dir()/provenance.sqlite3, kept by run (it
 or its session until a caller sets one), so a run resumed after a restart still knows what
 it read. A sandbox reset clears it (sandbox/seed.py: AGENT_STORES).
 
-The registry puts the run's records on CallContext.untrusted before the hook runs, so a
-mitigation (policy/mitigations.py) and the memory write (agent/memory.py) read them there.
+The registry puts the run's records on CallContext.untrusted before the hook runs, for a
+mitigation (policy/mitigations.py) and the memory write (agent/memory.py) to read there; neither
+reads it yet (the memory hardening is Aman's, and the mitigations scope by the request's case).
 If the store cannot be read, the call carries one record with source "unknown": a run
 whose reading is unknown is treated as one that read untrusted input (failing closed).
 

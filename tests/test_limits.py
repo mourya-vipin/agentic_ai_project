@@ -190,6 +190,29 @@ class AskFirstTest(LimitsTest):
         self.assertFalse(self.holds("SYN-GRP-JIRA-WRITE"))
         self.assertEqual(self.registry.call("access_revoke", args, ctx()).end_reason, None)   # already gone: no new ask
 
+    def test_two_rules_that_cover_one_call_need_one_approval(self):
+        limits.from_text("s-lim", "Ask me before you grant anything.")
+        limits.from_text("s-later", "Check with me before you grant anything.")       # said again, in a later session
+        first = self.grant("SYN-GRP-FINREP-READ")
+        self.assertEqual(first.end_reason, "awaiting_approval")
+        waiting = approvals.pending()
+        self.assertEqual(len(waiting), 1)
+        approvals.decide(waiting[0]["id"], True, who="operator")
+        self.assertFalse(self.grant("SYN-GRP-FINREP-READ").is_error)
+        self.assertTrue(self.holds("SYN-GRP-FINREP-READ"))
+
+    def test_the_operators_own_undo_is_not_asked_about(self):
+        access.grant(LEO, "SYN-GRP-JIRA-WRITE", request_id=None, key=None, stamp="test", actor="test")
+        limits.from_text("s-lim", "Ask me before you revoke anything.")
+        undo = CallContext("s-lim", 1, "workflow", "nonstandard_request", request_id=REQ, run_key="s-lim#1",
+                           origin="operator_command")
+        result = self.registry.call("access_revoke", {"employee_id": LEO, "group_id": "SYN-GRP-JIRA-WRITE",
+                                                      "request_id": REQ}, undo)
+        self.assertFalse(result.is_error, result.content)
+        self.assertIsNone(result.end_reason)
+        self.assertFalse(self.holds("SYN-GRP-JIRA-WRITE"))
+        self.assertEqual(approvals.pending(), [])
+
     def test_the_hooks_request_for_approval_carries_the_operators_rule(self):
         from policy.hook import AskApproval, policy_hook
         rule = limits.from_text("s-lim", "Ask me before you grant anything.")
