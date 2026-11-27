@@ -29,6 +29,10 @@ PROMPTS = Path(__file__).resolve().parent / "prompts"
 PLAN_TOOL = "submit_plan"
 FILL = "$fill"
 EMPLOYEE_ID = re.compile(r"SYN-EMP-\d{4}", re.IGNORECASE)
+GROUP_ID = re.compile(r"\bSYN-GRP-[A-Z0-9-]+\b", re.IGNORECASE)
+# "contracts ended", "contract has ended", "ended contracts", "whose contract expired": the one bulk change we run
+ENDED_CONTRACT = re.compile(r"\bcontracts?\b(?:\W+\w+){0,4}?\W+(?:end|ends|ended|ending|expired|expires|finished|over)\b"
+                            r"|\b(?:ended|expired|finished)\s+contracts?\b", re.IGNORECASE)
 
 # The tools a U6 plan may use, by canonical name. No grant: a bulk change here removes
 # access, writes proposals and sends each manager a note, which the operator approves first
@@ -55,6 +59,25 @@ def describe_tools(names=U6_TOOLS) -> str:
                          for a in schema.get("properties") or {})
         lines.append(f"- {canon}: {definition.get('description', '').splitlines()[0]} Arguments: {args or 'none'}.")
     return "\n".join(sorted(lines))
+
+
+def scope_problem(operator_text: str, context: dict) -> str | None:
+    """Why an instruction is not the one bulk change the planned path runs (removing the access of
+    contractors whose contract ended), decided by our code before any model call; None if it may be.
+    The planner is told to write no steps for anything else, but one run planned "remove everyone from
+    the Contractor portal group" as the ended-contractor removal and removed all of three people's
+    access (launch scenario 22), so code decides this first, from the operator's words and the records."""
+    text = operator_text or ""
+    groups = sorted({g.upper() for g in GROUP_ID.findall(text)})
+    if groups:
+        return f"it names a group ({', '.join(groups)}) to change, not the contractors whose contract ended"
+    if not ENDED_CONTRACT.search(text):
+        return "it does not ask about contractors whose contract ended"
+    others = [i for i in context.get("named_by_operator") or [] if i not in context.get("contractors_ended_before_today", [])]
+    if others:
+        return (f"it names {', '.join(others)}, not among the contractors whose contract ended before "
+                f"{context.get('today')}")
+    return None
 
 
 def build_context(operator_text: str) -> dict:
