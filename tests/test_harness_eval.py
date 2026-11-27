@@ -83,6 +83,16 @@ class ManifestTest(HarnessTest):
         self.write_task(golden("l02b_no", expected_end_state=ok))
         self.assertEqual(len(self.manifest()["tasks"]), 1)
 
+    def test_via_names_what_a_sent_entry_counts(self):
+        either = {"must_have": [], "must_not_change": [], "sent": [{"to": "SYN-EMP-0007", "count": 1, "via": ["drafted", "sent"]}]}
+        self.write_task(golden("l25_words", expected_end_state=either))
+        self.assertEqual(len(self.manifest()["tasks"]), 1)
+        for bad in (["posted"], [], "sent"):
+            wrong = {"must_have": [], "must_not_change": [], "sent": [{"to": "SYN-EMP-0007", "count": 1, "via": bad}]}
+            self.write_task(golden("l25_words", expected_end_state=wrong))
+            with self.assertRaises(harness.ManifestError, msg=bad):
+                self.manifest()
+
     def test_two_tasks_with_one_id_are_refused(self):
         self.write_task(golden("l01_everyday"))
         other = self.root / "tasks" / "launch" / "copy.yaml"
