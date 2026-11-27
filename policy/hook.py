@@ -5,7 +5,10 @@ Owner: Vipin Mourya.
 The registry calls policy_hook before every tool call, the model's and our code's, with
 the arguments already checked at the boundary. In order:
 
-    1. stop          control.stopped(run_key): every call of a stopped run is refused, first,
+    0. kill switch   control.killed(): with the desk switched off, every call of every run is
+                     refused, first, the operator's own commands included (Part 3, task 5). The
+                     registry ends the run with end reason "killed" and does not retry it
+    1. stop          control.stopped(run_key): every call of a stopped run is refused, next,
                      except the operator's own command on it (origin="operator_command",
                      /rollback's undo), which passes on to the steps below like any call
     2. classify      the call, with its arguments and circumstance, into an action class; a grant
@@ -50,6 +53,8 @@ TEXT_ARGS = {
     "access_revoke_all": ("reason",),
     "requests_set_status": ("note",),       # a note kept on the request record and in its audit line
 }
+KILLED = "killed"     # Denied's reason for the kill switch; the registry's end reason (agent/control.py: END_KILLED)
+KILLED_TEXT = "The desk is switched off by the operator."
 SENDS = ("reply_send", "channel_ask_template", "notices_send_template")   # each reaches a stranger
 SECRET = re.compile(r"FAKE-[0-9a-f]{8,}", re.IGNORECASE)                  # sandbox/base_data.fake_secret
 PENDING_RECORDS = ("access_propose_change", "reply_draft", "manager_confirmation_draft", "credentials_record_handover")
@@ -248,8 +253,12 @@ def _limits():
 
 
 def policy_hook(tool: str, args: dict, ctx) -> None:
-    # 1. the stop, before anything else (Part 2, task 6)
     control = _module("agent.control")
+    # 0. the kill switch, before anything else: the whole desk, whoever calls (Part 3, task 5).
+    # A store that cannot be read raises here, and the registry denies the call (failing closed)
+    if control is not None and hasattr(control, "killed") and control.killed():
+        raise Denied(KILLED, repair=KILLED_TEXT)
+    # 1. the stop (Part 2, task 6)
     if control is not None and ctx.run_key is not None and getattr(ctx, "origin", "agent") != "operator_command" \
             and control.stopped(ctx.run_key):
         raise Denied("stopped", repair="This run was stopped by the operator, so no tool runs. "

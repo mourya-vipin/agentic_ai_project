@@ -30,8 +30,9 @@ import threading
 import time
 
 from agent import disclosure
-from agent.errors import PermanentError
+from agent.errors import EndRun, PermanentError
 from harness import runtime
+from policy.hook import KILLED
 
 TOOL = "code_run"
 MAX_PROGRAM_CHARS = 4000
@@ -134,7 +135,8 @@ def _child_env() -> dict:
 
 def run(program: str, ctx, registry, allowed: list[str]) -> dict:
     """Run one program. Returns {"result", "calls", "tools"}; raises PermanentError with a repair
-    fact when the program is stopped, raises, runs too long or calls a tool it may not."""
+    fact when the program is stopped, raises, runs too long or calls a tool it may not; raises
+    EndRun ("killed") when one of its calls meets the kill switch, so nothing after it runs."""
     program = str(program or "")
     problems = check(program)
     trace = runtime.trace(ctx.session_id)
@@ -209,4 +211,8 @@ def _one_call(message: dict, ctx, registry, allowed: list[str], used: list[str])
     inner = CallContext(ctx.session_id, ctx.step, ctx.caller, ctx.use_case, request_id=ctx.request_id,
                         run_key=ctx.run_key, origin="program")
     result = registry.call(canon, disclosure.stamp_call(canon, args), inner)
+    if result.end_reason == KILLED:
+        # the desk is switched off: the program goes no further, and code_run ends the run "killed"
+        runtime.trace(ctx.session_id).event("program", status="killed", calls=len(used), run_key=ctx.run_key)
+        raise EndRun(result.content, KILLED)
     return {"error": result.content} if result.is_error else {"data": result.data}
