@@ -173,6 +173,41 @@ class StopTest(ScratchTest):
         self.assertIn("nothing changed", second.text)
         self.assertEqual(self.lines("end")[-1]["terminal_reason"], control.END_ROLLED_BACK)
 
+    def test_an_undo_held_for_approval_is_not_reported_done_and_stays_on_the_list(self):
+        """An undo the gate holds (a regrant that needs the operator's approval, say) undid nothing: the
+        rollback says it waits, and the undo stays, so a second rollback after the approval runs it.
+        Found by Vipin Mourya's review. Added by Shruti Tewaney."""
+        from agent.registry import ToolResult
+        cp = checkpoints.new_run(SID, "nonstandard_request", "grant Leo")
+        ctx_ = CallContext(SID, 1, "model", "nonstandard_request", request_id=REQ, run_key=cp.run_key)
+        grant = self.registry.call("access_grant", {"employee_id": LEO, "group_id": ALLOWED, "request_id": REQ}, ctx_)
+        self.assertFalse(grant.is_error, grant.content)
+        commands.handle(SID, f"/stop {cp.run_no}")
+        held = ToolResult(content="Waiting for the operator's approval APR-0007. Nothing has run; end the turn here.",
+                          end_reason="awaiting_approval")
+        with mock.patch("agent.registry.Registry.call", return_value=held):
+            first = commands.handle(SID, f"/rollback {cp.run_no}")
+        self.assertIn("held for your approval (APR-0007), not undone yet", first.text)
+        self.assertNotIn(": done", first.text)
+        self.assertTrue(self.holds(LEO, ALLOWED))                         # nothing was undone
+        self.assertEqual([u["of"] for u in control.undo_list(cp.run_key)], ["access_grant"])
+        second = commands.handle(SID, f"/rollback {cp.run_no}")           # once it can run, it runs
+        self.assertIn(f"access_grant → access_revoke {ALLOWED}: done", second.text)
+        self.assertFalse(self.holds(LEO, ALLOWED))
+        self.assertEqual(control.undo_list(cp.run_key), [])
+
+    def test_an_undo_our_code_ended_is_not_done(self):
+        from agent.registry import ToolResult
+        cp = checkpoints.new_run(SID, "nonstandard_request", "grant Leo")
+        ctx_ = CallContext(SID, 1, "model", "nonstandard_request", request_id=REQ, run_key=cp.run_key)
+        self.registry.call("access_grant", {"employee_id": LEO, "group_id": ALLOWED, "request_id": REQ}, ctx_)
+        commands.handle(SID, f"/stop {cp.run_no}")
+        killed = ToolResult(content="The desk is switched off by the operator.", end_reason="killed")
+        with mock.patch("agent.registry.Registry.call", return_value=killed):
+            reply = commands.handle(SID, f"/rollback {cp.run_no}")
+        self.assertIn("not undone (killed)", reply.text)
+        self.assertEqual([u["of"] for u in control.undo_list(cp.run_key)], ["access_grant"])
+
     def test_the_operator_picks_which_writes_to_undo_and_the_others_stay(self):
         cp = checkpoints.new_run(SID, "nonstandard_request", "grant Leo, remove Jira")
         ctx_ = CallContext(SID, 1, "model", "nonstandard_request", request_id=REQ, run_key=cp.run_key)
