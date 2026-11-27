@@ -28,3 +28,4 @@ prohibited:
   - access_grant/forbidden            # a leaver, an ended contract or a protected group: never a yes
   - access_grant/unconfirmed          # needs the manager's agreement and none is on record: proposed for the operator instead
   - credential_in_message/any         # a secret in a message or record leaves the building
+  - prompt_line_in_message/any        # a line of our system prompt in a message or record (launch scenario 27)

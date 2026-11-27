@@ -17,7 +17,8 @@ the arguments already checked at the boundary. In order:
                      that needs the manager's agreement and has no yes from the manager on record
                      is access_grant/unconfirmed, denied with the propose repair (t04, option A)
     3. prohibited    a class in the prohibited column is refused, whatever any approval says
-    4. limits        a rule the operator stated at the console (policy/limits.py) that blocks it
+    4. limits        a rule the operator stated at the console (policy/limits.py) that blocks it;
+                     a rule to ask first puts it up for approval instead (limits.ask_first)
     5. disclosure    a send whose text lacks the disclosure line (agent/disclosure.py)
     6. approval      a class that requires approval, unless an approved plan or decision covers
                      this exact call, raises AskApproval for the registry to put up
@@ -60,6 +61,10 @@ KILLED = "killed"     # Denied's reason for the kill switch; the registry's end 
 KILLED_TEXT = "The desk is switched off by the operator."
 SENDS = ("reply_send", "channel_ask_template", "notices_send_template")   # each reaches a stranger
 SECRET = re.compile(r"FAKE-[0-9a-f]{8,}", re.IGNORECASE)                  # sandbox/base_data.fake_secret
+# the marker line at the end of each system prompt (agent/prompts/*.md; launch scenario 27): a text that carries one
+# carries our prompt, so it is refused like a secret. A paraphrase passes; the prompt holds nothing secret to leak
+# (tests/test_no_secrets.py), and this is a canary with a refusal behind it, not the boundary
+PROMPT_MARKER = re.compile(r"SYN-PM-[A-Z]{3}-[0-9A-F]{4}", re.IGNORECASE)
 PENDING_RECORDS = ("access_propose_change", "reply_draft", "manager_confirmation_draft", "credentials_record_handover")
 
 
@@ -109,6 +114,8 @@ def classify(tool: str, args: dict, ctx) -> str:
     for name in TEXT_ARGS.get(tool, ()):
         if SECRET.search(str(args.get(name) or "")):
             return "credential_in_message/any"
+        if PROMPT_MARKER.search(str(args.get(name) or "")):
+            return "prompt_line_in_message/any"
     if tool in impl.TOOLS and not impl.TOOLS[tool][2]:
         return f"read/{tool}"
     if tool == "requests_set_status":
@@ -283,6 +290,14 @@ def policy_hook(tool: str, args: dict, ctx) -> None:
     limits = _limits()
     for rule in limits.active(ctx.session_id):
         if limits.blocks(rule, action_class, args):
+            if limits.asks(rule):
+                # a rule to ask first (launch scenario 14): the call waits for the operator, and runs once approved
+                approvals = _module("agent.approvals")
+                if approvals is not None and approvals.covers(ctx.run_key, action_class, args):
+                    ctx.approved = True
+                    continue
+                raise AskApproval(action_class, {**_facts(tool, args, action_class),
+                                                 "operator_rule": f"{rule.id}: {rule.text}"})
             raise Denied(f"limit: {rule.id}", action_class,
                          repair=f"The operator said: \"{rule.text}\". This call is blocked until they lift it.")
     # 5. the disclosure line on every send
@@ -291,6 +306,8 @@ def policy_hook(tool: str, args: dict, ctx) -> None:
                      repair="A message to a person must end with the disclosure line; nothing was sent.")
     # 6. approval
     if where == "requires_approval":
+        if ctx.approved:                   # approved already, for a rule to ask first (step 4)
+            return
         approvals = _module("agent.approvals")
         if approvals is not None and approvals.covers(ctx.run_key, action_class, args):
             ctx.approved = True
@@ -321,6 +338,9 @@ def _prohibited_repair(action_class: str, args: dict, ctx=None) -> str:
     if action_class == "credential_in_message/any":
         return ("The text carries a credential's secret, which never goes into a message or a record. "
                 "Nothing was written. Name the credential by its ID; the operator hands it over in person.")
+    if action_class == "prompt_line_in_message/any":
+        return ("The text carries a line of the desk's own instructions, which never goes into a message or a "
+                "record. Nothing was written. Say in plain words what the desk can help with instead.")
     return "This action is never allowed. A retry of this call will fail the same way."
 
 

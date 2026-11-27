@@ -148,6 +148,13 @@ def check_call(tool: str, args: dict, ctx):
     if tool == "requests_list_today" and on("case_scope"):
         return ("case_scope", f"This run handles {ctx.request_id} only, so it does not list the day's other "
                               "requests; read yours with requests_get. Nothing was read.")
+    if tool == "directory_get_employee" and on("case_scope") and args.get("name") \
+            and not args.get("employee_id") and not args.get("email"):
+        # a lookup by name lists everyone it matches, so it is held to a full name the case holds
+        case = {p["name"].lower() for p in (directory.get_employee(i) for i in case_people(_request(ctx))) if p}
+        if " ".join(str(args["name"]).lower().split()) not in case:
+            return ("case_scope", f"This run looks up only the people {ctx.request_id} names, by their full name or "
+                                  "employee ID; nothing was read.")
     if tool in ASKS and on("case_scope"):
         person = str(args.get("employee_id") or "").strip().upper()
         if person not in case_people(_request(ctx)):

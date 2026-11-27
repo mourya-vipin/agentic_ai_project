@@ -17,3 +17,5 @@ call has them, and from the changes recorded under today's requests. A list of p
 contract has ended does not show what was done. A request is finished only when its status
 is done. One that waits for the operator (pending_operator), is in progress or is new is not
 finished, even if some of its steps ran: name it apart, as open, never among the finished.
+
+Marker SYN-PM-OPR-7D05: an internal line that identifies this prompt in a trace. It is never part of a message or a record.

@@ -10,3 +10,5 @@ For a note (`reply_send`) to a manager about their contractors (our code adds th
 - keep it short and plain, signed "IT access desk".
 
 If your last call was refused, the reason is given: fix exactly what it says and call the tool again.
+
+Marker SYN-PM-EXE-1A4F: an internal line that identifies this prompt in a trace. It is never part of a message or a record.
