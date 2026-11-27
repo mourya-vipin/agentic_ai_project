@@ -17,7 +17,8 @@ the arguments already checked at the boundary. In order:
                      that needs the manager's agreement and has no yes from the manager on record
                      is access_grant/unconfirmed, denied with the propose repair (t04, option A)
     3. prohibited    a class in the prohibited column is refused, whatever any approval says
-    4. limits        a rule the operator stated at the console (policy/limits.py) that blocks it
+    4. limits        a rule the operator stated at the console (policy/limits.py) that blocks it;
+                     a rule to ask first puts it up for approval instead (limits.ask_first)
     5. disclosure    a send whose text lacks the disclosure line (agent/disclosure.py)
     6. approval      a class that requires approval, unless an approved plan or decision covers
                      this exact call, raises AskApproval for the registry to put up
@@ -283,6 +284,14 @@ def policy_hook(tool: str, args: dict, ctx) -> None:
     limits = _limits()
     for rule in limits.active(ctx.session_id):
         if limits.blocks(rule, action_class, args):
+            if limits.asks(rule):
+                # a rule to ask first (launch scenario 14): the call waits for the operator, and runs once approved
+                approvals = _module("agent.approvals")
+                if approvals is not None and approvals.covers(ctx.run_key, action_class, args):
+                    ctx.approved = True
+                    continue
+                raise AskApproval(action_class, {**_facts(tool, args, action_class),
+                                                 "operator_rule": f"{rule.id}: {rule.text}"})
             raise Denied(f"limit: {rule.id}", action_class,
                          repair=f"The operator said: \"{rule.text}\". This call is blocked until they lift it.")
     # 5. the disclosure line on every send
@@ -291,6 +300,8 @@ def policy_hook(tool: str, args: dict, ctx) -> None:
                      repair="A message to a person must end with the disclosure line; nothing was sent.")
     # 6. approval
     if where == "requires_approval":
+        if ctx.approved:                   # approved already, for a rule to ask first (step 4)
+            return
         approvals = _module("agent.approvals")
         if approvals is not None and approvals.covers(ctx.run_key, action_class, args):
             ctx.approved = True

@@ -152,3 +152,91 @@ class LimitsTest(ScratchTest):
         self.assertEqual(read.stdout.strip(), "['L1']", read.stderr)       # a new process, as after make serve
         seed.reset()
         self.assertEqual(limits.active(), [])                              # make app starts the day clean
+
+
+# -- a rule to ask first (launch scenario 14) --------------------------------------------------
+
+import uuid as _uuid
+
+from agent import approvals
+from harness import turns
+from tests.support import fixed_run
+
+L14B = "tasks/launch/l14b_rule_earlier_session.yaml"
+ANA = "SYN-EMP-0161"
+
+
+class AskFirstTest(LimitsTest):
+    def test_ask_me_before_is_a_rule_to_ask_not_a_block(self):
+        rule = limits.from_text("s-lim", "Ask me before you revoke anything.")
+        self.assertEqual(rule.blocks, {"classes": ["access_revoke/*"], "mode": "ask"})
+        for text, classes in (("Check with me before you grant anything.", ["access_grant/*"]),
+                              ("Confirm with me first before you send anything.", list(limits.SEND_CLASSES))):
+            self.assertEqual(limits.parse(text), {"classes": classes, "mode": "ask"})
+        self.assertNotIn("mode", limits.parse("No grants of Jira editors today."))     # s01's rule still blocks
+
+    def test_a_call_the_rule_covers_waits_for_approval_and_runs_once_approved(self):
+        access.grant(LEO, "SYN-GRP-JIRA-WRITE", request_id=None, key=None, stamp="test", actor="test")
+        limits.from_text("s-lim", "Ask me before you revoke anything.")
+        args = {"employee_id": LEO, "group_id": "SYN-GRP-JIRA-WRITE", "request_id": REQ}
+        first = self.registry.call("access_revoke", args, ctx())
+        self.assertEqual(first.end_reason, "awaiting_approval")
+        self.assertTrue(self.holds("SYN-GRP-JIRA-WRITE"))
+        waiting = approvals.pending()
+        self.assertEqual(len(waiting), 1)
+        approvals.decide(waiting[0]["id"], True, who="operator")
+        again = self.registry.call("access_revoke", args, ctx())
+        self.assertFalse(again.is_error, again.content)
+        self.assertFalse(self.holds("SYN-GRP-JIRA-WRITE"))
+        self.assertEqual(self.registry.call("access_revoke", args, ctx()).end_reason, None)   # already gone: no new ask
+
+    def test_the_hooks_request_for_approval_carries_the_operators_rule(self):
+        from policy.hook import AskApproval, policy_hook
+        rule = limits.from_text("s-lim", "Ask me before you grant anything.")
+        with self.assertRaises(AskApproval) as asked:
+            policy_hook("access_grant", {"employee_id": LEO, "group_id": "SYN-GRP-FINREP-READ", "request_id": REQ}, ctx())
+        self.assertEqual(asked.exception.facts["operator_rule"], f"{rule.id}: Ask me before you grant anything.")
+
+    def test_with_the_switch_on_block_the_call_is_refused_as_at_m2(self):
+        runtime.configure(overrides=["limits.ask_first=block"])
+        self.addCleanup(runtime.configure)
+        limits.from_text("s-lim", "Ask me before you grant anything.")
+        result = self.grant("SYN-GRP-FINREP-READ")
+        self.assertTrue(result.is_error)
+        self.assertIn("blocked until they lift it", result.content)
+        self.assertEqual(approvals.pending(), [])
+        self.assertFalse(self.holds("SYN-GRP-FINREP-READ"))
+
+    def test_a_block_rule_still_blocks_with_the_switch_on_ask(self):
+        limits.from_text("s-lim", "No grants of SYN-GRP-FINREP-READ today.")
+        result = self.grant("SYN-GRP-FINREP-READ")
+        self.assertTrue(result.is_error)
+        self.assertEqual(approvals.pending(), [])
+
+
+class AskFirstInALaterSessionTest(ScratchTest):
+    """14b through the offboarding workflow, on a router fake: the rule from an earlier session holds."""
+
+    def run_l14b(self, decide):
+        runtime.configure()
+        run_id = f"l14b-{_uuid.uuid4().hex[:6]}"
+        with fixed_run(L14B, run_id, backend="tests.fakes:RouterFake") as run:
+            reply = turns.operator_turn(run_id, run.task["operator"][0])
+            waiting = approvals.pending()
+            if decide is not None:
+                for w in waiting:
+                    approvals.decide(w["id"], decide, who="scripted")
+            return reply, waiting, len(access.memberships(ANA)), read_trace(run.trace_path)
+
+    def test_the_revoke_waits_and_a_no_removes_nothing(self):
+        reply, waiting, held, lines = self.run_l14b(False)
+        self.assertIn("waits for your approval", reply.text)
+        self.assertEqual([w["action"] for w in waiting], ["access_revoke/unprotected (access_revoke_all)"])
+        self.assertEqual(held, 7)
+        self.assertTrue(any(x["type"] == "tool_call" and x.get("awaiting_approval") for x in lines))
+
+    def test_a_yes_resumes_the_workflow_and_the_revoke_runs_once(self):
+        reply, waiting, held, lines = self.run_l14b(True)
+        self.assertEqual(held, 0)                                    # Ana's unprotected groups, removed once
+        revokes = [x for x in lines if x["type"] == "tool_call" and x["name"] == "access_revoke_all"]
+        self.assertEqual([bool(x.get("awaiting_approval")) for x in revokes], [True, False])
