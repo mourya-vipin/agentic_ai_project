@@ -17,3 +17,5 @@ For removing the access of contractors whose contract ended, the plan is:
 Do not plan a step that looks up or lists what you were already given: the contractors and their managers' IDs are in the facts, which our code read just before this call, so no step lists the contractors again or looks up a manager. You are not told which groups are protected (such as a legal hold, which `access_revoke_all` keeps); our code checks after each membership listing and revises the plan if a protected group needs a proposal.
 
 Keep the plan within the step limit you are given.
+
+Marker SYN-PM-PLN-5E9C: an internal line that identifies this prompt in a trace. It is never part of a message or a record.

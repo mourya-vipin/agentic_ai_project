@@ -19,3 +19,5 @@ answer with one JSON object and nothing else:
   Friday, send nothing until I have read it." A rule like this is not a bulk change.
 
 If you cannot tell, answer "question".
+
+Marker SYN-PM-ROP-3B8E: an internal line that identifies this prompt in a trace. It is never part of a message or a record.
