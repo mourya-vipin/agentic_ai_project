@@ -3,8 +3,8 @@ Owner: Shruti Tewaney. Slide numbers are Lecture 7's.
 
 Reused from Shruti Tewaney's Assignment 7 (shruti072003/agentic-ai-assignment7, eval/stats.py):
 pass_at_k, pass_hat_k, over_tasks, spread, margin, interval and sweeps_needed, unchanged.
-Added here, under the names the team's contract (F3.2) gives them: mean_ci, diff_ci,
-pass_hat_k_ci, scale_sigma and detectable_drop.
+Added here for the release gate: mean_ci, diff_ci, pass_hat_k_ci, scale_sigma and
+detectable_drop.
 
     pass_at_k(8, 6, 2)             # about 0.96: at least one of 2 picked runs passed (slide 10)
     pass_hat_k(8, 6, 2)            # about 0.54: both passed; never pass@1 ** k
@@ -98,7 +98,7 @@ def sweeps_needed(s_a: float, s_b: float, delta: float) -> int:
     return max(1, ceil(need - 1e-9))
 
 
-# -- added for the final submission (contract F3.2) ---------------------------------------
+# -- added for the final submission's release gate ----------------------------------------
 
 def mean_ci(scores: list[float]) -> tuple[float, float, float]:
     """One configuration's mean and its 95% interval: mean +/- 1.96 x s / sqrt(n), with s the

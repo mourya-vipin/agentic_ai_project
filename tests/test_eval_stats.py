@@ -117,7 +117,7 @@ class Sizing(unittest.TestCase):
         self.assertEqual(stats.sweeps_needed(sigma, sigma, 3), 8)
 
     def test_detectable_drop_by_hand(self):
-        # the contract's case: two should-not-act tasks near 0.9 miss any drop under 84 points
+        # two should-not-act tasks near 0.9 miss any drop under 84 points
         self.assertAlmostEqual(stats.detectable_drop(2, 0.9), 2.80 * sqrt(2 * 0.9 * 0.1 / 2))
         self.assertAlmostEqual(stats.detectable_drop(2, 0.9), 0.84)
         # eight tasks near 0.5 miss any drop under 70 points
