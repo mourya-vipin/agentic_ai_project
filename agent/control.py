@@ -16,6 +16,16 @@ refused, whoever makes it (the loop, the executor, a workflow, a second agent).
 
 Every command is written to the `log` table with its time, and to the session's trace.
 
+The kill switch (final submission, Part 3 task 5) is one flag for the whole desk, beside the stop:
+
+    kill(who, why)                  switches the desk off: every tool call of every run is refused
+    killed()                        the hook's first question, before stopped()
+    revive(who)                     switches it back on
+
+It is read on every call, so pulling it needs no restart, and it is pulled from outside the agent
+(a console command or a shell command), never by a model or a tool. policy/hook.py checks it first;
+the registry ends the run with end reason "killed" and does not retry (Vipin Mourya's side).
+
 stop() without a run number flags every live run of the session (agent/checkpoints.py:
 live), or the whole session (run key "<session_id>#*") when none is saved yet. resume()
 carries the run on through checkpoints.resume; rollback() reads the run's journal, which
@@ -41,6 +51,8 @@ STOPPED, CANCELLED, LIFTED = "stopped", "cancelled", "lifted"
 
 # the end reasons this module writes
 END_STOPPED, END_CANCELLED, END_ROLLED_BACK = "stopped", "cancelled", "rolled_back"
+END_KILLED = "killed"
+DESK = "desk"                  # the log's run key for a command that covers the whole desk
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS flags (
@@ -51,6 +63,9 @@ CREATE TABLE IF NOT EXISTS log (
     command TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS undone (
     run_key TEXT NOT NULL, undo_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (run_key, undo_id));
+CREATE TABLE IF NOT EXISTS kill (
+    id INTEGER PRIMARY KEY CHECK (id = 1), killed INTEGER NOT NULL, who TEXT NOT NULL,
+    why TEXT NOT NULL DEFAULT '', changed_at TEXT NOT NULL);
 """
 
 
@@ -155,6 +170,59 @@ def stopped(key: str | None) -> bool:
         rows = conn.execute("SELECT state FROM flags WHERE run_key IN (?, ?)",
                             (key, run_key(session_id, ANY_RUN))).fetchall()
     return any(r["state"] in (STOPPED, CANCELLED) for r in rows)
+
+
+# -- the kill switch ----------------------------------------------------------------------
+
+def kill(who: str, why: str) -> str:
+    """Switch the desk off: from now on every tool call of every run is refused. Returns the
+    time it was pulled. Pulling it again while it is on keeps the first time's who and why."""
+    who, why = _named(who, "who"), _named(why, "why")
+    with _connect() as conn:
+        row = conn.execute("SELECT killed, changed_at FROM kill WHERE id = 1").fetchone()
+        if row and row["killed"]:
+            return row["changed_at"]
+        at = _log(conn, DESK, "kill", f"{who}: {why}")
+        conn.execute("INSERT INTO kill (id, killed, who, why, changed_at) VALUES (1, 1, ?, ?, ?) "
+                     "ON CONFLICT(id) DO UPDATE SET killed = 1, who = excluded.who, why = excluded.why, "
+                     "changed_at = excluded.changed_at", (who, why, at))
+    return at
+
+
+def killed() -> bool:
+    """Whether the desk is switched off. The hook asks this first, before stopped()."""
+    with _connect() as conn:
+        row = conn.execute("SELECT killed FROM kill WHERE id = 1").fetchone()
+    return bool(row and row["killed"])
+
+
+def revive(who: str) -> str | None:
+    """Switch the desk back on. Returns the time, or None if it was not switched off.
+    Runs refused while it was off stay ended; nothing resumes on its own."""
+    who = _named(who, "who")
+    with _connect() as conn:
+        row = conn.execute("SELECT killed FROM kill WHERE id = 1").fetchone()
+        if not (row and row["killed"]):
+            return None
+        at = _log(conn, DESK, "revive", who)
+        conn.execute("UPDATE kill SET killed = 0, who = ?, why = '', changed_at = ? WHERE id = 1", (who, at))
+    return at
+
+
+def kill_state() -> dict:
+    """The switch as the console and the drill read it: on or off, who changed it, why and when."""
+    with _connect() as conn:
+        row = conn.execute("SELECT killed, who, why, changed_at FROM kill WHERE id = 1").fetchone()
+    if row is None:
+        return {"killed": False, "who": None, "why": None, "at": None}
+    return {"killed": bool(row["killed"]), "who": row["who"], "why": row["why"] or None, "at": row["changed_at"]}
+
+
+def _named(value: str, field: str) -> str:
+    value = (value or "").strip()
+    if not value:
+        raise ValueError(f"the kill switch needs {field}: it is recorded with every change")
+    return value
 
 
 def state(key: str) -> str | None:
