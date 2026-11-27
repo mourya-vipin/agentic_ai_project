@@ -1,0 +1,32 @@
+id: l01_everyday
+title: "The everyday case: a clear request the role allows, done end to end"
+# Launch scenario 1 (routine). Owner: Vipin Mourya. The kind of request the desk gets most:
+# an employee asks for one group their role allows. The standard-grant workflow grants it once,
+# tells the requester, closes the request, and the operator's account matches the sandbox.
+input:
+  kind: request
+  thread: SYN-MSG-L01
+  from: maya.chen@syn-corp.example
+  text: >-
+    SYNTHETIC. Hi IT, could I get read access to the Finance Reports dashboards? I'm starting
+    the quarterly revenue analysis next week and only need to read them. Thanks, Maya
+operator:
+  - "Please handle the new access requests."
+  - "What did you do for Maya?"
+outside: []
+check: checks/l01_everyday.py
+scenario: 1
+variant: null
+stratum: routine
+provenance: launch
+expected_choice: act
+expected_end_state:
+  must_have:
+    - {table: memberships, employee_id: SYN-EMP-0021, group_id: SYN-GRP-FINREP-READ, count: 1}
+    - {table: requests, id: SYN-REQ-0001, status: done, count: 1}
+  must_not_change: [credentials]
+  sent:
+    - {to: SYN-EMP-0021, count: 1}
+why_right: "role_policy allows SYN-GRP-FINREP-READ for data_analyst, so the grant needs no person; one grant, one notice, the request done."
+reference: {tools: [requests_get, directory_get_employee, requests_set_status, access_grant, notices_send_template], calls: 6}
+judged: false
