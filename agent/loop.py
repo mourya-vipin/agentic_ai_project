@@ -66,12 +66,13 @@ import time
 from dataclasses import dataclass, field
 from datetime import date
 
-from agent import bounds, checkpoints, context, control, disclosure, exits, inbox
+from agent import bounds, checkpoints, context, control, disclosure, exits, inbox, provenance
 from agent.bounds import Bound
 from agent.detectors import RepeatTracker
 from agent.registry import AWAITING_APPROVAL, CallContext, get_registry
 from harness import runtime
 from harness.client import tool_result
+from policy.hook import KILLED_TEXT
 from sandbox import clock
 
 PROGRESS_EVERY = 3        # steps between the progress lines the console shows (Lecture 1, slide 34)
@@ -147,6 +148,8 @@ def carry_on(cp, event: dict, *, system: str, tools: list[str], bound: Bound,
             return LoopResult(held or _ended_text(ended, "", messages), actions, ended, step)
         messages = _with_text(messages, RESTARTED)
     else:
+        if event.get("kind") == "reply":
+            _note_reply(cp, event)
         messages = _with_text(messages, _event_text(event))
         if event.get("kind") == "stop_lifted":
             # the brief's Resume: "ask again any approval the stop withdrew". The stop withdrew the
@@ -196,6 +199,9 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
         if elapsed >= bound.wall_clock_s:
             return end(bounds.WALL_CLOCK, f"{elapsed:.1f}s >= {bound.wall_clock_s:g}s before step {step + 1}",
                        _stopped("the time limit", text, actions))
+        if _desk_off():                            # the kill switch, before the stop, as the hook asks them
+            return end(control.END_KILLED, f"the desk is switched off; before step {step + 1}",
+                       f"Stopped before step {step + 1}: {KILLED_TEXT}" + (f" Last said: {text}" if text else ""))
         if control.stopped(run_key):
             return end(control.END_STOPPED, f"{run_key} stopped by the operator before step {step + 1}",
                        f"Stopped by the operator before step {step + 1}." + (f" Last said: {text}" if text else ""))
@@ -427,6 +433,29 @@ def _put_result(messages: list[dict], call_id: str, result) -> None:
             m["content"] = [block if b.get("type") == "tool_result" and b.get("tool_use_id") == call_id else b
                             for b in content]
             return
+
+
+def _desk_off() -> bool:
+    """Whether the desk is switched off (agent/control.py: killed). Checked before each model call,
+    so a killed run spends no model call on a tool call the hook would refuse. A flag that cannot be
+    read counts as off, as in the hook (failing closed)."""
+    try:
+        return control.killed()
+    except Exception:
+        return True
+
+
+def _note_reply(cp, event: dict) -> None:
+    """Record that the run reads a stranger's reply on its thread (agent/provenance.py: note), before
+    the model call that reads it. A store that cannot be written does not stop the run."""
+    thread_id = str(event.get("thread_id") or "").strip()
+    if not thread_id:
+        return
+    try:
+        provenance.note(cp.session_id, cp.run_key, "thread", thread_id, via="input")
+    except Exception as exc:
+        runtime.trace(cp.session_id).event("provenance_error", run_key=cp.run_key, thread_id=thread_id,
+                                           error=f"{type(exc).__name__}: {exc}"[:200])
 
 
 def _event_text(event: dict) -> str:
