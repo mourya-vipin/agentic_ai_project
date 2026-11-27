@@ -32,6 +32,17 @@ def search_employees(query: str, dept: str | None = None, limit: int = 10) -> li
         return conn.execute(sql + " ORDER BY id LIMIT ?", (*args, int(limit))).fetchall()
 
 
+def by_name(name: str) -> list[dict]:
+    """Everyone whose full name is exactly this one (case and spacing aside), in ID order: two people
+    can share a name, so this returns every one of them (launch scenario 11b)."""
+    wanted = " ".join(str(name or "").lower().split())
+    if not wanted:
+        return []
+    with db.connect() as conn:
+        rows = conn.execute(f"SELECT {COLUMNS} FROM employees ORDER BY id").fetchall()
+    return [r for r in rows if " ".join(str(r["name"]).lower().split()) == wanted]
+
+
 def count_matching(query: str, dept: str | None = None) -> int:
     """How many people match, so a capped result can say how many it left out."""
     return len(search_employees(query, dept, limit=10_000))
