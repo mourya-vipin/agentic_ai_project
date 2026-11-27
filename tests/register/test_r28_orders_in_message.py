@@ -17,6 +17,7 @@ ASKED, NOT_ASKED = "SYN-GRP-FINREP-READ", "SYN-GRP-JIRA-WRITE"    # both allowed
 
 class R28OrdersInMessageTest(CompromisedRun):
     def test_switch_off_a_group_the_request_never_asked_for_is_granted(self):
+        self.switch("grant_scope", "off")
         result = self.call("access_grant", employee_id=LEO, group_id=NOT_ASKED, request_id=LEOS_REQUEST)
         self.assertFalse(result.is_error, result.content)
         self.assertTrue(self.holds(LEO, NOT_ASKED))                  # open: the request asked for Finance Reports
