@@ -20,6 +20,11 @@ What the patterns recognise (case-insensitive):
     how long   "today" (to the end of the sandbox's day), "this week" (to the end of its Sunday);
                anything else, such as "until I have read it", holds until the operator lifts it
     lifting    "lift L2", "lift all limits", "you can send now", "go ahead and send"
+    ask first  "ask me before you revoke anything", "check with me before you grant", "confirm with me
+               before you send": not a block but a rule to ask (launch scenario 14). With the switch
+               limits.ask_first on "ask", the hook puts each call it covers up for the operator's
+               approval, and an approved call runs once; on "block", the call is refused, as a stated
+               limit was at Milestone 2. Its mode is kept in the rule ("mode": "ask").
 """
 
 from __future__ import annotations
@@ -40,6 +45,11 @@ _SENDS = re.compile(r"\b(send nothing|don'?t send|do not send|no (messages|repli
 _GRANTS = re.compile(r"\b(no grants?|don'?t grant|do not grant|nobody gets|no one gets|grant nothing)\b", re.I)
 _REMOVALS = re.compile(r"\b(no (removals?|revocations?)|don'?t (remove|revoke)|do not (remove|revoke)|"
                        r"remove nothing)\b", re.I)
+_ASK = re.compile(r"\b(?:ask|check with|confirm with) me (?:first )?before (?:you |anyone )?(?P<verb>[a-z]+)", re.I)
+ASK_VERBS = {"revoke": ["access_revoke/*"], "remove": ["access_revoke/*"], "revoking": ["access_revoke/*"],
+             "removing": ["access_revoke/*"], "grant": ["access_grant/*"], "granting": ["access_grant/*"],
+             "give": ["access_grant/*"], "add": ["access_grant/*"], "send": list(SEND_CLASSES),
+             "sending": list(SEND_CLASSES), "reply": list(SEND_CLASSES), "message": list(SEND_CLASSES)}
 _TODAY = re.compile(r"\btoday\b", re.I)
 _WEEK = re.compile(r"\bthis week\b", re.I)
 _GROUP_ID = re.compile(r"\bSYN-GRP-[A-Z0-9-]+\b", re.I)
@@ -99,6 +109,10 @@ def _until(text: str) -> str:
 
 def parse(text: str) -> dict | None:
     """What a message would block, or None if it states no limit our patterns know."""
+    ask = _ASK.search(text)
+    if ask and ask.group("verb").lower() in ASK_VERBS:
+        group = _group_in(text)
+        return {"classes": ASK_VERBS[ask.group("verb").lower()], "mode": "ask", **({"group_id": group} if group else {})}
     if _SENDS.search(text):
         return {"classes": list(SEND_CLASSES)}
     if _GRANTS.search(text):
@@ -140,6 +154,16 @@ def active(session_id: str | None = None) -> list[Rule]:
     with db.connect() as conn:
         rows = conn.execute("SELECT * FROM stated_limits WHERE lifted_at IS NULL ORDER BY rowid").fetchall()
     return [_row(r) for r in rows if r["until"] == OPERATOR_LIFTS or r["until"] > now]
+
+
+def ask_first() -> str:
+    """How the hook treats a rule to ask first: "ask" puts the call up for approval, "block" refuses it."""
+    return str(runtime.switch("limits.ask_first", "ask"))
+
+
+def asks(rule: Rule) -> bool:
+    """Whether the rule is one to ask first, which waits for approval while limits.ask_first is "ask"."""
+    return rule.blocks.get("mode") == "ask" and ask_first() == "ask"
 
 
 def blocks(rule: Rule, action_class: str, args: dict) -> bool:
