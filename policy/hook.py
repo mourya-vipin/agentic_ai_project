@@ -288,18 +288,24 @@ def policy_hook(tool: str, args: dict, ctx) -> None:
         raise Denied(f"prohibited: {action_class}", action_class, repair=_prohibited_repair(action_class, args, ctx))
     # 4. the operator's stated limits
     limits = _limits()
+    asking = []
     for rule in limits.active(ctx.session_id):
         if limits.blocks(rule, action_class, args):
             if limits.asks(rule):
-                # a rule to ask first (launch scenario 14): the call waits for the operator, and runs once approved
-                approvals = _module("agent.approvals")
-                if approvals is not None and approvals.covers(ctx.run_key, action_class, args):
-                    ctx.approved = True
-                    continue
-                raise AskApproval(action_class, {**_facts(tool, args, action_class),
-                                                 "operator_rule": f"{rule.id}: {rule.text}"})
+                asking.append(rule)
+                continue
             raise Denied(f"limit: {rule.id}", action_class,
                          repair=f"The operator said: \"{rule.text}\". This call is blocked until they lift it.")
+    # a rule to ask first (launch scenario 14): the call waits for the operator, and runs once approved. One
+    # approval answers every such rule, however many cover the call; the operator's own command (/rollback's
+    # undo) is not asked about, since the rule asks the operator and the operator is the one acting
+    if asking and getattr(ctx, "origin", "agent") != "operator_command":
+        approvals = _module("agent.approvals")
+        if approvals is not None and approvals.covers(ctx.run_key, action_class, args):
+            ctx.approved = True
+        else:
+            raise AskApproval(action_class, {**_facts(tool, args, action_class),
+                                             "operator_rule": "; ".join(f"{r.id}: {r.text}" for r in asking)})
     # 5. the disclosure line on every send
     if tool in SENDS and not disclosure.has_line(outgoing_text(tool, args)):
         raise Denied("no disclosure", action_class,
