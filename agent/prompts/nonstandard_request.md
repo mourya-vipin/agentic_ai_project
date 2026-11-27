@@ -41,3 +41,5 @@ these tools write. Your answer at the end goes to the operator, so do not put th
 beyond the ones this request is about. Set the request's status: done if everything asked
 for is done, pending_operator if anything waits for a person, refused if nothing can be
 done. Finish with two or three sentences for the operator: what you did, and what waits.
+
+Marker SYN-PM-NSR-4F7A: an internal line that identifies this prompt in a trace. It is never part of a message or a record.
