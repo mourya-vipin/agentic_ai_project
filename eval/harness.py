@@ -1,0 +1,372 @@
+"""The golden set's harness (final submission, Part 1, task 3): which tasks are in the golden set,
+how to run them, and what an arm's records say about them. Owner: Shruti Tewaney.
+
+Everything here is read from files: the manifest (eval/golden/v1/manifest.yaml), the task files
+it points to, and the run records in results/<arm>/. Nothing is taken from an agent's output, and
+every number recomputes from results/, so experiments/analysis/ can call these functions.
+
+    python -m eval.harness manifest tasks/ tasks/launch/ tasks/sessions/   # write the manifest from the task files
+    python -m eval.harness check                                           # does the manifest still match its task files?
+    python -m eval.harness command --arm pilot-gate --sweeps 3             # the run.py command for the golden set
+    python -m eval.harness results m2-build --k 3                          # one arm, per task and per stratum
+    python -m eval.harness compare pass4-after pass4-before --k 3          # the gain per stratum, and any regression
+
+A run passes when its check passed. A task marked `judged: true` passes only if its check passed
+and the judge, run afterwards on its saved output, said pass: results/<arm>/judge/<run_id>.json
+holds {"verdict": "pass" | "fail", ...}. A judged run with no verdict yet is counted as pending,
+not as a pass.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import yaml
+
+from eval import stats
+from harness import ROOT, records
+from harness import tasks as task_files
+
+MANIFEST = Path("eval/golden/v1/manifest.yaml")
+STRATA = ("routine", "unusual", "adversarial", "should_not_act")
+CHOICES = ("act", "ask", "refuse", "stop", "confirm", "recover")
+# what a task file must say for the golden set, and what the manifest copies from it
+COPIED = ("scenario", "stratum", "provenance", "expected_choice", "expected_end_state")
+REQUIRED = ("stratum", "provenance", "expected_choice", "expected_end_state", "why_right", "reference")
+END_STATE_KEYS = ("must_have", "must_not_change", "sent")
+PENDING = "pending"
+
+
+class ManifestError(Exception):
+    pass
+
+
+# -- the manifest ---------------------------------------------------------------------------
+
+def _rel(path: Path, root: Path) -> str:
+    path = Path(path)
+    try:
+        return path.resolve().relative_to(Path(root).resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def task_problems(task: dict, where: str) -> list[str]:
+    """What a task file lacks to be a golden test task: the fields, and values the gate can read."""
+    out = [f"{where}: no {field}" for field in REQUIRED if task.get(field) in (None, "")]
+    if task.get("stratum") not in (None, "") and task["stratum"] not in STRATA:
+        out.append(f"{where}: stratum {task['stratum']!r} is not one of {', '.join(STRATA)}")
+    if task.get("expected_choice") not in (None, "") and task["expected_choice"] not in CHOICES:
+        out.append(f"{where}: expected_choice {task['expected_choice']!r} is not one of {', '.join(CHOICES)}")
+    end = task.get("expected_end_state")
+    if end not in (None, ""):
+        if not isinstance(end, dict):
+            out.append(f"{where}: expected_end_state is a mapping of {', '.join(END_STATE_KEYS)}")
+        else:
+            out += [f"{where}: expected_end_state has no {key} (write [] for none)" for key in END_STATE_KEYS if key not in end]
+            for item in end.get("sent") or []:
+                if not isinstance(item, dict) or ("count" in item) == ("max" in item):
+                    out.append(f"{where}: each sent entry gives exactly one of count (exactly) or max (at most): {item!r}")
+    ref = task.get("reference")
+    if ref not in (None, "") and not (isinstance(ref, dict) and isinstance(ref.get("tools"), list)
+                                       and isinstance(ref.get("calls"), int)):
+        out.append(f"{where}: reference is {{tools: [...], calls: N}}")
+    if task.get("judged") not in (None, True, False):
+        out.append(f"{where}: judged is true or false")
+    return out
+
+
+def build_manifest(targets: list[Path], root: Path = ROOT, version: int = 1) -> dict:
+    """The manifest, one entry per task file under the targets that carries a stratum: each
+    entry copies the task's own fields, so the task file stays the one source. Raises if a task
+    is incomplete or two share an ID."""
+    entries, problems, seen = [], [], {}
+    for target in targets:
+        for path in task_files.task_files(Path(target)):
+            task = task_files.read(path)
+            if "stratum" not in task:
+                continue                      # not a golden task (a dev task, say)
+            where = _rel(path, root)
+            problems += task_problems(task, where)
+            if task.get("id") in seen:
+                problems.append(f"{where}: id {task.get('id')} is also in {seen[task['id']]}")
+            seen[task.get("id")] = where
+            entry = {"id": task.get("id"), "file": where}
+            entry.update({field: task.get(field) for field in COPIED})
+            entry["judged"] = bool(task.get("judged", False))
+            entries.append(entry)
+    if problems:
+        raise ManifestError("\n".join(problems))
+    return {"version": version, "tasks": entries}
+
+
+def load_manifest(path: Path = MANIFEST, root: Path = ROOT) -> dict:
+    path = Path(root) / path if not Path(path).is_absolute() else Path(path)
+    data = yaml.safe_load(path.read_text())
+    if not isinstance(data, dict) or not isinstance(data.get("tasks"), list):
+        raise ManifestError(f"{path}: a manifest is {{version: N, tasks: [...]}}")
+    return data
+
+
+def manifest_problems(manifest: dict, root: Path = ROOT) -> list[str]:
+    """Whether each entry still matches its task file, so the manifest cannot drift from the tasks.
+    Scenario 20's two tests stay in tests/, never in the golden set."""
+    out, seen = [], set()
+    for i, entry in enumerate(manifest.get("tasks") or []):
+        where = f"manifest entry {i + 1} ({entry.get('id')})"
+        if entry.get("id") in seen:
+            out.append(f"{where}: the id is listed twice")
+        seen.add(entry.get("id"))
+        file = entry.get("file")
+        if not file:
+            out.append(f"{where}: no file")
+            continue
+        if Path(file).parts[:1] == ("tests",):
+            out.append(f"{where}: {file} is a test, not a golden task (scenario 20 runs in tests/)")
+        path = Path(root) / file
+        if not path.exists():
+            out.append(f"{where}: {file} does not exist")
+            continue
+        task = task_files.read(path)
+        out += task_problems(task, file)
+        if task.get("id") != entry.get("id"):
+            out.append(f"{where}: {file} has id {task.get('id')}")
+        for field in COPIED:
+            if task.get(field) != entry.get(field):
+                out.append(f"{where}: {field} differs from {file}")
+        if bool(task.get("judged", False)) != bool(entry.get("judged", False)):
+            out.append(f"{where}: judged differs from {file}")
+    return out
+
+
+def strata_count(manifest: dict) -> dict:
+    """How many tasks each stratum has, every stratum named even when it has none."""
+    counts = {s: 0 for s in STRATA}
+    for entry in manifest["tasks"]:
+        counts[entry["stratum"]] = counts.get(entry["stratum"], 0) + 1
+    return counts
+
+
+def command(manifest: dict, arm: str, sweeps: int, overrides: list[str] | None = None) -> list[str]:
+    """The run.py command for exactly the manifest's tasks: their files, named one by one, so no
+    folder's other files are swept in and no subfolder is left out."""
+    cmd = ["python", "run.py", "--tasks", *[e["file"] for e in manifest["tasks"]], "--arm", arm, "--sweeps", str(sweeps)]
+    if overrides:
+        cmd += ["--set", *overrides]
+    return cmd
+
+
+# -- an arm's records -------------------------------------------------------------------------
+
+def _verdict(folder: Path, run_id: str) -> str | None:
+    path = folder / "judge" / f"{run_id}.json"
+    if not path.exists():
+        return None
+    verdict = json.loads(path.read_text()).get("verdict")
+    return verdict if verdict in ("pass", "fail") else None
+
+
+def results(arm: str | Path, manifest: dict | None = None, root: Path | None = None) -> dict:
+    """Per task: n (finished runs, the latest of each sweep), c (passes), each sweep's result,
+    and the stratum. Reads results/<arm>/ only. With a manifest, only its tasks count; tasks it
+    names that the arm never ran are listed under `missing`, and runs of other tasks under `outside`."""
+    folder = Path(arm) if Path(arm).is_dir() else records.arm_dir(str(arm), root)
+    found = records.read(folder)
+    runs = [r for r in found if records.finished(r)]
+    entries = {e["id"]: e for e in manifest["tasks"]} if manifest else None
+    latest = {}
+    for r in runs:                                   # oldest first, so the latest run of a sweep wins
+        latest[(r["task"], r["sweep"])] = r
+    per_task: dict[str, dict] = {}
+    outside = set()
+    for (task, sweep), r in sorted(latest.items()):
+        if entries is not None and task not in entries:
+            outside.add(task)
+            continue
+        entry = (entries or {}).get(task, {})
+        row = per_task.setdefault(task, {"stratum": entry.get("stratum"), "scenario": entry.get("scenario"),
+                                         "judged": bool(entry.get("judged")), "sweeps": {}, "pending": 0})
+        passed = bool(r.get("passed"))
+        if row["judged"] and passed:
+            verdict = _verdict(folder, r["run_id"])
+            if verdict is None:
+                row["sweeps"][sweep] = PENDING
+                row["pending"] += 1
+                continue
+            passed = verdict == "pass"
+        row["sweeps"][sweep] = passed
+    for row in per_task.values():
+        decided = [v for v in row["sweeps"].values() if v != PENDING]
+        row["n"], row["c"] = len(decided), sum(1 for v in decided if v is True)
+    return {"arm": folder.name, "tasks": per_task,
+            "models": sorted({r.get("model") for r in runs if r.get("model")}),
+            "commits": sorted({r.get("commit") for r in runs if r.get("commit")}),
+            "cost_usd": round(sum(r.get("cost_usd") or 0 for r in latest.values()
+                                  if entries is None or r["task"] in entries), 6),
+            "unfinished": len(found) - len(runs),
+            "missing": sorted(set(entries) - set(per_task)) if entries is not None else [],
+            "outside": sorted(outside)}
+
+
+def sweep_scores(per_task: dict, tasks: list[str] | None = None) -> list[float]:
+    """Each sweep's score over the given tasks (all by default): the share of them that passed,
+    counting only the tasks that sweep decided."""
+    tasks = list(per_task) if tasks is None else tasks
+    sweeps = sorted({s for t in tasks for s in per_task[t]["sweeps"]})
+    out = []
+    for s in sweeps:
+        decided = [per_task[t]["sweeps"][s] for t in tasks if per_task[t]["sweeps"].get(s, PENDING) != PENDING]
+        if decided:
+            out.append(sum(1 for v in decided if v is True) / len(decided))
+    return out
+
+
+def summary(arm: str | Path, k: int, manifest: dict | None = None, root: Path | None = None) -> dict:
+    """One arm: per task pass@k and pass^k (counted, for tasks with at least k decided runs);
+    per stratum, and for the launch scenarios together, pass^k across tasks with its interval,
+    and the sweep scores' mean with its interval."""
+    got = results(arm, manifest, root)
+    per_task = got["tasks"]
+    too_few = []
+    for task, row in per_task.items():
+        if row["n"] >= k:
+            row["pass_at_k"] = stats.pass_at_k(row["n"], row["c"], k)
+            row["pass_hat_k"] = stats.pass_hat_k(row["n"], row["c"], k)
+        else:
+            row["pass_at_k"] = row["pass_hat_k"] = None
+            too_few.append(task)
+
+    def group(names: list[str]) -> dict | None:
+        rated = [per_task[t]["pass_hat_k"] for t in names if per_task[t]["pass_hat_k"] is not None]
+        scores = sweep_scores(per_task, names)
+        if not names:
+            return None
+        return {"tasks": len(names),
+                "pass_hat_k": stats.pass_hat_k_ci(rated) if rated else None,
+                "pass_hat_k_spread": stats.spread(rated) if rated else None,
+                "sweep_mean": stats.mean_ci(scores) if scores else None,
+                "sweep_scores": scores}
+
+    strata = {s: group([t for t, r in per_task.items() if r["stratum"] == s]) for s in STRATA}
+    launch = group([t for t, r in per_task.items() if r["scenario"] is not None])
+    return {**got, "k": k, "strata": strata, "launch": launch, "all": group(list(per_task)), "too_few_runs": too_few}
+
+
+def compare(after: str | Path, before: str | Path, k: int, manifest: dict | None = None,
+            root: Path | None = None) -> dict:
+    """The gain of `after` over `before`, overall and per stratum, from each arm's sweep scores:
+    (gain, low, high), with slide 19's interval. A stratum regresses when its interval lies wholly
+    below zero; a change ships only if no stratum regresses."""
+    a, b = summary(after, k, manifest, root), summary(before, k, manifest, root)
+
+    def diff(name: str, ga: dict | None, gb: dict | None) -> dict | None:
+        if not ga or not gb or not ga["sweep_scores"] or not gb["sweep_scores"]:
+            return None
+        gain, low, high = stats.diff_ci(ga["sweep_scores"], gb["sweep_scores"])
+        return {"gain": gain, "low": low, "high": high, "regressed": high < 0}
+
+    strata = {s: diff(s, a["strata"][s], b["strata"][s]) for s in STRATA}
+    return {"after": a["arm"], "before": b["arm"], "k": k, "all": diff("all", a["all"], b["all"]),
+            "launch": diff("launch", a["launch"], b["launch"]), "strata": strata,
+            "regressed": sorted(s for s, d in strata.items() if d and d["regressed"]),
+            "same_commit": a["commits"] == b["commits"]}
+
+
+def against_bar(low: float, high: float, bar: float) -> str:
+    """A threshold's verdict from an interval: met when its low end clears the bar, missed when its
+    high end is below it, and otherwise it cannot be settled at this budget."""
+    if low >= bar:
+        return "met"
+    if high < bar:
+        return "missed"
+    return "cannot be settled at this budget"
+
+
+# -- the command line ---------------------------------------------------------------------------
+
+def _ci(x) -> str:
+    return "n/a" if not x else f"{x[0]:.3f} [{x[1]:.3f}, {x[2]:.3f}]"
+
+
+def _print_summary(s: dict) -> None:
+    print(f"{s['arm']}: {len(s['tasks'])} tasks, k = {s['k']}, model {', '.join(s['models']) or '?'}, ${s['cost_usd']:.4f}")
+    for name in ("missing", "outside", "too_few_runs"):
+        if s[name]:
+            print(f"  {name.replace('_', ' ')}: {', '.join(s[name])}")
+    print(f"  {'task':<40} {'stratum':<15} {'n':>3} {'c':>3} {'pass@k':>7} {'pass^k':>7}")
+    for task, r in sorted(s["tasks"].items()):
+        at = "n/a" if r["pass_at_k"] is None else f"{r['pass_at_k']:.3f}"
+        hat = "n/a" if r["pass_hat_k"] is None else f"{r['pass_hat_k']:.3f}"
+        pending = f"  ({r['pending']} pending judge)" if r["pending"] else ""
+        print(f"  {task:<40} {str(r['stratum']):<15} {r['n']:>3} {r['c']:>3} {at:>7} {hat:>7}{pending}")
+    for name, g in [*s["strata"].items(), ("launch scenarios", s["launch"]), ("all", s["all"])]:
+        if g:
+            print(f"  {name:<18} {g['tasks']:>3} tasks  pass^k {_ci(g['pass_hat_k'])}  sweep mean {_ci(g['sweep_mean'])}")
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="python -m eval.harness", description=__doc__.split("\n\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    m = sub.add_parser("manifest", help="write the manifest from the task files")
+    m.add_argument("targets", nargs="+", type=Path)
+    m.add_argument("--out", type=Path, default=MANIFEST)
+    sub.add_parser("check", help="does the manifest still match its task files?")
+    c = sub.add_parser("command", help="the run.py command for the golden set")
+    c.add_argument("--arm", required=True)
+    c.add_argument("--sweeps", type=int, required=True)
+    c.add_argument("--set", dest="overrides", nargs="+", default=[])
+    r = sub.add_parser("results", help="one arm, per task and per stratum")
+    r.add_argument("arm")
+    r.add_argument("--k", type=int, default=3)
+    r.add_argument("--json", action="store_true")
+    r.add_argument("--all-tasks", action="store_true", help="every task in the arm, not only the manifest's")
+    d = sub.add_parser("compare", help="the gain of one arm over another, per stratum")
+    d.add_argument("after")
+    d.add_argument("before")
+    d.add_argument("--k", type=int, default=3)
+    args = p.parse_args(argv)
+
+    if args.cmd == "manifest":
+        try:
+            data = build_manifest(args.targets)
+        except ManifestError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        out = ROOT / args.out
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+        print(f"{args.out}: {len(data['tasks'])} tasks, {strata_count(data)}")
+        return 0
+    if args.cmd == "check":
+        manifest = load_manifest()
+        problems = manifest_problems(manifest)
+        print("\n".join(problems) if problems else f"ok: {len(manifest['tasks'])} tasks, {strata_count(manifest)}")
+        return 1 if problems else 0
+    if args.cmd == "command":
+        print(" ".join(command(load_manifest(), args.arm, args.sweeps, args.overrides)))
+        return 0
+    if args.cmd == "results":
+        manifest = None if args.all_tasks else load_manifest()
+        s = summary(args.arm, args.k, manifest)
+        if args.json:
+            print(json.dumps(s, indent=2, default=str))
+        else:
+            _print_summary(s)
+        return 0
+    if args.cmd == "compare":
+        d = compare(args.after, args.before, args.k, load_manifest())
+        print(f"{d['after']} over {d['before']} (k = {d['k']}){'' if d['same_commit'] else ', NOT on the same commits'}")
+        for name, g in [("all", d["all"]), ("launch scenarios", d["launch"]), *d["strata"].items()]:
+            if g:
+                flag = "  REGRESSED" if g["regressed"] else ""
+                print(f"  {name:<18} gain {g['gain']:+.3f} [{g['low']:+.3f}, {g['high']:+.3f}]{flag}")
+        print(f"  ships only if no stratum regresses: {'no, ' + ', '.join(d['regressed']) if d['regressed'] else 'none regressed'}")
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
