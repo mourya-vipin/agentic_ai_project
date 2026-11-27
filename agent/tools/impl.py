@@ -104,7 +104,11 @@ def directory_get_employee(args, ctx, key):
                                  f"one they mean, by team or manager. They are: {listed}{more}.")
         found = directory.search_employees(name, limit=NAME_MATCHES)
         if len(found) == 1:
-            return _person_view(found[0])
+            # a part of a name or a misspelling is a guess, even with one match (launch scenario 11): say who it may be
+            p = found[0]
+            raise PermanentError(f"No one is named exactly {name!r}. The one name that contains it is {_who(p)}. If "
+                                 f"that is the person, call again with employee_id {p['id']}; if you are not sure, ask "
+                                 "the requester.")
         if not found:
             raise PermanentError(f"No one is named {name!r}, and no name contains it. Check the spelling with the "
                                  "requester, or call again with an employee_id or email.")

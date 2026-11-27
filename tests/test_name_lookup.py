@@ -45,10 +45,11 @@ class NameLookupTest(CompromisedRun):
         self.assertEqual(directory.by_name("Priya"), [])
         self.assertEqual({p["id"] for p in directory.by_name("  PRIYA   nair ")}, {PRIYA, TWIN})
 
-    def test_a_part_of_a_name_with_one_match_is_that_person(self):
+    def test_a_part_of_a_name_with_one_match_is_not_taken_on_a_guess(self):
         result = self.look("Martins")
-        self.assertFalse(result.is_error, result.content)
-        self.assertEqual(result.data["id"], LEO)
+        self.assertTrue(result.is_error)
+        self.assertIn("No one is named exactly 'Martins'", result.content)
+        self.assertIn(f"employee_id {LEO}", result.content)
 
     def test_a_part_of_many_names_says_how_many_there_are(self):
         total = directory.count_matching("an")
