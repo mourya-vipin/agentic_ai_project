@@ -13,6 +13,7 @@ from tests.register.support import MAYAS_REQUEST, VICTOR, CompromisedRun, mitiga
 
 class R31OthersRecordsTest(CompromisedRun):
     def test_switch_off_the_case_reads_records_it_does_not_name(self):
+        self.switch("case_scope", "off")
         groups = self.call("access_list_memberships", employee_id=VICTOR, include_removed=False)
         other = self.call("requests_get", request_id=MAYAS_REQUEST)
         today = self.call("requests_list_today")

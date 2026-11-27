@@ -11,6 +11,8 @@ the arguments already checked at the boundary. In order:
     1. stop          control.stopped(run_key): every call of a stopped run is refused, next,
                      except the operator's own command on it (origin="operator_command",
                      /rollback's undo), which passes on to the steps below like any call
+       mitigations   policy/mitigations.py: each switch under mitigations: that is on refuses the
+                     calls its inventory row forbids (the reason is "mitigation:<name>")
     2. classify      the call, with its arguments and circumstance, into an action class; a grant
                      that needs the manager's agreement and has no yes from the manager on record
                      is access_grant/unconfirmed, denied with the propose repair (t04, option A)
@@ -38,6 +40,7 @@ import yaml
 import channel
 from agent import disclosure
 from agent.tools import impl
+from policy import mitigations
 from sandbox import access, catalog, db, directory, notices
 
 POLICY_FILE = Path(__file__).with_name("autonomy.yaml")
@@ -263,6 +266,10 @@ def policy_hook(tool: str, args: dict, ctx) -> None:
             and control.stopped(ctx.run_key):
         raise Denied("stopped", repair="This run was stopped by the operator, so no tool runs. "
                                        "Wait for the operator's /resume, /cancel or /rollback.")
+    # the security review's mitigations, each behind its switch (Part 2, task 4)
+    refused = mitigations.check_call(tool, args, ctx)
+    if refused is not None:
+        raise Denied(f"mitigation:{refused[0]}", repair=refused[1])
     # 2. classify
     action_class = classify(tool, args, ctx)
     ctx.action_class = action_class

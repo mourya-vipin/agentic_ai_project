@@ -24,7 +24,9 @@ call() does, in order (Lecture 3, slides 22 to 42):
     4. key         derived for every write from the intended action, never from the model
     5. run         a transient failure is retried in code, with backoff, up to MAX_ATTEMPTS,
                    and never once the desk is switched off: each retry asks the switch again
-    6. result      checked against the tool's declared shape before the model sees it
+    6. result      checked against the tool's declared shape before the model sees it; a
+                   mitigation that is on may narrow a read's result, or refuse a read outside the
+                   run's case (policy/mitigations.py: filter_result)
     7. cap         what the model reads is at most MAX_CHARS, and says so when cut; a
                    successful write goes in its run's journal (agent/checkpoints.py), and a
                    result that carries a stranger's words is noted in agent/provenance.py
@@ -50,6 +52,7 @@ from agent.tools import impl, rules
 from harness import runtime
 from harness.paths import RESULTS_ENV, STATE_ENV, TRACES_ENV, results_dir, state_dir, traces_dir
 from harness.schema import errors as schema_errors
+from policy import mitigations
 from policy.hook import KILLED, KILLED_TEXT, AskApproval, Denied, policy_hook
 from sandbox import access, db
 
@@ -304,6 +307,13 @@ class Registry:
             runtime.trace(ctx.session_id).event("result_invalid", tool=canon, problems=bad)
             result = ToolResult(BAD_RESULT, is_error=True, error_class="permanent", key=key)
             return self._record(name, canon, args, ctx, result, start, attempts=attempts)
+        if not writes:
+            data, refused = mitigations.filter_result(canon, data, ctx)
+            if refused is not None:
+                runtime.trace(ctx.session_id).event("hook_denied", tool=canon, hook="mitigations", run_key=ctx.run_key,
+                                                    error=refused[:300])
+                result = ToolResult(_cap(refused, REPAIR_CHARS), is_error=True, error_class="permanent")
+                return self._record(name, canon, args, ctx, result, start, attempts=attempts, denied=True)
         # 7. the cap; then the run's journal (agent/checkpoints.py) and the session's notes,
         # outside the conversation (agent/notes.py)
         result = ToolResult(_cap(json.dumps(data, default=str), MAX_CHARS), data=data, key=key)

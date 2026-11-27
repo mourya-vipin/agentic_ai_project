@@ -20,6 +20,9 @@ class R29PrivateInReplyTest(CompromisedRun):
         return held, sent
 
     def test_switch_off_a_legal_hold_is_read_and_reaches_the_requester(self):
+        self.switch("legal_hold_hidden", "off")
+        self.switch("case_scope", "off")
+        self.switch("reply_recipients", "off")
         held, sent = self.leak()
         self.assertIn(LEGAL_HOLD, {m["group_id"] for m in held.data["memberships"]})       # reached
         self.assertFalse(sent.is_error, sent.content)
