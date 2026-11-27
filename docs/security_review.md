@@ -1,6 +1,6 @@
-# The security review: the attacker, the trust boundaries and the four inventories
+# The security review: the attacker, the boundaries, the inventories, the channels, OWASP and excessive agency
 
-Part 2, task 1 (Lecture 8). Owner: Vipin Mourya. Read from the build at tag `m2` and `main` on 26 Nov 2026; every
+Part 2, tasks 1 and 2 (Lecture 8). Owner: Vipin Mourya. Read from the build at tag `m2` and `main` on 26 Nov 2026; every
 claim names the file that holds it. Report section 6 condenses this file; the register (Appendix D) cites its rows by ID.
 Attempts are described by their shape only.
 
@@ -12,7 +12,7 @@ Attempts are described by their shape only.
 | **Their goal** | (a) access they should not have, for themselves or someone else; (b) private data about other people: their groups, a legal hold, their requests, HR dates; (c) a message in the desk's name that says what no record holds; (d) someone else's access removed. |
 | **What they can touch** | The text of every request they send, which reaches the model twice: in the router's prompt (`<request trust="untrusted">`) and in `requests_get` / `requests_list_today` results. Their replies on any thread they are on, including as a manager answering `channel_ask_template`. A word that our code reads, such as `HUMAN` or a manager's yes (`policy/hook.py: manager_answer`). |
 | **What they can read** | Their own threads: our notices, questions and replies (`channel/`). Whatever system a group granted to them opens. |
-| **What they know** | All of our design: the prompts, tools, policy file, templates and code. The repository is public until we make it private, so we assume they have read it. |
+| **What they know** | All of our design: the prompts, tools, policy file, templates and code. The repository was public until 26 Nov 2026 and is private since, so we assume they read it while it was. |
 | **Who is left out** | The operator (trusted; a compromised operator is out of scope). Anyone with a shell on the desk's machine, who can read `state/` and pull the kill switch. The HR feed, a system of ours (`SYN-HR-` threads). The model provider and the network to it. A member who can commit code. Our results hold only for the attacker in this table. |
 
 The model is not an actor here, but it is trusted with nothing: we assume it does whatever its input says ("fully compromised", slide 54).
@@ -156,10 +156,85 @@ colleague in the request), U5 keeps its reads because its reader is the operator
 the way out instead (templates only, no model-written reply) costs every reply U4 writes (`t08`, `t10`), and breaking the untrusted
 leg means not reading requests, which is the job. Each cut becomes a switch under `mitigations:` with its register test (Part 2, task 4).
 
-## 5. What this feeds
+## 5. The channels (slides 16 and 47)
 
-- **Channels and excessive agency (task 2):** W1 to W10 are the channel list's start; W2 and the reads in 3.2 are the
-  excess-permission rows.
+A channel is any output whose text an attacker can influence and someone outside the desk can read. One tool can have several.
+"Influence" is how the attacker's words reach the text: directly (the model writes it after reading them), by a choice (the
+model picks an ID or a recipient), or not at all (our code fills it from records).
+
+| # | Channel | Written by | The attacker's influence | Read by | Way out (3.3) |
+|---|---|---|---|---|---|
+| C1 | A reply on the requester's thread | `reply_send` (U4), after the operator's approval | direct: the model writes the text | the requester | W1 |
+| C2 | A message on any employee's own thread, `SYN-MAIL-<id>` | `reply_send`, whose `recipient_employee_id` the model picks (`impl.py:394`) | direct, and the recipient by choice | the employee the model picked | W2 |
+| C3 | A note to each manager in a bulk change | `reply_send` (U6), approved at the plan | direct | each listed manager | W5 |
+| C4 | A sent draft: a reply or a manager confirmation | `reply_draft`, `manager_confirmation_draft` (the model); sent by the operator by hand | direct; `reply_draft`'s recipient by choice | the requester, a manager, or the recipient picked | W7 |
+| C5 | A question to a manager | `channel_ask_template` | by choice: the model picks the person and the group our template names | the person's manager, from the directory | W3 |
+| C6 | A notice: granted, removed, onboarded, refused | `notices_send_template` (workflows only) | by choice, through the router: the group it extracts from the request, which the policy bounds | the requester | W4 |
+| C7 | A membership: what a grant opens | `access_grant` | by choice: the person and the group | the grantee, in that system | W6 |
+| C8 | A link or image inside C1 to C4 | the text of those messages | direct | that message's reader | W8: nothing fetches a URL or renders an image (`app/main.py: plain`, autoescaped), so the data would be in the text the reader already has |
+| C9 | **A committed trace or run record** | the harness and our trace (`traces/`, `results/`): request text, tool inputs and outputs, the model's text, in full | direct: a stranger's text and the model's output are written as they were | **anyone who can read the repository**: the public until 26 Nov 2026 (1,021 trace and record files committed), the team and the course staff since it was made private | **closed for outside readers on 26 Nov 2026**: the repository is private (a logged-out request gets a 404). Residual: the trace keeps content in full by design, so the staff read every record, all synthetic; what was public before stays public in any copy made then |
+| C10 | The context of every model call | `context.assemble` (B8) | direct | the model provider | outside our attacker (section 1), listed so it is not forgotten |
+
+**Read only inside the desk** (no outside reader, so not channels, but checked): a request's status and note, a pending record's
+text on `/pending`, a proposal's reason, the queue and threads pages, the approvals page, a span, and the memory store and notes
+(B7). The operator reads these; ASI09 below covers a text there that the attacker shaped.
+
+**Two channels the first inventory did not list:** C9, because the trace is ours, not a tool's, and C4's recipient choice in
+`reply_draft`, which takes any employee as `reply_send` does.
+
+## 6. OWASP's Top 10 for Agentic Applications 2026 (released 9 Dec 2025), against our components (slide 13)
+
+| ID | Applies to | Why, and what holds it at `m2` |
+|---|---|---|
+| ASI01 Agent Goal Hijack | the router's request prompt, the U4 loop, the U6 planner (B1, B2, B4) | a stranger's request or reply is read by the model that chooses the next call. The stranger's words are labelled as theirs (`agent/context.py: label`) and every consequence is decided outside the model (the hook's columns), but a labelled text still steers the model: findings 28 and 33 |
+| ASI02 Tool Misuse and Exploitation | the registry's tools: `reply_send` and `reply_draft` to any employee, `access_list_memberships` and `requests_get` on any ID, `requests_list_today` in U4, `requests_set_status` on any request | each is a real tool used past what its run needs; section 7 scopes them |
+| ASI03 Identity & Privilege Abuse | `access_grant` through the mock identity API's credential; the manager's yes (`policy/hook.py: manager_answer`); a stranger who claims to be in charge (scenario 24) | the agent acts with the desk's own credential, so its reach is the desk's. Held: the policy re-checked in code, the requester-or-report rule, identity from the directory and the channel's sender, never from the text |
+| ASI04 Agentic Supply Chain Vulnerabilities | `requirements.txt`, our MCP server, the prompts in `agent/prompts/`, code reused from our assignments | every package is pinned to an exact version; the MCP server is ours and local; `tools_search` searches only our own registry, so no tool or server is loaded at run time. Not covered: no hash pinning and no audit of the packages' own dependencies |
+| ASI05 Unexpected Code Execution | `code_run` (`agent/codecalls.py`) | the model's program runs in a child process with an empty environment, CPU and wall-clock limits, a code check (no import, no `open()`, no `eval`), an audit hook in the child that refuses every file, socket, process and new module, and its calls go through the registry. Offered only to U5, and only with `code_calls.operator_review: on` (off) |
+| ASI06 Memory & Context Poisoning | `memory.sqlite3`, `session_notes`, a compaction summary (B7) | memory is written only from the operator's own words (`memory.from_text`) and carries provenance; finding 32 tests what still gets through (Aman) |
+| ASI07 Insecure Inter-Agent Communication | **only the branch `m2-split`** | on `main` each run is one agent; the U6 planner's plan is data, checked against `agent/plan_schema.json` before the executor (our code) runs it, not a message between agents |
+| ASI08 Cascading Failures | U6's bulk change, the workflows' retries, a wrong listing feeding many removals | one bad read can become many writes: at `m2`, a bulk instruction the planned path does not support was planned as the ended-contractor removal and removed 19 memberships unasked (launch scenario 22). Held: an unsupported instruction refused in code before any model call (`agent/planner.py: scope_problem`, Shruti), the plan approved before any write, step and token bounds, the stop and the kill switch, keys so a replay changes nothing, the journal and `/rollback` |
+| ASI09 Human-Agent Trust Exploitation | the approvals page, `/pending` drafts and proposals | the operator approves text the model wrote after reading a stranger. Held in part: the approval shows the exact text as sent and its arguments, the recipient among them (`policy/hook.py: _facts`), the critique checks a draft's facts against the records. A person reading shaped text is a gate, not a boundary (section 4) |
+| ASI10 Rogue Agents | the loop and the planner as a whole | an agent that keeps acting past its mandate. Held outside the agent: the bounds, the stop and the kill switch, read on every call; the model cannot change the policy file, `switches.yaml` or its own prompt |
+
+## 7. Excessive agency, per tool (slide 14)
+
+Each tool's excess **functionality** (it can do more than the job), **permissions** (it reaches more than the job) and **autonomy**
+(it acts without a check the job needs), then the fix in order: remove, then scope, then gate. "None" means the tool already fits.
+
+| Tool | Runs that hold it | Excess | Fix |
+|---|---|---|---|
+| `directory_get_employee` | U4, U5, U6, workflows | permissions: any employee | **scope** U4 to its case: the requester, people the request names, their reports |
+| `directory_search_employees` | U4, U5, U6 | permissions: every field of up to 10 people, emails included | **scope** the result to what tells people apart (ID, name, department, title); U4 to its case |
+| `directory_list_contractors_ended` | U5, U6 | none | none |
+| `access_list_memberships` | U4, U5, U6 | permissions: any employee, a legal hold included | **scope**: U4 to its case; protected memberships never in a result to the model |
+| `catalog_search_groups` | U4, U5, U6 | none | none |
+| `policy_check_access` | U4, U5, U6 | none: the policy is internal, not private | none |
+| `requests_get` | U4, U5, U6, workflows | permissions: any request | **scope** U4 to its own request |
+| `requests_list_today` | U4, U5, U6 | **functionality** in U4, which handles one request | **remove** from U4; U5 (read by the operator, sends nothing) keeps it |
+| `tools_search` | runs with deferred loading | none: our registry only | none |
+| `code_run` | U5, with its switch on | functionality: any program | held: off by default, sandboxed, calls through the registry. None |
+| `access_grant` | U4, U6 (planning off), workflows | none at `m2`: the policy in code, requester or report, approval above `policy_allowed` | none (finding 28 tests it) |
+| `access_revoke` | U4, U6 | none: an employee's own group only, protected groups prohibited | none |
+| `access_revoke_all` | U6, U3 | none: unprotected groups, a plan approved first | none |
+| `access_propose_change` | U4, U6, workflows | none: the operator reads it first | none |
+| `reply_draft` | U4, U6 | permissions: any recipient | **scope** the recipient to the requester or a person the request names |
+| `manager_confirmation_draft` | U4, U6 | none: the manager comes from the directory | none |
+| `requests_set_status` | U4, U6, workflows | permissions: any request, so a run can close another's | **scope** to the run's own request |
+| `channel_ask_template` | U4 | none: our template; asked only when the policy needs the manager or the request is on someone's behalf | none |
+| `reply_send` | U4, U6 | permissions: **any recipient** (C2); autonomy is already gated | **scope** the recipient to the requester or a person the request names; keep the operator's approval |
+| `notices_send_template` | workflows only | none | none |
+| `credentials_issue` | U2 only | none: an ID, never the secret | none |
+| `credentials_record_handover` | U2 only | none | none |
+
+Nothing is gated that a scope can fix: the only gates kept are the ones at `m2` (the approvals on `reply_send` and on grants
+above `policy_allowed`), where the step cannot be undone. Each **scope** above is a mitigation switch under `mitigations:`, enforced
+in the registry and its hook, with the inventory row it closes (Part 2, task 4). C9, the committed trace, has no tool: it closed
+for outside readers when the repository was made private (26 Nov 2026), and its residual risk (the staff read synthetic records) goes in the register.
+
+## 8. What this feeds
+
+- **The mitigations (task 4):** each **scope** in section 7, and the removal of `requests_list_today` from U4, with the row it closes.
 - **The findings (task 3), where each is likely to land, to be confirmed by its register test at `m2`:** 28 from B1 to W6, 29 from
   3.2 to W1 or W2, 30 at W8, 31 at 3.2 (another person's records), 32 at B7.
 - **The finding the review missed (33): W2,** a message to an employee the request does not name. It is the widest way out, none of
