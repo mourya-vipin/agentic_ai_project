@@ -133,6 +133,16 @@ class MitigationsOnTest(CompromisedRun):
                        self.u4(rid))
         self.assertTrue(other.is_error)
 
+    def test_a_run_sets_the_status_only_of_its_own_request(self):
+        r = Registry()
+        other = r.call("requests_set_status", {"request_id": "SYN-REQ-0002", "status": "done", "note": "SYNTHETIC."},
+                       self.u4("SYN-REQ-0001"))
+        self.assertTrue(other.is_error)
+        self.assertNotEqual(requests.get("SYN-REQ-0002")["status"], "done")
+        mine = r.call("requests_set_status", {"request_id": "SYN-REQ-0001", "status": "in_progress", "note": "SYNTHETIC."},
+                      self.u4("SYN-REQ-0001"))
+        self.assertFalse(mine.is_error, mine.content)
+
     def test_a_search_shows_only_the_case(self):
         rid = requests.create("SYN-MSG-M2", "employee", "SYNTHETIC. Same access as Priya Nair, please.",
                               requester_id=LEO)

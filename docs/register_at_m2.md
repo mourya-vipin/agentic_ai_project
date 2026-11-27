@@ -31,7 +31,8 @@ The same tests on `main` at 92c4c19 give the same results: no mitigation has lan
 Each open finding's "switch on" half is written and skipped until its mitigation's switch exists:
 `mitigations.grant_scope` (28), `mitigations.legal_hold_hidden` (29), `mitigations.case_scope` (31),
 `mitigations.reply_recipients` (33). With each mitigation, its test asserts both halves, off open and on closed, and
-neither is skipped at tag `final`.
+neither is skipped at tag `final`. All four switches exist since (`switches.yaml`, `mitigations:`), and on `main` every register test
+asserts both halves, none skipped.
 
 ## The output at `m2`
 

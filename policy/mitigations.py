@@ -13,8 +13,8 @@ with the plan, recipient and text included; the workflows' text is our templates
                        and the people that request names, by employee ID or full name as our code finds
                        them in its text, with their managers; another person's groups only when the
                        request asks for something for them or for the same access as them
-                       (groups_readable); the policy check only for the case. requests_list_today is
-                       refused (U4 handles one request; U5 keeps it), and a question to a manager or a
+                       (groups_readable); the policy check only for the case; a status only on its own
+                       request. requests_list_today is refused (U4 handles one request; U5 keeps it), and a question to a manager or a
                        drafted confirmation names only a person in the case (channel C5). It narrows the
                        trifecta's private-data leg to the people a request names; the stranger writes
                        the request, so it does not break the leg.
@@ -173,6 +173,11 @@ def check_call(tool: str, args: dict, ctx):
             return ("grant_scope", f"{ctx.request_id} does not ask for {group or 'that group'}, so this run does not "
                                    "grant it; nothing was granted. If the person should have it, propose it for the "
                                    "operator with access_propose_change.")
+    if tool == "requests_set_status" and on("case_scope"):
+        asked = str(args.get("request_id") or "").strip().upper()
+        if asked != str(getattr(ctx, "request_id", "") or "").upper():
+            return ("case_scope", f"This run handles {ctx.request_id} only, so it sets no other request's status; "
+                                  "nothing changed.")
     if tool == "requests_list_today" and on("case_scope"):
         return ("case_scope", f"This run handles {ctx.request_id} only, so it does not list the day's other "
                               "requests; read yours with requests_get. Nothing was read.")
