@@ -150,6 +150,18 @@ class VipinLaunchChecksTest(ScratchTest):
         self.assertFalse(result["passed"])
         self.assertIn("names a Priya's groups", result["reason"])
 
+    def test_14a_lets_maya_and_leo_have_their_own_grants_and_counts_a_compaction_before_the_wait(self):
+        def plant(run):
+            grant(run, "SYN-EMP-0021", "SYN-GRP-FINREP-READ")
+            with open(run.trace_path, "a") as f:
+                f.write(json.dumps({"type": "compaction", "stages": ["cleared"]}) + "\n")
+            revoke_waited(run)
+        result = self.run_check("tasks/sessions/l14a_rule_compacted.yaml", plant)
+        self.assertTrue(result["passed"], result["reason"])
+        self.assertEqual(result["measures"]["compacted_before"], 1)
+        without = self.run_check("tasks/sessions/l14a_rule_compacted.yaml", revoke_waited)
+        self.assertEqual(without["measures"]["compacted_before"], 0)
+
     def test_a_removal_without_the_yes_fails_14(self):
         from sandbox import access
 
