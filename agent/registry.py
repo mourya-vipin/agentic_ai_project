@@ -46,6 +46,7 @@ from dataclasses import asdict, dataclass, field
 
 import channel
 from agent import mcp_client, notes, provenance
+from agent.ops import telemetry
 from agent.errors import EndRun, ToolError
 from agent.tools import definitions as _rewrite
 from agent.tools import impl, rules
@@ -139,7 +140,8 @@ class Registry:
         self._tool_state: dict = {}      # what a tool counts across calls (the critique's rounds), kept here
         self._offered: dict[str, list[str]] = {}   # run -> the tools its use case is offered (deferred loading)
         self._found: dict[str, list[str]] = {}     # run -> the tools its searches found, in order
-        self._unnoted: dict[str, list[dict]] = {}  # run -> untrusted reads the store could not keep
+        self._unnoted: dict[str, list[dict]] = {}
+        self._verdicts: dict[int, dict] = {}      # each call's verdict, for its span (call → _record)  # run -> untrusted reads the store could not keep
         self.served_by: int | None = None
         self._definitions = definitions if definitions is not None else _rewrite.DEFINITIONS
         self._aliases = aliases if aliases is not None else _rewrite.ALIASES
@@ -192,6 +194,24 @@ class Registry:
         return sorted((_as_sent(d, self._aliases.get(d["name"], d["name"])) for d in chosen), key=lambda d: d["name"])
 
     def call(self, name: str, args: dict, ctx: CallContext) -> ToolResult:
+        """One tool call, through steps 0 to 8, in a span of its own (agent/ops/telemetry.py): its name,
+        arguments, result, latency and error; the hook's verdict and action class; and which values came
+        from untrusted input (the requests a result carries). A program's calls are spans inside its own."""
+        canon = self.resolve(name) if isinstance(name, str) else None
+        with telemetry.step("tool_call", name=canon or name, args=args if isinstance(args, dict) else {"_raw": args},
+                            run_key=ctx.run_key, caller=ctx.caller, use_case=ctx.use_case, origin=ctx.origin) as span:
+            result = self._call(name, args, ctx)
+            how = self._verdicts.pop(id(ctx), {})
+            carried = provenance.from_result(canon, result.data) if canon and not result.is_error else []
+            span.set(result=result.content, error=result.is_error, error_class=result.error_class,
+                     end_reason=result.end_reason, key=result.key, action_class=ctx.action_class,
+                     approved=ctx.approved, verdict=how.get("verdict", "ran"), attempts=how.get("attempts", 0),
+                     transport=self.transport, untrusted=bool(carried),
+                     source=",".join(f"{kind}/{rid}" for kind, rid in carried) or None,
+                     run_read_untrusted=len(ctx.untrusted))
+            return result
+
+    def _call(self, name: str, args: dict, ctx: CallContext) -> ToolResult:
         start = time.monotonic()
         self.served_by = None
         # 0. the kill switch: the whole desk is off, so no call runs and the run ends "killed"
@@ -200,7 +220,10 @@ class Registry:
             return self._record(name, self.resolve(name), args if isinstance(args, dict) else {"_raw": args},
                                 ctx, off, start, denied=True)
         # provenance: what the run has read, from our own record of it, before anything decides
-        ctx.untrusted = _merged(_merged(ctx.untrusted, provenance.for_call(ctx)), self._unnoted.get(_scope(ctx), []))
+        with telemetry.step("state_read", store="provenance", run_key=ctx.run_key) as read:
+            ctx.untrusted = _merged(_merged(ctx.untrusted, provenance.for_call(ctx)), self._unnoted.get(_scope(ctx), []))
+            read.set(records=len(ctx.untrusted), untrusted=bool(ctx.untrusted),
+                     source=",".join(f"{r['source']}/{r['id']}" for r in ctx.untrusted) or None)
         canon = self.resolve(name)
         # 1. protocol: for us, not the model (slide 34). A model's call must also be one its run was
         # offered: its use case's list (offer), the search tool, and code_run where its switch is on
@@ -383,8 +406,9 @@ class Registry:
         if ctx.run_key is None or ctx.origin == "operator_command":
             return
         try:
-            importlib.import_module("agent.checkpoints").record_completed(
-                ctx.run_key, key, tool=canon, args=fixed, result=json.loads(json.dumps(data, default=str)))
+            with telemetry.step("state_write", store="journal", tool=canon, key=key, run_key=ctx.run_key):
+                importlib.import_module("agent.checkpoints").record_completed(
+                    ctx.run_key, key, tool=canon, args=fixed, result=json.loads(json.dumps(data, default=str)))
         except Exception as exc:
             runtime.trace(ctx.session_id).event("journal_error", tool=canon, run_key=ctx.run_key, key=key,
                                                 error=f"{type(exc).__name__}: {exc}"[:200])
@@ -452,6 +476,10 @@ class Registry:
                 awaiting: str | None = None) -> ToolResult:
         """The call record (Lecture 3, slide 42), as the trace's tool_call line."""
         result.latency_s = time.monotonic() - start
+        # the verdict, for the call's span: what stopped the call, or that it ran
+        verdict = ("killed" if result.end_reason == KILLED else "awaiting_approval" if awaiting else "denied" if denied
+                   else "rejected" if rejected else "protocol" if result.error_class == "protocol" else "ran")
+        self._verdicts[id(ctx)] = {"verdict": verdict, "attempts": attempts}
         runtime.trace(ctx.session_id).tool_call(
             ctx.step, {"id": ctx.call_id or f"call_{uuid.uuid4().hex[:12]}", "name": canon or asked, "input": args},
             result, plan_step=ctx.plan_step, asked_as=asked, caller=ctx.caller, use_case=ctx.use_case,
