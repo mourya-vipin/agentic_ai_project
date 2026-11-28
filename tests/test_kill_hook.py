@@ -143,13 +143,13 @@ class KillHookTest(ScratchTest):
 
 
 class KilledRunTest(ScratchTest):
-    """A whole run with the desk switched off, on a fake model: one refused call, then the end."""
+    """A whole run with the desk switched off, on a fake model: the loop ends before its first model call."""
 
     def setUp(self):
         super().setUp()
         runtime.configure()
 
-    def test_the_loop_ends_killed_at_its_first_call_and_does_not_call_again(self):
+    def test_the_loop_ends_killed_before_its_first_model_call(self):
         run_id = f"kill-{uuid.uuid4().hex[:8]}"
         with fixed_run(TASK, run_id, backend="never-stops") as run:     # it calls a tool on every step
             control.kill("operator", "drill")
@@ -157,8 +157,7 @@ class KilledRunTest(ScratchTest):
                                 tools=TOOLS[NONSTANDARD], bound=Bound(), run_key=control.run_key(run_id, 1))
             lines = read_trace(run.trace_path)
         self.assertEqual(out.end_reason, "killed")
-        self.assertEqual([x["type"] for x in lines if x["type"] in ("model_call", "tool_call")],
-                         ["model_call", "tool_call"])
+        self.assertEqual([x["type"] for x in lines if x["type"] in ("model_call", "tool_call")], [])
         self.assertEqual([x["terminal_reason"] for x in lines if x["type"] == "end"], ["killed"])
 
     def test_the_planned_path_ends_killed_with_nothing_written(self):
