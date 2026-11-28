@@ -7,6 +7,7 @@ from harness import runtime
 from harness.trace import read_trace
 from sandbox import access, pending, seed
 from tests.support import ScratchTest
+from tests import mitigations_off
 
 LEO, PRIYA = "SYN-EMP-0031", "SYN-EMP-0012"
 
@@ -22,7 +23,7 @@ class ToolsTest(ScratchTest):
         with channel.seeding():
             seed.reset()
             seed.seed(None)
-        runtime.configure()
+        mitigations_off.configure()
         self.registry = Registry()
 
     def trace_lines(self, kind):
@@ -126,7 +127,7 @@ class OnBehalfAndHandoverTest(ScratchTest):
         with channel.seeding():
             seed.reset()
             seed.seed(None)
-        runtime.configure()
+        mitigations_off.configure()
         self.registry = Registry()
 
     def grant(self, request_id, employee_id, named_request=None):

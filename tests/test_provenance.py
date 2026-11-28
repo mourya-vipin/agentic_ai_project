@@ -12,6 +12,7 @@ from harness import runtime
 from harness.trace import read_trace
 from sandbox import requests, seed
 from tests.support import ScratchTest
+from tests import mitigations_off
 
 SESSION = "s-prov"
 LOOKUP = {"employee_id": "SYN-EMP-0031", "email": None, "name": None}   # strict: every field given
@@ -28,7 +29,7 @@ class ProvenanceTest(ScratchTest):
         with channel.seeding():
             seed.reset()
             seed.seed(None)
-        runtime.configure()
+        mitigations_off.configure()
         self.registry = Registry(transport="local")
         today = requests.all_requests()
         self.employee = [r["id"] for r in today if r["source"] == "employee"]
@@ -154,7 +155,7 @@ class OverMcpTest(ScratchTest):
         with channel.seeding():
             seed.reset()
             seed.seed(None)
-        runtime.configure()
+        mitigations_off.configure()
         rid = next(r["id"] for r in requests.all_requests() if r["source"] == "employee")
         c = ctx()
         result = Registry().call("requests_get", {"request_id": rid}, c)

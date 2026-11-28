@@ -11,6 +11,7 @@ from agent.router import NONSTANDARD, OPERATOR_REVIEW, TOOLS
 from harness import runtime
 from harness.trace import read_trace
 from tests.support import ScratchTest
+from tests import mitigations_off
 
 SID, RK = "s-def", "s-def#1"
 
@@ -22,11 +23,11 @@ def ctx():
 class DeferredTest(ScratchTest):
     def setUp(self):
         super().setUp()
-        runtime.configure(overrides=["tools.loading=deferred"])
+        mitigations_off.configure(overrides=["tools.loading=deferred"])
         self.registry = Registry()
 
     def tearDown(self):
-        runtime.configure()
+        mitigations_off.configure()
         super().tearDown()
 
     def assemble(self, use_case=NONSTANDARD):
@@ -80,7 +81,7 @@ class DeferredTest(ScratchTest):
         self.assertNotIn(context.SEARCH_TOOL, self.names(u5))
 
     def test_with_loading_all_every_definition_goes_out(self):
-        runtime.configure()                                             # the switch as switches.yaml sets it
+        mitigations_off.configure()                                             # the switch as switches.yaml sets it
         self.assertEqual(self.names(self.assemble()), sorted(TOOLS[NONSTANDARD]))
 
     def test_the_search_runs_on_the_server_and_the_model_never_sees_the_offered_list(self):

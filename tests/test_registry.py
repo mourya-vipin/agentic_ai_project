@@ -12,6 +12,7 @@ from harness import runtime
 from harness.trace import read_trace
 from sandbox import access, seed
 from tests.support import ScratchTest
+from tests import mitigations_off
 
 LEO = "SYN-EMP-0031"
 GRANT = {"employee_id": LEO, "group_id": "SYN-GRP-FINREP-READ", "request_id": "SYN-REQ-0005"}
@@ -28,7 +29,7 @@ class RegistryTest(ScratchTest):
         with channel.seeding():
             seed.reset()
             seed.seed(None)
-        runtime.configure()
+        mitigations_off.configure()
         self.registry = Registry()
         self._sleep = mock.patch.object(reg.time, "sleep")     # the backoff, without waiting
         self.slept = self._sleep.start()
