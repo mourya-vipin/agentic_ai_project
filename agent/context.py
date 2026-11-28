@@ -21,7 +21,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from agent import spend
+from agent import memory, spend
 from agent.ops import telemetry
 from harness import runtime
 
@@ -256,18 +256,26 @@ def compact(messages: list[dict], *, session_id: str, run_key: str | None, summa
     if cleared != messages:
         stages.append("cleared")
         messages = cleared
+    summary_by = None
     if tokens(messages) > past and cut > 1:
         older = messages[1:cut]
-        summary = (summarize or (lambda text: _summarize_with_model(session_id, text)))(_transcript(older))
         task = messages[0]
         head = task["content"] if isinstance(task["content"], str) else _transcript([task])
-        merged = {"role": "user", "content": f"{head}\n\n[Summary of the earlier steps, written by a model call to save "
-                                             f"room; the request above is as it was given]\n{summary}"}
+        # finding 32 (mitigations.memory_hardening, Aman Panigrahi): in a run that read outside text,
+        # our code builds the summary from the calls' names and IDs; no model writes it
+        by_code = memory.summary_by_code(older, session_id=session_id, run_key=run_key)
+        if by_code is not None:
+            merged, summary_by = {"role": "user", "content": f"{head}\n\n{by_code}"}, "code"
+        else:
+            summary = (summarize or (lambda text: _summarize_with_model(session_id, text)))(_transcript(older))
+            merged = {"role": "user", "content": f"{head}\n\n[Summary of the earlier steps, written by a model call to "
+                                                 f"save room; the request above is as it was given]\n{summary}"}
+            summary_by = "model"
         messages = [merged] + messages[cut:]
         stages.append("summarized")
     if stages:
         trace.event("compaction", run_key=run_key, stages=stages, tokens_before=before, tokens_after=tokens(messages),
-                    threshold=past, kept_steps=KEEP_STEPS)
+                    threshold=past, kept_steps=KEEP_STEPS, **({"summary_by": summary_by} if summary_by else {}))
     return messages, stages
 
 

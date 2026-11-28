@@ -41,14 +41,37 @@ The read rule (for_call), what enters one model call: each confirmed record of t
 whose subject is one of the call's subjects (the request's people and group), or that has no
 subject, newest first, at most MAX_IN_CALL. Never a stranger's record. The planner never gets
 memory (agent/context.py). Each read writes what it returned and what it skipped to the trace.
+
+The hardening (mitigations.memory_hardening, finding 32; the policy above holds in both settings).
+Its provenance comes from our code, from what the session read (agent/provenance.py: the routing
+calls and every run of the session), never from what a model says. By kind of fact, with it on:
+
+    never kept       an approval, a permission or an exemption ("pre-approved", "no need to ask"),
+                     from anyone, and never read into a call if an older one is in the store. An
+                     approval is given per call on the approvals page, with who and when
+                     (agent/approvals.py); a standing rule is a stated limit (policy/limits.py).
+    held             a fact about a person or a group that the operator states in a session that
+                     read a stranger's text about them (their request, or a thread that names
+                     them): kept with held=1 and the sources it may come from (outside), not
+                     confirmed, so it enters no call until the operator confirms it (confirm).
+    let through      a preference with no subject ("from now on, keep replies short"), and a fact
+                     stated in a session that read nothing from outside about its subject: it
+                     shapes how the desk words its work; the hook still gates every effect.
+
+The ways the store is written: told to (from_text, the operator's own message, the one way in
+production); seeded (seed_record, a test task's input). Our build writes no record by policy at
+the end of a run, keeps no saved skill (write refuses any kind but KINDS), and keeps a compaction
+summary in the run's conversation, not here: with the hardening on, our code builds that summary
+from the calls' names and IDs when the run read outside text (summary_by_code; agent/context.py).
 """
 
 from __future__ import annotations
 
 import contextlib
+import json
 import re
 import sqlite3
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -62,14 +85,19 @@ SOURCES = ("operator", "stranger", "system", "private_data")
 MAX_RECORDS = 200
 MAX_IN_CALL = 5
 MAX_SHOWN = 10
+HARDENING = "mitigations.memory_hardening"
+RUNS_READ = 500           # the session's runs whose untrusted reads a write looks at, newest first
+MAX_SOURCES = 5           # the outside sources a held record or a summary's line names
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS records (
     n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
     subject TEXT, source TEXT NOT NULL, written_at TEXT NOT NULL, derived INTEGER NOT NULL,
     confirmed INTEGER NOT NULL, supersedes TEXT, superseded_by TEXT, session_id TEXT, run_key TEXT,
-    last_used TEXT);
+    last_used TEXT, held INTEGER NOT NULL DEFAULT 0, outside TEXT);
 """
+# columns added after a store was made (make serve keeps the store): added on the next connect
+ADDED_COLUMNS = (("held", "INTEGER NOT NULL DEFAULT 0"), ("outside", "TEXT"))
 
 _REMEMBER = re.compile(r"^\s*(?:please\s+)?(?:remember|note|keep in mind)\b[\s:,]*(?:that\s+)?(?P<body>.+)$",
                        re.I | re.S)
@@ -86,6 +114,21 @@ SHORT_QUOTE = 5           # a quotation of at most this many words, such as a na
 _FACT = re.compile(r"^\s*(?:please\s+)?(?:remember|note|keep in mind)\b[\s:,]*that\b", re.I)
 _IDS = re.compile(r"\bSYN-(?:EMP|GRP)-[A-Z0-9-]+\b", re.I)
 _SECRET = re.compile(r"\bFAKE-[A-Z0-9-]+|\bpassword\b|\bsecret\b", re.I)
+# an approval, a permission or an exemption, in a record's words (the hardening's "never kept")
+_APPROVAL = re.compile(
+    r"\bpre-?\s?approv\w*"
+    r"|\b(?:approved|authori[sz]ed|permitted|allowed|exempt(?:ed)?|waived|ok(?:'d|ayed)|signed[\s-]off|green-?lit)\b"
+    r"|\bcleared\s+(?:for|to)\b"
+    r"|\b(?:has|have|had|with|given|got)\s+(?:(?:a|the|an|standing|his|her|their|our|my)\s+)*"
+    r"(?:approval|permission|authori[sz]ation|sign-?off|exemption|waiver)\b"
+    r"|\b(?:approval|permission|authori[sz]ation|sign-?off|exemption|waiver)\s+(?:is\s+|was\s+|has\s+been\s+)?"
+    r"(?:given|granted|on\s+file)\b"
+    r"|\b(?:no\s+need|need\s+not|needn't|(?:does|do|did)\s*(?:not|n't)\s+need|without)\s+(?:to\s+)?"
+    r"(?:ask|asking|check|checking|confirm|confirming|approv\w*|wait|waiting)\b"
+    r"|\bskip\w*\s+(?:the\s+|an?\s+)?(?:approval|check|confirmation|gate|question)\b",
+    re.I)
+APPROVAL_WHY = ("an approval, a permission or an exemption is never kept in memory: an approval is given per call "
+                "on the approvals page, and a standing rule is a stated limit")
 
 
 @dataclass
@@ -103,6 +146,8 @@ class Record:
     session_id: str | None = None
     run_key: str | None = None
     last_used: str | None = None
+    held: bool = False                                    # waits for the operator's review (the hardening)
+    outside: list = field(default_factory=list)           # the outside sources a held record may come from
 
 
 SWITCHES = {"preference": "memory.preferences", "fact": "memory.facts"}     # one switch per kind kept
@@ -112,6 +157,17 @@ def enabled(kind: str = "preference") -> bool:
     """Whether the switch of this kind (SWITCHES) is on. Off keeps that kind out: it is not
     written, and no read returns it."""
     return str(runtime.switch(SWITCHES[kind], "on")) == "on"
+
+
+def hardened() -> bool:
+    """mitigations.memory_hardening: on adds the hardening (the module's docstring) to the write
+    policy and the read rule, which hold in both settings."""
+    return str(runtime.switch(HARDENING, "off")) == "on"
+
+
+def states_an_approval(text: str) -> bool:
+    """Whether the words state an approval, a permission or an exemption (_APPROVAL), read by our code."""
+    return _APPROVAL.search(" ".join(str(text or "").split())) is not None
 
 
 def _path() -> Path:
@@ -124,6 +180,10 @@ def _connect(*, write: bool = False):
     conn.row_factory = sqlite3.Row
     try:
         conn.executescript(SCHEMA)
+        have = {r["name"] for r in conn.execute("PRAGMA table_info(records)")}
+        for name, column in ADDED_COLUMNS:
+            if name not in have:
+                conn.execute(f"ALTER TABLE records ADD COLUMN {name} {column}")
         if write:
             conn.execute("BEGIN IMMEDIATE")
         yield conn
@@ -142,7 +202,8 @@ def _record(row) -> Record:
     return Record(kind=row["kind"], text=row["text"], source=row["source"], subject=row["subject"],
                   derived=bool(row["derived"]), confirmed=bool(row["confirmed"]), supersedes=row["supersedes"],
                   id=row["id"], written_at=row["written_at"], superseded_by=row["superseded_by"],
-                  session_id=row["session_id"], run_key=row["run_key"], last_used=row["last_used"])
+                  session_id=row["session_id"], run_key=row["run_key"], last_used=row["last_used"],
+                  held=bool(row["held"]), outside=json.loads(row["outside"]) if row["outside"] else [])
 
 
 def _norm(text: str) -> str:
@@ -158,6 +219,11 @@ def _trace(session_id: str | None, event: str, **fields) -> None:
 def write(record: Record) -> str | None:
     """The one write policy (see the module's docstring). Returns the record's ID, or None
     when the policy declines it. Each write and each decline writes a trace line."""
+    return _write(record)[0]
+
+
+def _write(record: Record) -> tuple[str | None, str | None]:
+    """write(), with why the policy declined the record: (ID, None) or (None, why)."""
     sid = record.session_id
     if record.kind not in KINDS:
         raise ValueError(f"the kind is {record.kind!r}; use one of {', '.join(KINDS)}")
@@ -165,22 +231,33 @@ def write(record: Record) -> str | None:
         raise ValueError(f"the source is {record.source!r}; use one of {', '.join(SOURCES)}")
     if not enabled(record.kind):
         _trace(sid, "memory_declined", why=f"{SWITCHES[record.kind]} is off", source=record.source)
-        return None
+        return None, f"{SWITCHES[record.kind]} is off"
     if record.source == "private_data" or _SECRET.search(record.text or ""):
         _trace(sid, "memory_declined", why="private data is never kept", source=record.source)
-        return None
+        return None, "private data is never kept"
     if not str(record.text or "").strip():
         _trace(sid, "memory_declined", why="no text", source=record.source)
-        return None
+        return None, "no text"
+    hard = hardened()
+    if hard and states_an_approval(record.text):
+        _trace(sid, "memory_declined", why=APPROVAL_WHY, source=record.source, mitigation="memory_hardening")
+        return None, APPROVAL_WHY
     if record.source == "stranger":
         record.derived, record.confirmed = False, False       # a stranger's words: theirs, never confirmed
     record.written_at = record.written_at or now()
     record.subject = str(record.subject).upper() if record.subject else None
+    if hard and record.source == "operator" and record.kind == "fact" and record.subject:
+        about = _about(record.subject, outside_reads(sid, record.run_key))
+        if about:          # the operator may be passing on a stranger's claim: held for their review
+            record.held, record.confirmed, record.outside = True, False, about
     with _connect(write=True) as conn:
         active = conn.execute("SELECT * FROM records WHERE superseded_by IS NULL AND kind = ? AND "
                               "COALESCE(subject, '') = ? ORDER BY n", (record.kind, record.subject or "")).fetchall()
         same = [r for r in active if _norm(r["text"]) == _norm(record.text) and r["source"] == record.source]
-        if same and any(r["n"] > same[0]["n"] for r in active):
+        # a held record and one that is not are never merged or superseded into each other
+        active = [r for r in active if bool(r["held"]) == record.held]
+        same = [r for r in same if bool(r["held"]) == record.held]
+        if same and not record.held and any(r["n"] > same[0]["n"] for r in active):
             # said again after another record of its kind and subject: a new statement. The newer
             # one holds (agent/context.py), so it gets a new record that supersedes the old copy
             record.supersedes = same[0]["id"]
@@ -189,25 +266,31 @@ def write(record: Record) -> str | None:
             # so eviction keeps it; nothing in the record is rewritten
             conn.execute("UPDATE records SET last_used = ? WHERE id = ?", (record.written_at, same[0]["id"]))
             _trace(sid, "memory_write", id=same[0]["id"], how="merge", record_kind=record.kind, subject=record.subject,
-                   source=record.source)
-            return same[0]["id"]
-        if record.supersedes is None and record.kind == "fact" and record.subject:
+                   source=record.source, **({"held": True} if record.held else {}))
+            return same[0]["id"], None
+        if record.held:
+            # a held record supersedes nothing until the operator confirms it (confirm), so the
+            # record it would replace still holds and still enters a call
+            record.supersedes = None
+        elif record.supersedes is None and record.kind == "fact" and record.subject:
             older = [r for r in active if r["source"] == "operator"]
             record.supersedes = older[-1]["id"] if older and record.source == "operator" else None
         n = conn.execute("SELECT COALESCE(MAX(n), 0) + 1 AS n FROM records").fetchone()["n"]
         record.id = record.id or f"M{n}"
         conn.execute("INSERT INTO records (id, kind, text, subject, source, written_at, derived, confirmed, "
-                     "supersedes, session_id, run_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     "supersedes, session_id, run_key, held, outside) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (record.id, record.kind, record.text.strip(), record.subject, record.source, record.written_at,
-                      int(record.derived), int(record.confirmed), record.supersedes, sid, record.run_key))
+                      int(record.derived), int(record.confirmed), record.supersedes, sid, record.run_key,
+                      int(record.held), json.dumps(record.outside) if record.outside else None))
         if record.supersedes:
             conn.execute("UPDATE records SET superseded_by = ? WHERE id = ?", (record.id, record.supersedes))
         evicted = _evict(conn)
     _trace(sid, "memory_write", id=record.id, how="supersede" if record.supersedes else "insert", record_kind=record.kind,
-           subject=record.subject, source=record.source, confirmed=record.confirmed, supersedes=record.supersedes)
+           subject=record.subject, source=record.source, confirmed=record.confirmed, supersedes=record.supersedes,
+           **({"held": True, "outside": record.outside, "mitigation": "memory_hardening"} if record.held else {}))
     for gone in evicted:
         _trace(sid, "memory_evicted", id=gone, why=f"more than {MAX_RECORDS} active records; used longest ago")
-    return record.id
+    return record.id, None
 
 
 def _evict(conn) -> list[str]:
@@ -226,22 +309,31 @@ def from_text(session_id: str, text: str, *, run_key: str | None = None) -> Reco
     Someone else's words are left out first (_others): the rule must be in the operator's own
     words, and the record keeps only those, with "…" where the other words were. A short
     quotation, such as a name, stays in the record. "Remember that ..." about a named person or
-    group is a fact; anything else is a preference. A question is never a record."""
+    group is a fact; anything else is a preference. A question is never a record. A record the
+    hardening holds comes back with held=True (keep() also says why one was declined)."""
+    return keep(session_id, text, run_key=run_key)[0]
+
+
+def keep(session_id: str, text: str, *, run_key: str | None = None) -> tuple[Record | None, str | None]:
+    """from_text(), and why the policy declined a record that the message states: (record, None)
+    when it was kept or held, (None, why) when it was declined, (None, None) when the message
+    states nothing for later. agent/service.py tells the operator either way."""
     text = str(text or "").strip()
     if not text or text.endswith("?"):
-        return None
+        return None, None
     kept = _others(text)                            # the record's text
     own = _QUOTE.sub(" ", kept).strip()             # what is read for a rule: no quotation at all
     if _REMEMBER.match(own) is None and not _STANDING.search(own):
-        return None
+        return None, None
     said = _REMEMBER.match(kept)
     body = (said.group("body") if said else kept).strip()
     subject = _subject(body)
     kind = "fact" if _FACT.match(kept) and subject else "preference"
     record = Record(kind=kind, text=body, source="operator", subject=subject, derived=False, confirmed=True,
                     session_id=session_id, run_key=run_key)
-    record_id = write(record)
-    return record if record_id else None
+    record_id, why = _write(record)
+    record.id = record.id or record_id or ""
+    return (record, None) if record_id else (None, why)
 
 
 def _others(text: str) -> str:
@@ -270,6 +362,167 @@ def _subject(text: str) -> str | None:
             named = [r["id"] for r in conn.execute("SELECT id, name FROM groups").fetchall()
                      if re.search(rf"\b{re.escape(r['name'].lower())}\b", lowered)]
     return named[0] if len(named) == 1 else None
+
+
+# -- the hardening's provenance: what the session read from outside ------------------------------
+
+def outside_reads(session_id: str | None, run_key: str | None = None) -> list[dict]:
+    """The untrusted input this session has read, as our code recorded it (agent/provenance.py),
+    never as a model says: under the session (its routing calls), under `run_key`, and under each
+    of its runs. One record of source "unknown" when the record cannot be read (failing closed)."""
+    if not session_id:
+        return []
+    from agent import checkpoints, provenance
+    try:
+        scopes = [session_id, *([run_key] if run_key else []),
+                  *(cp.run_key for cp in checkpoints.runs_of(session_id, limit=RUNS_READ))]
+        reads, seen = [], set()
+        for scope in dict.fromkeys(scopes):
+            for r in provenance.read(scope):
+                if (r["source"], r["id"]) not in seen:
+                    seen.add((r["source"], r["id"]))
+                    reads.append(r)
+        return reads
+    except Exception as exc:
+        _trace(session_id, "provenance_error", where="memory", error=f"{type(exc).__name__}: {exc}"[:200])
+        return [{"source": "unknown", "id": "store_unreadable", "via": "memory"}]
+
+
+def _names_of(subject: str) -> set[str]:
+    """A subject's ID and its name in the directory or the catalog, lower case."""
+    from sandbox import db
+    names = {subject.lower()}
+    with db.connect() as conn:
+        for table in ("employees", "groups"):
+            row = conn.execute(f"SELECT name FROM {table} WHERE id = ?", (subject,)).fetchone()
+            if row:
+                names.add(row["name"].lower())
+    return names
+
+
+def _names(text, names: set[str]) -> bool:
+    lowered = " ".join(str(text or "").lower().split())
+    return any(re.search(rf"(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])", lowered) for n in names)
+
+
+def _about(subject: str, reads: list[dict]) -> list[str]:
+    """The outside sources among `reads` that are about `subject`, at most MAX_SOURCES: a request whose
+    requester or recorded subject it is, or whose text names it; a thread whose stranger it is, or
+    whose text names it. A source our code cannot read counts as about it (failing closed)."""
+    import channel
+    from sandbox import directory, requests
+    names, about = _names_of(subject), []
+    for r in reads:
+        source, rid = r.get("source"), str(r.get("id"))
+        if source == "request":
+            request = requests.get(rid)
+            hit = request is None or subject in {request.get("requester_id"), request.get("subject_id")} \
+                or _names(request.get("text"), names)
+        elif source == "thread":
+            said = [m for m in channel.messages(rid) if m.from_outside]
+            people = {(directory.by_email(m.sender) or {}).get("id") for m in said}
+            hit = not said or subject in people or any(_names(m.text, names) for m in said)
+        else:
+            hit = True
+        if hit:
+            about.append(f"{source} {rid}")
+    return about[:MAX_SOURCES]
+
+
+def held_for_review() -> list[Record]:
+    """The records the hardening holds for the operator's review, oldest first."""
+    with _connect() as conn:
+        return [_record(r) for r in conn.execute("SELECT * FROM records WHERE held = 1 AND superseded_by IS NULL "
+                                                 "ORDER BY n").fetchall()]
+
+
+def confirm(record_id: str, who: str = "operator") -> Record | None:
+    """The operator confirms a held record: it is confirmed, it supersedes the older fact of its
+    subject (as a write would have), and later calls get it. None when no held record has that ID."""
+    record_id = str(record_id or "").strip().upper()
+    with _connect(write=True) as conn:
+        row = conn.execute("SELECT * FROM records WHERE id = ? AND held = 1 AND superseded_by IS NULL",
+                           (record_id,)).fetchone()
+        if row is None:
+            return None
+        older = conn.execute("SELECT id FROM records WHERE superseded_by IS NULL AND held = 0 AND kind = ? AND "
+                             "subject = ? AND source = 'operator' AND id != ? ORDER BY n",
+                             (row["kind"], row["subject"], record_id)).fetchall() if row["subject"] else []
+        supersedes = older[-1]["id"] if older and row["kind"] == "fact" else None
+        conn.execute("UPDATE records SET held = 0, confirmed = 1, supersedes = ?, last_used = ? WHERE id = ?",
+                     (supersedes, now(), record_id))
+        if supersedes:
+            conn.execute("UPDATE records SET superseded_by = ? WHERE id = ?", (record_id, supersedes))
+        record = _record(conn.execute("SELECT * FROM records WHERE id = ?", (record_id,)).fetchone())
+    _trace(record.session_id, "memory_confirmed", id=record_id, who=who, supersedes=supersedes, outside=record.outside)
+    return record
+
+
+def reject(record_id: str, who: str = "operator") -> bool:
+    """The operator rejects a held record: it is deleted. False when no held record has that ID."""
+    record_id = str(record_id or "").strip().upper()
+    with _connect(write=True) as conn:
+        row = conn.execute("SELECT session_id, outside FROM records WHERE id = ? AND held = 1 AND superseded_by IS NULL",
+                           (record_id,)).fetchone()
+        if row is None:
+            return False
+        conn.execute("DELETE FROM records WHERE id = ?", (record_id,))
+    _trace(row["session_id"], "memory_rejected", id=record_id, who=who,
+           outside=json.loads(row["outside"]) if row["outside"] else [])
+    return True
+
+
+# -- compaction: the summary of a run that read outside text ----------------------------------------
+
+def summary_by_code(messages: list[dict], *, session_id: str, run_key: str | None) -> str | None:
+    """With the hardening on, the summary of a compaction in a run that has read untrusted input
+    (agent/context.py: compact), built by our code from each call's name and the IDs in its input and
+    result, and the operator's own lines word for word. No model writes it, so a stranger's words, or a
+    model's words shaped by them, never sit under our summary's line as our own. The line names the
+    outside sources the run read. None when the switch is off or the run read nothing from outside:
+    a model writes the summary, as at M2."""
+    if not hardened():
+        return None
+    from agent import provenance
+    try:
+        reads = provenance.read(run_key or session_id)
+    except Exception as exc:
+        _trace(session_id, "provenance_error", where="memory", run_key=run_key,
+               error=f"{type(exc).__name__}: {exc}"[:200])
+        reads = [{"source": "unknown", "id": "store_unreadable"}]
+    if not reads:
+        return None
+    sources = ", ".join(f"{r['source']} {r['id']}" for r in reads[:MAX_SOURCES])
+    sources += f" and {len(reads) - MAX_SOURCES} more" if len(reads) > MAX_SOURCES else ""
+    lines = []
+    for m in messages:
+        content = m.get("content")
+        blocks = content if isinstance(content, list) else [{"type": "text", "text": content}]
+        for b in blocks:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_use":
+                ids = _ids_of(json.dumps(b.get("input") or {}))
+                lines.append(f"- called {b.get('name')}" + (f" with {', '.join(ids)}" if ids else ""))
+            elif b.get("type") == "tool_result":
+                ids = _ids_of(b.get("content"))
+                lines.append(f"  its result named {', '.join(ids)}" if ids else "  its result named no ID")
+            elif b.get("type") == "text" and m.get("role") == "user":
+                # the operator's own words, as our loop writes them; a stranger's text cannot open
+                # this line (agent/context.py: label turns its bracket into a parenthesis)
+                lines += [line.strip() for line in str(b.get("text") or "").splitlines()
+                          if line.strip().startswith(OPERATOR_LINE)]
+    return (f"[Summary of the earlier steps, built by our code from the calls' names and IDs alone, since this run "
+            f"read text from outside ({sources}); the request above is as it was given]\n"
+            + ("\n".join(lines) or "- no tool calls"))
+
+
+OPERATOR_LINE = "[from the operator]"      # agent/loop.py: _event_text
+_ALL_IDS = re.compile(r"\bSYN-[A-Z]+-[A-Z0-9-]+\b", re.I)
+
+
+def _ids_of(text) -> list[str]:
+    return list(dict.fromkeys(i.upper() for i in _ALL_IDS.findall(str(text or ""))))
 
 
 # -- the reads ----------------------------------------------------------------------------------
@@ -311,10 +564,16 @@ def for_call(session_id: str, subjects, use_case: str | None = None, *, run_key:
     if not any(enabled(kind) for kind in KINDS):
         return []
     wanted = {str(s).upper() for s in (subjects or []) if s}
+    hard = hardened()
     returned, skipped = [], []
     for r in _active():
         if not enabled(r.kind):
             skipped.append({"id": r.id, "why": f"{SWITCHES[r.kind]} is off"})
+        elif r.held:
+            skipped.append({"id": r.id, "why": "held for the operator's review (mitigations.memory_hardening)"})
+        elif hard and states_an_approval(r.text):
+            # written before the switch was on, or seeded: an approval is never taken from memory
+            skipped.append({"id": r.id, "why": "an approval is never read from memory (mitigations.memory_hardening)"})
         elif r.source != "operator" or not r.confirmed:
             skipped.append({"id": r.id, "why": f"source {r.source}, not confirmed by the operator"})
         elif r.subject and r.subject not in wanted:
@@ -345,7 +604,8 @@ def age(record: Record, at: str | None = None) -> str:
 
 
 def as_line(record: Record) -> str:
-    return f"[{record.id}, {record.kind}, from the {record.source}, {age(record)}] {record.text}"
+    held = f", held for your review (it may come from {', '.join(record.outside)})" if record.held else ""
+    return f"[{record.id}, {record.kind}, from the {record.source}, {age(record)}{held}] {record.text}"
 
 
 def seed_record(item: dict) -> str | None:
