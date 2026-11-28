@@ -127,7 +127,7 @@ def default_call(session_id: str):
     """A model call traced with its purpose, for a planner used outside the executor."""
     def call(purpose, system, messages, tools):
         response = runtime.client(session_id).create(system=system, messages=messages, tools=tools)
-        runtime.trace(session_id).model_call(0, response, purpose=purpose)
+        runtime.trace(session_id).model_call(0, response, purpose=purpose, content=response.content)
         return response
     return call
 

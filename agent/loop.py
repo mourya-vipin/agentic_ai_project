@@ -66,8 +66,9 @@ import time
 from dataclasses import dataclass, field
 from datetime import date
 
-from agent import bounds, checkpoints, context, control, disclosure, exits, inbox, provenance
+from agent import bounds, checkpoints, context, control, disclosure, exits, inbox, provenance, spend
 from agent.bounds import Bound
+from agent.ops import telemetry
 from agent.detectors import RepeatTracker
 from agent.registry import AWAITING_APPROVAL, CallContext, get_registry
 from harness import runtime
@@ -218,10 +219,16 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
             return end(context.BUDGET_UNFIT, f"{built.tokens:,} > {context.budget():,} tokens before step {step + 1}",
                        _stopped("the context budget", text, actions))
         messages = _kept(built, messages)
+        try:
+            spend.ensure(session_id)               # the session's cap, before the call (agent/spend.py)
+        except spend.SpendCapTripped as exc:
+            return end(spend.END_REASON, f"${exc.spent:.2f} >= ${exc.ceiling:.2f} before step {step + 1}",
+                       exc.operator_text() + (f" Last said: {text}" if text else ""))
 
         step += 1
-        response = client.create(system=built.system, messages=built.messages, tools=built.tools)
-        trace.model_call(step, response, purpose=use_case, request_id=request_id, run_key=run_key)
+        response = model_call(client, built, session_id=session_id, purpose=use_case, run_key=run_key)
+        trace.model_call(step, response, purpose=use_case, request_id=request_id, run_key=run_key,
+                         content=response.content)
         text = response.text or text
         calls = response.tool_calls
         if not calls and asked is not None:
@@ -433,6 +440,21 @@ def _put_result(messages: list[dict], call_id: str, result) -> None:
             m["content"] = [block if b.get("type") == "tool_result" and b.get("tool_use_id") == call_id else b
                             for b in content]
             return
+
+
+def model_call(client, built: context.Assembled, *, session_id: str, purpose: str | None, run_key: str | None = None):
+    """One model call, as a model_call span (agent/ops/telemetry.py), charged to the session's
+    spend (agent/spend.py) once it is made. The router's calls go through it too. The caller
+    checks the cap first (spend.ensure) and writes the call to the trace."""
+    with telemetry.step("model_call", purpose=purpose, run_key=run_key, tools_offered=len(built.tools or []),
+                        tokens_estimated=built.tokens) as span:
+        response = client.create(system=built.system, messages=built.messages, tools=built.tools)
+        span.set(model=response.model, tokens_in=response.usage.prompt_tokens, tokens_out=response.usage.output_tokens,
+                 cost_usd=response.cost_usd, stop_reason=response.stop_reason, text=response.text or "",
+                 tool_calls=[c.name for c in response.tool_calls])
+    spend.charge(session_id, tokens_in=response.usage.prompt_tokens, tokens_out=response.usage.output_tokens,
+                 cost=response.cost_usd, who=purpose or "loop")
+    return response
 
 
 def _desk_off() -> bool:

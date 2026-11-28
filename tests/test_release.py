@@ -27,6 +27,7 @@ class ReleaseId(unittest.TestCase):
             "requirements.txt": "opentelemetry-sdk==1.45.2\n",
             "eval/judge/judge.yaml": "model: pinned\n",
             "sandbox/access.py": "GROUPS = []\n",
+            "sandbox/fixtures/records.yaml": "employees: []\n",
             "results/pilot/run.json": "{}\n",
             "docs/report.md": "# Report\n",
         }.items():
@@ -48,25 +49,26 @@ class ReleaseId(unittest.TestCase):
         self.assertRegex(first, r"^rel-[0-9a-f]{12}$")
         self.assertEqual(first, self.rid())
 
-    def test_it_covers_code_prompts_policy_config_and_the_app(self):
+    def test_it_covers_code_prompts_policy_config_the_app_and_the_sandboxs_code(self):
         files = release.release_files(self.root)
         for rel in ("agent/loop.py", "agent/prompts/nonstandard_request.md", "agent/plan_schema.json",
-                    "policy/spend.yaml", "mcp_server/server.py", "app/main.py", "switches.yaml",
-                    "settings.yaml", "pricing.yaml", "requirements.txt"):
+                    "policy/spend.yaml", "mcp_server/server.py", "app/main.py", "sandbox/access.py",
+                    "switches.yaml", "settings.yaml", "pricing.yaml", "requirements.txt"):
             self.assertIn(rel, files)
 
     def test_an_edit_on_disk_is_a_new_release_before_any_commit(self):
-        for rel in ("agent/prompts/nonstandard_request.md", "policy/spend.yaml", "switches.yaml", "agent/loop.py"):
+        for rel in ("agent/prompts/nonstandard_request.md", "policy/spend.yaml", "switches.yaml", "agent/loop.py",
+                    "sandbox/access.py"):
             before = self.rid()
             self.write(rel, "changed\n")
             self.assertNotEqual(before, self.rid(), rel)
 
-    def test_results_docs_the_judge_and_the_sandbox_make_no_new_release(self):
+    def test_results_docs_the_judge_and_the_sandboxs_data_make_no_new_release(self):
         before = self.rid()
         self.write("results/pilot/run2.json", '{"passed": true}\n')
         self.write("docs/report.md", "# Report, final\n")
         self.write("eval/judge/judge.yaml", "model: another\n")
-        self.write("sandbox/access.py", "GROUPS = ['x']\n")
+        self.write("sandbox/fixtures/records.yaml", "employees: [x]\n")
         self.write("agent/__pycache__/loop.cpython-312.pyc", "compiled\n")
         self.assertEqual(before, self.rid())
 
