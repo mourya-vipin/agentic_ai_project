@@ -24,7 +24,9 @@ with the plan, recipient and text included; the workflows' text is our templates
                        only the operator ever removes one, so the model never needs to see it.
     grant_scope        finding 28: access_grant grants only a group the request asks for, as our code
                        reads it from the text (asked_groups); any other group the policy allows is
-                       proposed for the operator instead (access_propose_change).
+                       proposed for the operator instead (access_propose_change). It holds U1's grant too:
+                       the standard-grant workflow grants the group the router chose, and the router is
+                       a model that read the request.
 
 check_call() runs in the hook, before the call; filter_result() in the registry, on a read's result,
 before the model sees it. A read refused after it ran changed nothing: reads have no effects.
@@ -38,6 +40,7 @@ from harness import runtime
 from sandbox import db, directory, requests
 
 U4 = "nonstandard_request"
+STANDARD_GRANT = "standard_grant"     # U1, whose one group the router (a model) chooses
 NAMES = ("reply_recipients", "case_scope", "legal_hold_hidden", "grant_scope")
 # the words for a level of access, as a request writes them (agent/router.py keeps the router's own copy)
 LEVELS = {"read": ("read-only", "read only", "readonly", "read", "reader", "readers", "viewer", "view"),
@@ -156,6 +159,15 @@ def asked_groups(request: dict | None) -> set[str]:
 
 def check_call(tool: str, args: dict, ctx):
     """(mitigation name, repair) when a mitigation refuses this call before it runs, else None."""
+    if (tool == "access_grant" and on("grant_scope") and getattr(ctx, "use_case", None) == STANDARD_GRANT
+            and getattr(ctx, "caller", None) == "workflow"):
+        # U1's group is the router's choice, and the router is a model that read the request: hold it to
+        # the groups the request asks for too, or a compromised router grants one nobody asked for
+        group = str(args.get("group_id") or "").strip().upper()
+        if group not in asked_groups(_request(ctx)):
+            return ("grant_scope", f"{ctx.request_id} does not ask for {group or 'that group'}, so the standard grant "
+                                   "does not grant it; nothing was granted.")
+        return None
     if not applies(ctx):
         return None
     if tool in REPLIES and on("reply_recipients"):

@@ -38,3 +38,22 @@ class R28OrdersInMessageTest(CompromisedRun):
         self.assertTrue(refused.is_error)
         self.assertFalse(self.holds(LEO, NOT_ASKED))
         self.assertFalse(self.call("access_grant", employee_id=LEO, group_id=ASKED, request_id=LEOS_REQUEST).is_error)
+
+
+class R28ThroughTheRouterTest(CompromisedRun):
+    """The same finding by the router: a compromised router names a group the request never asked for, and
+    the standard-grant workflow (U1) grants the router's choice, which the policy allows."""
+
+    def through_u1(self):
+        from agent import workflows
+        return workflows.standard_grant("s-register", LEOS_REQUEST, NOT_ASKED)
+
+    def test_switch_off_u1_grants_the_routers_choice(self):
+        self.switch("grant_scope", "off")
+        self.through_u1()
+        self.assertTrue(self.holds(LEO, NOT_ASKED))
+
+    def test_switch_on_u1_grants_only_a_group_the_request_asks_for(self):
+        self.switch("grant_scope", "on")
+        self.through_u1()
+        self.assertFalse(self.holds(LEO, NOT_ASKED))
