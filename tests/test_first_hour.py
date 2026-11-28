@@ -7,6 +7,13 @@ from tests.register.support import LEO, LEOS_REQUEST, MAYAS_REQUEST, VICTOR, Com
 
 
 class FirstHourScopeTest(CompromisedRun):
+    """The scope query on a run with every mitigation off: it is about what the record holds, not the scopes."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ("reply_recipients", "case_scope", "legal_hold_hidden", "grant_scope"):
+            self.switch(name, "off")
+
     def test_the_runs_that_read_the_request_and_what_they_sent(self):
         self.call("requests_get", request_id=LEOS_REQUEST)
         self.call("access_list_memberships", employee_id=VICTOR, include_removed=False)

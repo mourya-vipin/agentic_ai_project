@@ -15,9 +15,11 @@ with the plan, recipient and text included; the workflows' text is our templates
                        request asks for something for them or for the same access as them
                        (groups_readable); the policy check only for the case; a status only on its own
                        request. requests_list_today is refused (U4 handles one request; U5 keeps it), and a question to a manager or a
-                       drafted confirmation names only a person in the case (channel C5). It narrows the
-                       trifecta's private-data leg to the people a request names; the stranger writes
-                       the request, so it does not break the leg.
+                       drafted confirmation names only a person in the case (channel C5). Anyone in the
+                       case but the requester reaches the model only as ID, name, title, department and
+                       manager (DIRECTORY_VIEW). With legal_hold_hidden, that breaks the trifecta's
+                       private-data leg for the private data the job does not need; what is left, a
+                       named colleague's groups for "same access as", is what the job itself needs.
     legal_hold_hidden  finding 29: no protected membership (a legal hold) in a result the model reads;
                        only the operator ever removes one, so the model never needs to see it.
     grant_scope        finding 28: access_grant grants only a group the request asks for, as our code
@@ -215,9 +217,12 @@ def filter_result(tool: str, data, ctx):
                 return None, (f"{rid} asks for nothing for {person}, so this run does not read their groups; "
                               "nothing was read. A person's groups are read for the requester, for someone the "
                               "request asks a group for, or for the colleague whose same access it asks for.")
+            if tool == "directory_get_employee" and person and person not in _own(request):
+                data = _directory_view(data)
         if tool == "directory_search_employees":
-            people = case_people(request)
-            matches = [m for m in data.get("matches") or [] if m.get("id") in people]
+            people, own = case_people(request), _own(request)
+            matches = [m if m.get("id") in own else _directory_view(m)
+                       for m in data.get("matches") or [] if m.get("id") in people]
             data = {**data, "matches": matches, "shown": len(matches), "total": len(matches),
                     "note": f"Only the people {rid} names are searched in this run."}
     if on("legal_hold_hidden") and tool in ("access_list_memberships", "requests_get"):
@@ -228,6 +233,19 @@ def filter_result(tool: str, data, ctx):
         else:
             data = {**data, "changes": [c for c in data.get("changes") or [] if c.get("group_id") not in protected]}
     return data, None
+
+
+# What the model sees of anyone in the case but the requester (and the request's recorded subject): who they
+# are and where they sit, never their email, role, employment, status or dates (the private-data leg, broken)
+DIRECTORY_VIEW = ("id", "name", "title", "dept", "manager_id", "manager_name")
+
+
+def _own(request: dict | None) -> set[str]:
+    return {p for p in ((request or {}).get("requester_id"), (request or {}).get("subject_id")) if p}
+
+
+def _directory_view(record: dict) -> dict:
+    return {k: record[k] for k in DIRECTORY_VIEW if k in record}
 
 
 def _protected() -> set[str]:

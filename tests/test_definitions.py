@@ -10,6 +10,7 @@ from agent.tools import definitions, impl
 from harness import runtime
 from sandbox import seed
 from tests.support import ScratchTest
+from tests import mitigations_off
 
 MODEL_TOOLS = sorted(n for n, (_, callers, _) in impl.TOOLS.items() if "model" in callers)
 SERVICES = ("directory_", "access_", "catalog_", "policy_", "requests_", "reply_", "manager_", "channel_", "tools_", "code_")
@@ -26,11 +27,11 @@ class DefinitionsTest(ScratchTest):
         with channel.seeding():
             seed.reset()
             seed.seed(None)
-        runtime.configure()
+        mitigations_off.configure()
         self.registry = Registry()
 
     def sent(self, overrides=None):
-        runtime.configure(overrides=overrides)
+        mitigations_off.configure(overrides=overrides)
         return {d["name"]: d for d in Registry().definitions()}
 
     # -- the definitions ------------------------------------------------------------------
@@ -97,7 +98,7 @@ class DefinitionsTest(ScratchTest):
         self.assertEqual(on["directory_get_employee"], off["directory_get_employee"])   # already fitted: unchanged
 
     def test_with_strict_on_the_boundary_takes_a_null_and_the_tool_still_names_the_closest_group(self):
-        runtime.configure(overrides=self.GROUP_TOOLS)
+        mitigations_off.configure(overrides=self.GROUP_TOOLS)
         asked = self.registry.call("channel_ask_template", {"template": "manager_confirm", "employee_id": "SYN-EMP-0052",
                                                             "group_id": "SYN-GRP-GITHUB-ENG", "request_id": None},
                                    ctx())
@@ -144,7 +145,7 @@ class DefinitionsTest(ScratchTest):
 
     def test_the_first_draft_is_sent_as_written_never_with_the_rewrites_switches(self):
         from agent.tools import definitions_v1
-        runtime.configure(overrides=["strict.directory_get_employee=on", "examples.access_grant=on"])
+        mitigations_off.configure(overrides=["strict.directory_get_employee=on", "examples.access_grant=on"])
         first = Registry(definitions_v1.DEFINITIONS, definitions_v1.ALIASES, apply_switches=False).definitions()
         self.assertFalse(any("strict" in d for d in first))       # OpenAI refuses strict on an unfitted schema
         self.assertEqual([d["description"] for d in first],
