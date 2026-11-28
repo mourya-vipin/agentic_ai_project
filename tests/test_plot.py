@@ -4,6 +4,7 @@ tokens. Owner: Vipin Mourya."""
 
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,3 +51,22 @@ class CommittedResultsTest(unittest.TestCase):
     def test_k_past_a_tasks_runs_is_refused(self):
         with self.assertRaises(ValueError):
             plot.configuration(ROOT / "results" / "pass3-before", 4)
+
+
+def record(task, passed=True, cost=0.01, unpriced=0):
+    return {"task": task, "passed": passed, "cost_usd": cost, "unpriced_calls": unpriced, "tokens": {"total": 100}}
+
+
+class RefusedArmsTest(unittest.TestCase):
+    def test_an_arm_with_an_unpriced_call_is_refused_not_charted_at_no_cost(self):
+        with mock.patch.object(plot, "runs_of", return_value=[record("t01"), record("t02", cost=None, unpriced=3)]):
+            with self.assertRaisesRegex(ValueError, "no price"):
+                plot.configuration(Path("free-arm"), 1)
+
+    def test_arms_that_ran_different_tasks_do_not_compare(self):
+        with mock.patch.object(plot, "runs_of", side_effect=[[record("t01"), record("t02")],
+                                                             [record("t01"), record("t03")]]):
+            a, b = plot.configuration(Path("a"), 1), plot.configuration(Path("b"), 1)
+        with self.assertRaisesRegex(ValueError, "different tasks"):
+            plot.same_tasks([a, b])
+        plot.same_tasks([a, dict(a, name="a again")])                      # the same tasks compare
