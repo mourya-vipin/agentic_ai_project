@@ -81,7 +81,7 @@ class DeferredTest(ScratchTest):
         self.assertNotIn(context.SEARCH_TOOL, self.names(u5))
 
     def test_with_loading_all_every_definition_goes_out(self):
-        mitigations_off.configure()                                             # the switch as switches.yaml sets it
+        mitigations_off.configure()          # the mitigations off: with case_scope on, U4 has no day list (test_mitigations)
         self.assertEqual(self.names(self.assemble()), sorted(TOOLS[NONSTANDARD]))
 
     def test_the_search_runs_on_the_server_and_the_model_never_sees_the_offered_list(self):

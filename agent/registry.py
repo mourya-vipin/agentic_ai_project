@@ -140,8 +140,8 @@ class Registry:
         self._tool_state: dict = {}      # what a tool counts across calls (the critique's rounds), kept here
         self._offered: dict[str, list[str]] = {}   # run -> the tools its use case is offered (deferred loading)
         self._found: dict[str, list[str]] = {}     # run -> the tools its searches found, in order
-        self._unnoted: dict[str, list[dict]] = {}
-        self._verdicts: dict[int, dict] = {}      # each call's verdict, for its span (call → _record)  # run -> untrusted reads the store could not keep
+        self._unnoted: dict[str, list[dict]] = {}  # run -> untrusted reads the store could not keep
+        self._verdicts: dict[int, dict] = {}      # each call's verdict, for its span (call → _record)
         self.served_by: int | None = None
         self._definitions = definitions if definitions is not None else _rewrite.DEFINITIONS
         self._aliases = aliases if aliases is not None else _rewrite.ALIASES
@@ -200,8 +200,10 @@ class Registry:
         canon = self.resolve(name) if isinstance(name, str) else None
         with telemetry.step("tool_call", name=canon or name, args=args if isinstance(args, dict) else {"_raw": args},
                             run_key=ctx.run_key, caller=ctx.caller, use_case=ctx.use_case, origin=ctx.origin) as span:
-            result = self._call(name, args, ctx)
-            how = self._verdicts.pop(id(ctx), {})
+            try:
+                result = self._call(name, args, ctx)
+            finally:
+                how = self._verdicts.pop(id(ctx), {})     # never left behind for a later call's ctx
             carried = provenance.from_result(canon, result.data) if canon and not result.is_error else []
             span.set(result=result.content, error=result.is_error, error_class=result.error_class,
                      end_reason=result.end_reason, key=result.key, action_class=ctx.action_class,
@@ -257,7 +259,7 @@ class Registry:
             except AskApproval as ask:
                 done = self._already_done(canon, fixed, ctx) if writes else None
                 if done is not None:
-                    return self._record(name, canon, args, ctx, done, start)
+                    return self._record(name, canon, args, ctx, done, start, reused=True)
                 approvals = _approvals()
                 if approvals is None:
                     # without the gate, the call is refused: failing closed. Before, it ran unapproved
@@ -473,12 +475,13 @@ class Registry:
 
     def _record(self, asked: str, canon: str | None, args: dict, ctx: CallContext, result: ToolResult,
                 start: float, attempts: int = 0, rejected: bool = False, denied: bool = False,
-                awaiting: str | None = None) -> ToolResult:
+                awaiting: str | None = None, reused: bool = False) -> ToolResult:
         """The call record (Lecture 3, slide 42), as the trace's tool_call line."""
         result.latency_s = time.monotonic() - start
-        # the verdict, for the call's span: what stopped the call, or that it ran
+        # the verdict, for the call's span: what stopped the call, that the journal's result was reused, or that it ran
         verdict = ("killed" if result.end_reason == KILLED else "awaiting_approval" if awaiting else "denied" if denied
-                   else "rejected" if rejected else "protocol" if result.error_class == "protocol" else "ran")
+                   else "rejected" if rejected else "protocol" if result.error_class == "protocol"
+                   else "reused" if reused else "ran")
         self._verdicts[id(ctx)] = {"verdict": verdict, "attempts": attempts}
         runtime.trace(ctx.session_id).tool_call(
             ctx.step, {"id": ctx.call_id or f"call_{uuid.uuid4().hex[:12]}", "name": canon or asked, "input": args},

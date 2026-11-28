@@ -10,7 +10,10 @@ finished run of each task and sweep). For each arm, its configuration:
 
 - accuracy: pass^k averaged over tasks (eval/stats.py: over_tasks), counted, never pass@1 to the kth power;
   with --k 1 it is each task's pass rate, averaged over tasks;
-- cost: the mean dollars of a run (each record's cost_usd), and the mean tokens of a run.
+- cost: the mean dollars of a run (each record's cost_usd), and the mean tokens of a run. An arm with a model
+  call that had no price is refused: its cost is unknown, not $0.
+
+Every arm must have run the same tasks, or their accuracies would average over different sets.
 
 A configuration is dominated when another has at least its accuracy at no more cost, and is better in one.
 The choice is the cheapest undominated configuration whose accuracy meets --need, or none. It prints the
@@ -54,13 +57,28 @@ def configuration(folder: Path, k: int, label: str | None = None) -> dict:
     least = min(n for n, _ in by_task.values())
     if k > least:
         raise ValueError(f"{folder}: k={k}, but a task has only {least} run(s)")
+    unpriced = sum(int(r.get("unpriced_calls") or 0) for r in runs)
+    if unpriced:
+        # a call with no price counts $0, so the arm would look cheaper than it is, and could be chosen for it
+        raise ValueError(f"{folder}: {unpriced} model call(s) had no price, so its cost is unknown")
     accuracy = stats.over_tasks({t: (n, c) for t, (n, c) in by_task.items()}, k)[1]
     costs = [float(r.get("cost_usd") or 0.0) for r in runs]
     tokens = [int((r.get("tokens") or {}).get("total", 0)) if isinstance(r.get("tokens"), dict) else int(r.get("tokens") or 0)
               for r in runs]                          # a record keeps its tokens by kind, with their total
     return {"name": label or Path(folder).name, "folder": str(folder), "runs": len(runs), "tasks": len(by_task),
+            "task_ids": sorted(by_task),
             "passed": sum(c for _, c in by_task.values()), "k": k, "accuracy": round(accuracy, 4),
             "cost_per_run": round(sum(costs) / len(costs), 6), "tokens_per_run": round(sum(tokens) / len(tokens))}
+
+
+def same_tasks(configs: list[dict]) -> None:
+    """Every configuration ran the same tasks, or their accuracies average over different sets and do not compare."""
+    first = configs[0] if configs else None
+    for c in configs[1:]:
+        if c.get("task_ids") != first.get("task_ids"):
+            only = sorted(set(first["task_ids"]) ^ set(c["task_ids"]))
+            raise ValueError(f"{first['name']} and {c['name']} ran different tasks ({', '.join(only[:5])}"
+                             f"{', ...' if len(only) > 5 else ''}), so their accuracies do not compare")
 
 
 def mark_frontier(configs: list[dict]) -> list[dict]:
@@ -177,7 +195,9 @@ def main(argv=None) -> int:
     p.add_argument("--title", default="Accuracy against cost, every configuration")
     args = p.parse_args(argv)
     labels = args.label + [None] * (len(args.folders) - len(args.label))
-    configs = mark_frontier([configuration(Path(f), args.k, label) for f, label in zip(args.folders, labels)])
+    configs = [configuration(Path(f), args.k, label) for f, label in zip(args.folders, labels)]
+    same_tasks(configs)
+    configs = mark_frontier(configs)
     chosen = choose(configs, args.need)
     print(table(configs, chosen, args.need))
     if args.out:
