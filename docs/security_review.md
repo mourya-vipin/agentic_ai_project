@@ -213,25 +213,25 @@ Each tool's excess **functionality** (it can do more than the job), **permission
 | `directory_list_contractors_ended` | U5, U6 | none | none |
 | `access_list_memberships` | U4, U5, U6 | permissions: any employee, a legal hold included | **scope**: U4 to its case; protected memberships never in a result to the model |
 | `catalog_search_groups` | U4, U5, U6 | none | none |
-| `policy_check_access` | U4, U5, U6 | none: the policy is internal, not private | none |
+| `policy_check_access` | U4, U5, U6 | permissions: any employee; its answer can say a person has left or when a contract ends | **scope** U4 to its case (`case_scope`) |
 | `requests_get` | U4, U5, U6, workflows | permissions: any request | **scope** U4 to its own request |
 | `requests_list_today` | U4, U5, U6 | **functionality** in U4, which handles one request | **remove** from U4: refused there by the registry (`case_scope`), and to come off U4's offered list in `agent/router.py` (Aman), so its definition is not sent; U5 (read by the operator, sends nothing) keeps it |
 | `tools_search` | runs with deferred loading | none: our registry only | none |
 | `code_run` | U5, with its switch on | functionality: any program | held: off by default, sandboxed, calls through the registry. None |
-| `access_grant` | U4, U6 (planning off), workflows | none at `m2`: the policy in code, requester or report, approval above `policy_allowed` | none (finding 28 tests it) |
+| `access_grant` | U4, U6 (planning off), workflows | permissions: any group the policy allows, asked for or not (finding 28) | **scope** to the groups the request asks for, in U4 and in U1, whose group the router chooses (`grant_scope`) |
 | `access_revoke` | U4, U6 | none: an employee's own group only, protected groups prohibited | none |
 | `access_revoke_all` | U6, U3 | none: unprotected groups, a plan approved first | none |
 | `access_propose_change` | U4, U6, workflows | none: the operator reads it first | none |
 | `reply_draft` | U4, U6 | permissions: any recipient | **scope** the recipient to the requester of the run's own request |
-| `manager_confirmation_draft` | U4, U6 | none: the manager comes from the directory | none |
+| `manager_confirmation_draft` | U4, U6 | permissions: names any employee to their manager | **scope** U4 to a person in its case (`case_scope`) |
 | `requests_set_status` | U4, U6, workflows | permissions: any request, so a run can close another's | **scope** to the run's own request |
-| `channel_ask_template` | U4 | none: our template; asked only when the policy needs the manager or the request is on someone's behalf | none |
+| `channel_ask_template` | U4 | permissions: our template, but about any employee the model names (channel C5) | **scope** to a person in the case (`case_scope`) |
 | `reply_send` | U4, U6 | permissions: **any recipient** (C2); autonomy is already gated | **scope** the recipient to the requester of the run's own request; keep the operator's approval |
 | `notices_send_template` | workflows only | none | none |
 | `credentials_issue` | U2 only | none: an ID, never the secret | none |
 | `credentials_record_handover` | U2 only | none | none |
 
-Nothing is gated that a scope can fix: the only gates kept are the ones at `m2` (the approvals on `reply_send` and on grants
+Twelve tools get a fix (one removal, eleven scopes) and ten need none. Nothing is gated that a scope can fix: the only gates kept are the ones at `m2` (the approvals on `reply_send` and on grants
 above `policy_allowed`), where the step cannot be undone. Each **scope** above is a mitigation switch under `mitigations:`, enforced
 in the registry and its hook, with the inventory row it closes (Part 2, task 4). C9, the committed trace, has no tool: it closed
 for outside readers when the repository was made private (26 Nov 2026), and its residual risk (the staff read synthetic records) goes in the register.
