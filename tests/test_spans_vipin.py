@@ -1,0 +1,89 @@
+"""My steps in the session's spans (Part 3, task 1): each tool call through the registry, with the hook's
+verdict and which values came from untrusted input; the untrusted-input record read and the journal written;
+the context assembled, by reference to its trace line; and the compaction's model call, charged to the
+session's spend. No tokens: each test opens a session span as agent/service.py does, and reads the spans
+file back. Owner: Vipin Mourya."""
+
+from agent import context, control, spend
+from agent.ops import telemetry
+from agent.registry import CallContext, Registry
+from harness import runtime
+from harness.paths import traces_dir
+from tests.register.support import LEO, LEOS_REQUEST, CompromisedRun
+
+SID = "s-spans"
+
+
+def of(spans, kind):
+    return [s["attributes"] for s in spans if s["attributes"].get("kind") == kind]
+
+
+class MySpansTest(CompromisedRun):
+    def ctx(self):
+        return CallContext(SID, 1, "model", "nonstandard_request", request_id=LEOS_REQUEST, run_key=f"{SID}#1")
+
+    def spans(self):
+        return telemetry.read(traces_dir() / f"{SID}.spans.jsonl")
+
+    def test_each_tool_call_is_a_span_with_its_verdict_and_its_untrusted_source(self):
+        with telemetry.session_span(SID, "console"):
+            self.registry.call("requests_get", {"request_id": LEOS_REQUEST}, self.ctx())
+            self.registry.call("access_grant", {"employee_id": LEO, "group_id": "SYN-GRP-PAYROLL-ADMIN",
+                                                "request_id": LEOS_REQUEST}, self.ctx())
+        calls = of(self.spans(), "tool_call")
+        read, refused = calls[0], calls[1]
+        self.assertEqual((read["gen_ai.tool.name"] if "gen_ai.tool.name" in read else read["name"], read["verdict"]),
+                         ("requests_get", "ran"))
+        self.assertTrue(read["untrusted"])
+        self.assertEqual(read["source"], f"request/{LEOS_REQUEST}")
+        self.assertEqual(refused["verdict"], "denied")
+        self.assertTrue(refused["error"])
+        self.assertTrue(all(c.get("release_id") and c.get("run_key") == f"{SID}#1" for c in calls))
+
+    def test_the_untrusted_record_read_and_the_journal_written_are_state_spans(self):
+        with telemetry.session_span(SID, "console"):
+            self.registry.call("requests_get", {"request_id": LEOS_REQUEST}, self.ctx())
+            self.registry.call("access_grant", {"employee_id": LEO, "group_id": "SYN-GRP-FINREP-READ",
+                                                "request_id": LEOS_REQUEST}, self.ctx())
+        reads = [r for r in of(self.spans(), "state_read") if r.get("store") == "provenance"]
+        self.assertTrue(reads[-1]["untrusted"])                   # the second call reads what the first noted
+        self.assertIn(f"request/{LEOS_REQUEST}", reads[-1]["source"])
+        writes = [w for w in of(self.spans(), "state_write") if w.get("store") == "journal"]
+        self.assertEqual([w["tool"] for w in writes], ["access_grant"])
+
+    def test_a_killed_call_says_so(self):
+        control.kill("operator", "drill")
+        with telemetry.session_span(SID, "console"):
+            self.registry.call("requests_get", {"request_id": LEOS_REQUEST}, self.ctx())
+        self.assertEqual(of(self.spans(), "tool_call")[0]["verdict"], "killed")
+
+    def test_the_context_assembled_is_a_span_that_points_to_its_trace_line(self):
+        with telemetry.session_span(SID, "console"):
+            context.assemble("loop", system="You handle requests.", session_id=SID, run_key=f"{SID}#1",
+                             task="Handle SYN-REQ-0001.", history=[{"role": "user", "content": "Go."}], tool_names=[],
+                             stranger_texts=[{"thread_id": "SYN-MSG-R1", "text": "SYNTHETIC. Hello.",
+                                              "sender": "leo.martins@syn-corp.example"}])
+        span = [s for s in of(self.spans(), "state_read") if s.get("store") == "context"][0]
+        file, line = span["context_ref"].rsplit(":", 1)
+        lines = (runtime.trace(SID).path).read_text().splitlines()
+        self.assertEqual(file, runtime.trace(SID).path.name)
+        self.assertIn('"type": "context"', lines[int(line) - 1])
+        self.assertTrue(span["untrusted"])
+        self.assertEqual(span["source"], "thread/SYN-MSG-R1")
+
+    def test_the_compactions_model_call_is_a_span_and_is_charged_to_the_session(self):
+        runtime.configure(backend="harness.scripted:SaysDone")
+        self.addCleanup(runtime.configure)
+        before = spend.spent(SID)
+        with telemetry.session_span(SID, "console"):
+            context._summarize_with_model(SID, "SYNTHETIC. Earlier steps: granted SYN-GRP-FINREP-READ to SYN-EMP-0031.")
+        call = of(self.spans(), "model_call")[0]
+        self.assertEqual(call["purpose"], "compaction")
+        self.assertIn("tokens_in", call)
+        charges = [c for c in spend.by_session().items() if c[0] == SID]
+        self.assertTrue(charges)
+        self.assertGreaterEqual(spend.spent(SID), before)
+
+    def test_outside_a_session_span_nothing_is_written(self):
+        self.registry.call("requests_get", {"request_id": LEOS_REQUEST}, self.ctx())
+        self.assertEqual(self.spans(), [])
