@@ -8,6 +8,7 @@ every number recomputes from results/, so experiments/analysis/ can call these f
     python -m eval.harness manifest tasks/ tasks/launch/ tasks/sessions/   # write the manifest from the task files
     python -m eval.harness check                                           # does the manifest still match its task files?
     python -m eval.harness command --arm pilot-gate --sweeps 3             # the run.py command for the golden set
+    python -m eval.harness command --arm model-current                     # the commands acceptance.yaml's sweeps ask for
     python -m eval.harness results m2-build --k 3                          # one arm, per task and per stratum
     python -m eval.harness compare pass4-after pass4-before --k 3          # the gain per stratum, and any regression
 
@@ -17,7 +18,9 @@ The pilot has a manifest of its own (eval/golden/pilot/manifest.yaml); every com
     python -m eval.harness command --manifest eval/golden/pilot/manifest.yaml --arm pilot-gate --sweeps 3
     python -m eval.harness pilot pilot-gate --measured 50 --delta 0.10     # σ, scaled to the measured set, and n
 
-The thresholds (eval/thresholds/acceptance.yaml): k, the sweeps, δ and each bar are written by hand; the rest
+The thresholds (eval/thresholds/acceptance.yaml): k, the sweeps, δ and each bar are written by hand, and so is
+sweeps_per_group, the strata whose tasks get more sweeps than the rest (a small stratum needs more to show a gain
+of δ); the rest
 (the pilot's block, each threshold's task count and sizing) is worked out from the pilot and the manifest:
 
     python -m eval.harness acceptance            # the sizing, and whether the file still matches the pilot and the manifest
@@ -180,6 +183,20 @@ def command(manifest: dict, arm: str, sweeps: int, overrides: list[str] | None =
     return cmd
 
 
+def commands(manifest: dict, acceptance: dict, arm: str, overrides: list[str] | None = None) -> list[list[str]]:
+    """The run.py commands for one arm at the sweeps acceptance.yaml asks for: every task at `sweeps`, then the
+    tasks of each group in `sweeps_per_group` at its own count. run.py skips the runs an arm already finished,
+    so the second command adds only the extra sweeps."""
+    out = [command(manifest, arm, acceptance["sweeps"], overrides)]
+    by_count: dict[int, set[str]] = {}
+    for group, n in (acceptance.get("sweeps_per_group") or {}).items():
+        if n > acceptance["sweeps"]:
+            by_count.setdefault(n, set()).update(group_tasks(manifest, group))
+    for n, ids in sorted(by_count.items()):
+        out.append(command({"tasks": [e for e in manifest["tasks"] if e["id"] in ids]}, arm, n, overrides))
+    return out
+
+
 # -- an arm's records -------------------------------------------------------------------------
 
 def _verdict(folder: Path, run_id: str) -> str | None:
@@ -232,11 +249,26 @@ def results(arm: str | Path, manifest: dict | None = None, root: Path | None = N
             "outside": sorted(outside)}
 
 
+def complete_sweeps(per_task: dict, tasks: list[str]) -> list[int]:
+    """The sweeps every one of the tasks ran (a judged run still waiting for its verdict counts as run).
+    A sweep only some of them ran, such as the extra sweeps of a small stratum, or a sweep cut short,
+    is not a sweep of this group: its score would be over other tasks."""
+    if not tasks:
+        return []
+    return sorted(set.intersection(*(set(per_task[t]["sweeps"]) for t in tasks)))
+
+
+def partial_sweeps(per_task: dict, tasks: list[str]) -> list[int]:
+    """The sweeps some but not all of the tasks ran: left out of the group's sweep scores."""
+    ran = {s for t in tasks for s in per_task[t]["sweeps"]}
+    return sorted(ran - set(complete_sweeps(per_task, tasks)))
+
+
 def sweep_scores(per_task: dict, tasks: list[str] | None = None) -> list[float]:
-    """Each sweep's score over the given tasks (all by default): the share of them that passed,
-    counting only the tasks that sweep decided."""
+    """Each complete sweep's score over the given tasks (all by default): the share of them that passed,
+    counting only the tasks that sweep decided (a judged run waiting for its verdict is left out)."""
     tasks = list(per_task) if tasks is None else tasks
-    sweeps = sorted({s for t in tasks for s in per_task[t]["sweeps"]})
+    sweeps = complete_sweeps(per_task, tasks)
     out = []
     for s in sweeps:
         decided = [per_task[t]["sweeps"][s] for t in tasks if per_task[t]["sweeps"].get(s, PENDING) != PENDING]
@@ -269,7 +301,8 @@ def summary(arm: str | Path, k: int, manifest: dict | None = None, root: Path | 
                 "pass_hat_k": stats.pass_hat_k_ci(rated) if rated else None,
                 "pass_hat_k_spread": stats.spread(rated) if rated else None,
                 "sweep_mean": stats.mean_ci(scores) if scores else None,
-                "sweep_scores": scores}
+                "sweep_scores": scores,
+                "partial_sweeps": partial_sweeps(per_task, names)}
 
     strata = {s: group([t for t, r in per_task.items() if r["stratum"] == s]) for s in STRATA}
     launch = group([t for t, r in per_task.items() if r["scenario"] is not None])
@@ -401,9 +434,16 @@ def derive(acceptance: dict, manifest: dict, pilot: dict) -> dict:
         if not ids:
             out["thresholds"].append(decided)
             continue
-        decided.update(sizing(pilot, len(ids), acceptance["sweeps"], acceptance["delta"], t.get("metric")))
+        decided.update(sizing(pilot, len(ids), group_sweeps(acceptance, t.get("group", "")), acceptance["delta"],
+                              t.get("metric")))
         out["thresholds"].append(decided)
     return out
+
+
+def group_sweeps(acceptance: dict, group: str) -> int:
+    """The sweeps a group's sweep mean rests on: its own count in sweeps_per_group, or the file's sweeps.
+    The whole set and the launch scenarios always rest on `sweeps`: only those sweeps hold all their tasks."""
+    return (acceptance.get("sweeps_per_group") or {}).get(group, acceptance["sweeps"])
 
 
 def acceptance_problems(acceptance: dict, manifest: dict, pilot: dict) -> list[str]:
@@ -418,6 +458,14 @@ def acceptance_problems(acceptance: dict, manifest: dict, pilot: dict) -> list[s
         out.append(f"sweeps is a whole number of 1 or more, not {sweeps!r}")
     elif isinstance(k, int) and k > sweeps:
         out.append(f"k ({k}) is larger than the runs per task ({sweeps})")
+    for group, n in (acceptance.get("sweeps_per_group") or {}).items():
+        if group not in STRATA:
+            out.append(f"sweeps_per_group: {group!r} is not a stratum ({', '.join(STRATA)})")
+        elif not isinstance(n, int) or not isinstance(sweeps, int) or n < sweeps:
+            out.append(f"sweeps_per_group: {group} gets {n!r} sweeps, which must be a whole number no smaller than "
+                       f"sweeps ({sweeps})")
+        elif not group_tasks(manifest, group):
+            out.append(f"sweeps_per_group: the manifest has no task in {group}")
     if not isinstance(delta, (int, float)) or not 0 < delta <= 1:
         out.append(f"delta, the smallest gain we would act on, is a share above 0, not {delta!r}")
     if pilot.get("sweeps", 0) < PILOT_SWEEPS or not pilot.get("complete", True):
@@ -536,16 +584,17 @@ def _print_pilot(p: dict, measured: int | None, delta: float | None) -> None:
 
 def _print_sizing(acceptance: dict) -> None:
     p = acceptance.get("pilot") or {}
-    print(f"k = {acceptance.get('k')}, {acceptance.get('sweeps')} sweeps per arm, δ = {acceptance.get('delta')}; "
-          f"pilot {p.get('arm')}: σ = {p.get('sd')} over {p.get('tasks')} tasks")
-    print(f"  {'threshold':<22} {'metric':<10} {'bar':>5} {'m':>3} {'σ':>6} {'±':>6} {'gain':>6} {'n(δ)':>5}")
+    more = ", ".join(f"{g} {n}" for g, n in (acceptance.get("sweeps_per_group") or {}).items())
+    print(f"k = {acceptance.get('k')}, {acceptance.get('sweeps')} sweeps per arm{f' ({more})' if more else ''}, "
+          f"δ = {acceptance.get('delta')}; pilot {p.get('arm')}: σ = {p.get('sd')} over {p.get('tasks')} tasks")
+    print(f"  {'threshold':<22} {'metric':<10} {'bar':>5} {'m':>3} {'sw':>3} {'σ':>6} {'±':>6} {'gain':>6} {'n(δ)':>5}")
     for t in acceptance.get("thresholds") or []:
         if "tasks" not in t:
             print(f"  {t.get('id', '?'):<22} no tasks in the manifest")
             continue
-        print(f"  {t['id']:<22} {t['metric']:<10} {t['bar']:>5.2f} {t['tasks']:>3} {t['scaled_sd']:>6.3f} "
+        print(f"  {t['id']:<22} {t['metric']:<10} {t['bar']:>5.2f} {t['tasks']:>3} {t['sweeps']:>3} {t['scaled_sd']:>6.3f} "
               f"{t['half_width']:>6.3f} {t['detectable_gain']:>6.3f} {t['sweeps_for_delta']:>5}")
-    print("  σ: the pilot's, scaled to the group; ±: one arm's interval half-width; gain: the smallest gain two arms "
+    print("  sw: the sweeps it rests on; σ: the pilot's, scaled to the group; ±: one arm's interval half-width; gain: the smallest gain two arms "
           "detect; n(δ): the sweeps per arm to detect δ")
 
 
@@ -558,7 +607,9 @@ def main(argv=None) -> int:
     ch = sub.add_parser("check", help="does the manifest still match its task files?")
     c = sub.add_parser("command", help="the run.py command for the golden set")
     c.add_argument("--arm", required=True)
-    c.add_argument("--sweeps", type=int, required=True)
+    c.add_argument("--sweeps", type=int, help="one command at this many sweeps (default: the commands the acceptance "
+                                              "file's sweeps and sweeps_per_group ask for)")
+    c.add_argument("--file", type=Path, default=ACCEPTANCE)
     c.add_argument("--set", dest="overrides", nargs="+", default=[])
     r = sub.add_parser("results", help="one arm, per task and per stratum")
     r.add_argument("arm")
@@ -603,7 +654,13 @@ def main(argv=None) -> int:
         print("\n".join(problems) if problems else f"ok: {len(manifest['tasks'])} tasks, {strata_count(manifest)}")
         return 1 if problems else 0
     if args.cmd == "command":
-        print(" ".join(command(load_manifest(args.manifest), args.arm, args.sweeps, args.overrides)))
+        manifest = load_manifest(args.manifest)
+        if args.sweeps is not None:
+            print(" ".join(command(manifest, args.arm, args.sweeps, args.overrides)))
+            return 0
+        acceptance = yaml.safe_load((ROOT / args.file).read_text())
+        for cmd in commands(manifest, acceptance, args.arm, args.overrides):
+            print(" ".join(cmd))
         return 0
     if args.cmd == "results":
         manifest = None if args.all_tasks else load_manifest(args.manifest)
