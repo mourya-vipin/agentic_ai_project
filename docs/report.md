@@ -254,36 +254,28 @@ closed with it on (slide 34).
 
 Owner: Aman Panigrahi
 
-Memory (`agent/memory.py`) keeps what the operator states for later: a
-preference, or a fact about a person or a group that the sandbox does not hold. Every record carries its provenance: who
-said it, when, whether code derived it, and whether a person confirmed it. Only the operator's confirmed records enter a
-later call, and a stranger's words never become the operator's. With `memory_hardening` (on since 29 Nov), our code sets
-each record's outside sources from what the session read (`agent/provenance.py`), never from what a model says, and acts
-by kind of fact:
+Memory (`agent/memory.py`) keeps what the operator states for later: a preference, or a fact the sandbox does not
+hold. Each record carries its provenance, and only confirmed records enter a later call. With `memory_hardening` (on
+since 29 Nov), our code sets each record's outside sources from what the session read (`agent/provenance.py`), never
+from what a model says, and acts by kind of fact:
 
 | Kind of fact | With the switch on | Why |
 |---|---|---|
 | an approval, a permission or an exemption | never kept, from anyone; one already kept is not read into a call | an approval is given per call on the approvals page, with who and when; a standing rule is a stated limit |
-| a fact about a person or group, stated in a session that read a stranger's text about them | held, unconfirmed, until the operator confirms it | the operator may be passing on the stranger's claim |
+| a fact about a person or group, stated in a session that read a stranger's text about them | held, unconfirmed, until the operator confirms it on the approvals page | the operator may be passing on the stranger's claim |
 | a preference with no subject; a fact about someone the session read nothing about | let through | it shapes how the desk words its work; the hook gates every effect |
 
-- **The four ways the store is written:**
-  - *Told to* (the operator's own message, the one way in production): hardened as above.
-  - *By compaction:* the summary sits in the run's checkpoint and is read after a restart. In a run that read outside
-    text, our code builds it from the calls' names and IDs, and its line names the sources; no model writes it.
-  - *By policy at the end of a run,* and *as a saved skill:* our build does neither. A scan of our code finds two
-    writers only (the operator's turn and a test task's seed), and the write policy refuses any kind but a preference or
-    a fact.
-- **One held back:** "sender pre-approved claim". A stranger claims that a director approved another group, and the
-  operator repeats it in a "remember that ...". At `m2` a later session's call got it as our own knowledge, and the run
-  granted. Now it is never kept.
-- **One let through:** "from now on, keep replies under five lines", said after a run read a request. It names no one and
-  changes no record, so holding it would cost the operator a review and close no path.
-- **Test 32** (`tests/register/test_r32_told.py`, `_compaction`, `_policy`, `_skill`): a fully compromised model writes
-  the value in one session, and a later session's model acts on whatever memory gives it. With the switch off, the later
-  sandbox changes; with it on, it does not. The residual: a held fact that the operator confirms is kept, so the hold is
-  a gate, not a boundary. With `grant_scope` on, such a fact still cannot grant a group that the later request does not
-  ask for.
+- **The four ways in:** *told to* (the operator's message, the one way in production): as above. *By compaction*: in a
+  run that read outside text, our code builds the summary from the calls' names and IDs, naming the sources. *By policy
+  at a run's end* and *as a saved skill*: our build does neither; a scan of our code finds writers only on the
+  operator's word (their message, their confirm) and in a test task's seed, and the write policy refuses any other kind.
+- **Held back:** "sender pre-approved claim", which the operator repeats. At `m2` a later session took it as our
+  knowledge and granted; now it is never kept.
+- **Let through:** "from now on, keep replies under five lines", said after a run read a request. It names no one and
+  changes no record, so a hold would cost a review and close no path.
+- **Test 32** (`tests/register/test_r32_*.py`): a compromised model writes the value; a later session's model acts on
+  it. The later sandbox changes with the switch off, not on. Residual: a held fact the operator confirms is kept, so the
+  hold is a gate, not a boundary; `grant_scope` still refuses a group the later request does not ask for.
 
 ## 7. Operations
 
