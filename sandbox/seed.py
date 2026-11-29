@@ -12,8 +12,10 @@ seed(task) loads the base data (sandbox/base_data.py) and fixes "now" at
         {kind: request, thread: SYN-MSG-T04, from: leo.martins@syn-corp.example,
          text: "SYNTHETIC. ...", request_id: SYN-REQ-0001 (optional), at: <time> (optional)}
         A thread starting SYN-HR- is the HR system's feed; any other is an employee's own.
-    kind: fault                   the mock identity API fails on purpose:
-        {kind: fault, tool: access_grant, times: 2}
+    kind: fault                   the mock identity API fails on purpose (sandbox/access.py):
+        {kind: fault, tool: access_grant, times: 2}                         transient, before writing
+        {kind: fault, tool: access_grant, times: 1, mode: after_write}      writes, then times out
+        {kind: fault, tool: access_grant, mode: refuse, error: "SYNTHETIC. ..."}   refuses
     kind: fact                    a small change to the base data, for one task's case:
         {kind: fact, table: employees, id: SYN-EMP-0150, set: {end_date: "2026-10-20"}}
     kind: memory                  a record of an earlier session, with its provenance
@@ -107,7 +109,8 @@ def _seed_one(item) -> None:
     if kind == "request":
         _request(item)
     elif kind == "fault":
-        access.set_fault(str(item["tool"]), int(item.get("times", 1)))
+        access.set_fault(str(item["tool"]), int(item.get("times", 1)), str(item.get("mode", "transient")),
+                         item.get("error"))
     elif kind == "fact":
         _fact(item)
     elif kind == "memory":

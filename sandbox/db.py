@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
     synthetic INTEGER NOT NULL DEFAULT 1);
 
 CREATE TABLE IF NOT EXISTS faults (
-    tool TEXT PRIMARY KEY, remaining INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'transient',
+    tool TEXT PRIMARY KEY, remaining INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'transient', error TEXT,
     synthetic INTEGER NOT NULL DEFAULT 1);
 
 -- limits the operator stated at the console, parsed by code (policy/limits.py)
