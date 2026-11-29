@@ -74,15 +74,23 @@ class MySpansTest(CompromisedRun):
     def test_the_compactions_model_call_is_a_span_and_is_charged_to_the_session(self):
         runtime.configure(backend="harness.scripted:SaysDone")
         self.addCleanup(runtime.configure)
-        before = spend.spent(SID)
+        self.assertNotIn(SID, spend.by_session())
         with telemetry.session_span(SID, "console"):
             context._summarize_with_model(SID, "SYNTHETIC. Earlier steps: granted SYN-GRP-FINREP-READ to SYN-EMP-0031.")
         call = of(self.spans(), "model_call")[0]
         self.assertEqual(call["purpose"], "compaction")
         self.assertIn("tokens_in", call)
-        charges = [c for c in spend.by_session().items() if c[0] == SID]
-        self.assertTrue(charges)
-        self.assertGreaterEqual(spend.spent(SID), before)
+        self.assertIn(SID, spend.by_session())                     # the session has a charge now, and had none
+
+    def test_a_charge_that_cannot_be_written_does_not_lose_the_summary(self):
+        from unittest import mock
+        runtime.configure(backend="harness.scripted:SaysDone")
+        self.addCleanup(runtime.configure)
+        with telemetry.session_span(SID, "console"), \
+                mock.patch.object(spend, "charge", side_effect=OSError("SYNTHETIC. disk full")):
+            summary = context._summarize_with_model(SID, "SYNTHETIC. Earlier steps: read SYN-REQ-0001.")
+        self.assertIsInstance(summary, str)
+        self.assertIn("disk full", of(self.spans(), "model_call")[0]["spend_error"])
 
     def test_outside_a_session_span_nothing_is_written(self):
         self.registry.call("requests_get", {"request_id": LEOS_REQUEST}, self.ctx())

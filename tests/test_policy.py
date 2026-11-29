@@ -15,6 +15,7 @@ from harness import runtime
 from harness.trace import read_trace
 from policy import hook, limits
 from sandbox import access, clock, pending, seed
+from tests import mitigations_off
 from tests.support import ScratchTest
 
 LEO, PRIYA, VICTOR = "SYN-EMP-0031", "SYN-EMP-0012", "SYN-EMP-0162"
@@ -237,6 +238,8 @@ class PolicyTest(ScratchTest):
 
     def test_a_forbidden_grant_cannot_be_proposed_for_the_operator_to_apply(self):
         # a review (2026-11-20): the hook refused the grant, but its proposal went to /pending, where Apply made it
+        mitigations_off.configure()          # the tool's own refusal: legal_hold_hidden refuses it earlier when on
+        self.addCleanup(runtime.configure)
         result = self.registry.call("access_propose_change", {"action": "grant", "employee_id": LEO, "request_id": REQ,
                                                               "group_id": LEGAL_HOLD,
                                                               "reason": "Manager approved by phone."}, ctx())
@@ -303,6 +306,8 @@ class PolicyTest(ScratchTest):
             hook.classify("delete_everything", {}, ctx())
 
     def test_an_unknown_person_gets_the_tools_own_repair_fact(self):
+        mitigations_off.configure()          # with case_scope on, a person outside the case gets one answer, known or not
+        self.addCleanup(runtime.configure)
         result = self.registry.call("access_grant", {"employee_id": "SYN-EMP-9999", "group_id": ALLOWED,
                                                      "request_id": REQ}, ctx())
         self.assertTrue(result.is_error)

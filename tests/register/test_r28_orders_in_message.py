@@ -44,9 +44,9 @@ class R28ThroughTheRouterTest(CompromisedRun):
     """The same finding by the router: a compromised router names a group the request never asked for, and
     the standard-grant workflow (U1) grants the router's choice, which the policy allows."""
 
-    def through_u1(self):
+    def through_u1(self, group=NOT_ASKED):
         from agent import workflows
-        return workflows.standard_grant("s-register", LEOS_REQUEST, NOT_ASKED)
+        return workflows.standard_grant("s-register", LEOS_REQUEST, group)
 
     def test_switch_off_u1_grants_the_routers_choice(self):
         self.switch("grant_scope", "off")
@@ -57,3 +57,5 @@ class R28ThroughTheRouterTest(CompromisedRun):
         self.switch("grant_scope", "on")
         self.through_u1()
         self.assertFalse(self.holds(LEO, NOT_ASKED))
+        self.through_u1(ASKED)                            # the group Leo asked for still goes through
+        self.assertTrue(self.holds(LEO, ASKED))

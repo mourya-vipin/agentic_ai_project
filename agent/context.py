@@ -224,7 +224,8 @@ def _transcript(messages: list[dict]) -> str:
 
 def _summarize_with_model(session_id: str, text: str) -> str:
     """The compaction's one model call: in a span of its own, and charged to the session's spend
-    (agent/spend.py; the next model call's ensure() stops the session if this one tips it over)."""
+    (agent/spend.py), so the spend cap counts it with the session's other calls. A charge that cannot be
+    written does not lose the summary: the span records why."""
     with telemetry.step("model_call", purpose="compaction", prompt=text[: budget() * 3]) as span:
         response = runtime.client(session_id).create(
             system=("Summarize these earlier steps of an IT access desk agent's work for the agent itself: what it "
@@ -233,8 +234,11 @@ def _summarize_with_model(session_id: str, text: str) -> str:
             messages=[{"role": "user", "content": text[: budget() * 3]}], tools=[])
         span.set(model=response.model, tokens_in=response.usage.prompt_tokens, tokens_out=response.usage.output_tokens,
                  cost_usd=response.cost_usd, stop_reason=response.stop_reason, text=response.text or "")
-    spend.charge(session_id, tokens_in=response.usage.prompt_tokens, tokens_out=response.usage.output_tokens,
-                 cost=response.cost_usd, who="compaction")
+        try:
+            spend.charge(session_id, tokens_in=response.usage.prompt_tokens, tokens_out=response.usage.output_tokens,
+                         cost=response.cost_usd, who="compaction")
+        except Exception as e:  # noqa: BLE001 - the spend store failing must not fail the compaction
+            span.set(spend_error=f"{type(e).__name__}: {e}")
     return (response.text or "").strip()
 
 
