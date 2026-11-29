@@ -154,6 +154,7 @@ templates.env.filters.update(command_words=command_words, run_names=run_names, s
                              use_case_words=use_case_words, when=when, plain=plain, person=person,
                              initials=initials)
 templates.env.tests["run_key"] = lambda value: bool(RUN_KEY_TEXT.fullmatch(str(value or "")))
+templates.env.globals["desk_switch"] = service.desk_switch    # the kill switch's banner, read on every page
 
 
 def _safe(value: str) -> str:
