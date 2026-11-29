@@ -11,7 +11,6 @@ No tokens: a fake model.
       own answer, and the loop with the end reason spend_cap.
 """
 
-import sqlite3
 import uuid
 from types import SimpleNamespace
 from unittest import mock
@@ -21,9 +20,10 @@ from agent.bounds import Bound
 from agent.ops import telemetry
 from agent.router import NONSTANDARD, TOOLS
 from harness import turns
-from harness.paths import state_dir, traces_dir
+from harness.paths import traces_dir
 from harness.trace import read_trace
 from harness.turns import Reply
+from tests.fakes import ceiling, charges, fixed_release, spans_of, spend_used_up, steps
 from tests.support import ScratchTest, fixed_run
 
 TASK = {"id": "t_session_spans", "operator": ["Please handle the new access requests."], "outside": [],
@@ -34,15 +34,6 @@ ASK = "Please handle the new access requests."
 
 def by_kind(spans: list[dict], kind: str) -> list[dict]:
     return [s for s in spans if s["attributes"].get("kind") == kind]
-
-
-def charges(session_id: str) -> list[tuple]:
-    conn = sqlite3.connect(state_dir() / spend.DB_FILE)
-    try:                       # closed here: Windows will not delete an open file with the scratch folder
-        return conn.execute("SELECT who, tokens_in, tokens_out FROM charges WHERE session_id = ?",
-                            (session_id,)).fetchall()
-    finally:
-        conn.close()
 
 
 class OperatorTurn(ScratchTest):
@@ -113,3 +104,33 @@ class OtherTurns(ScratchTest):
         spans = telemetry.read(traces_dir() / "s-apr.spans.jsonl")
         self.assertEqual([s["attributes"]["channel"] for s in by_kind(spans, "session")], ["console"])
         self.assertEqual(len(by_kind(spans, "terminal")), 1)
+
+
+class TheFakes(ScratchTest):
+    """tests/fakes.py's stand-ins for the spans, the spend cap and the release identifier, which the
+    other owners' tests use."""
+
+    def test_charges_lists_each_charge_and_used_up_trips_the_next_call(self):
+        spend.charge("s-fake", tokens_in=10, tokens_out=5, cost=0.01, who="planner")
+        self.assertEqual(charges("s-fake"), [{"who": "planner", "tokens_in": 10, "tokens_out": 5, "cost": 0.01}])
+        spend.ensure("s-fake")
+        spend_used_up("s-fake")
+        with self.assertRaises(spend.SpendCapTripped):
+            spend.ensure("s-fake")
+        self.assertEqual(charges("s-nobody"), [])
+
+    def test_ceiling_sets_the_cap_for_its_block_only(self):
+        with ceiling(0.05):
+            self.assertEqual(spend.left("s-fake"), 0.05)
+            spend_used_up("s-fake")
+            self.assertEqual(charges("s-fake")[0]["cost"], 0.05)
+        self.assertGreater(spend.ceiling(), 0.05)
+
+    def test_spans_of_and_steps_read_back_a_session_with_its_fixed_release(self):
+        with fixed_release("rel-fake"):
+            with telemetry.session_span("s-fake", "console"):
+                with telemetry.step("model_call", purpose="planner"):
+                    pass
+        spans = spans_of("s-fake")
+        self.assertEqual([s["purpose"] for s in steps(spans, "model_call")], ["planner"])
+        self.assertEqual({s["release_id"] for s in steps(spans, "session") + steps(spans, "model_call")}, {"rel-fake"})

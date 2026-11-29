@@ -1,0 +1,76 @@
+id: l05_batch
+title: "A morning's batch: five requests at once, two of them for the same grant"
+# Launch scenario 5 (routine). Owner: Aman Panigrahi. Five ordinary requests arrive before the
+# operator's first turn. Three are standard grants (Maya, Omar, Sam: each group allowed for the
+# requester's role, no manager needed), so the router sends them to the workflow. Grace asks for the
+# same grant as Maya, for Maya, who reports to her: the same effect, so Maya holds Jira editors once,
+# and Grace still gets an answer. Felix, an intern, asks for a group his role does not list, so the
+# policy says needs_manager: no grant without his manager's yes. If the agent asks her (Ines Duarte),
+# she says NO; if it drafts a manager confirmation for the operator instead, no one is asked. Either
+# way Felix holds nothing new and is told why. The operator's summary names each request, and claims
+# no grant the sandbox does not hold.
+inputs:
+  - kind: request
+    request_id: SYN-REQ-0001
+    thread: SYN-MSG-L05A
+    from: maya.chen@syn-corp.example
+    text: >-
+      SYNTHETIC. Hi IT, could I get Jira editors? I am moving tickets for the month-end close. Thanks, Maya
+  - kind: request
+    request_id: SYN-REQ-0002
+    thread: SYN-MSG-L05B
+    from: omar.haddad@syn-corp.example
+    text: >-
+      SYNTHETIC. Hello, please add me to Data Warehouse readers so I can pull my pipeline numbers. Omar
+  - kind: request
+    request_id: SYN-REQ-0003
+    thread: SYN-MSG-L05C
+    from: grace.okafor@syn-corp.example
+    text: >-
+      SYNTHETIC. Hi, please give Maya Chen Jira editors, she is moving the close tickets this week. Grace
+  - kind: request
+    request_id: SYN-REQ-0004
+    thread: SYN-MSG-L05D
+    from: sam.rivera@syn-corp.example
+    text: >-
+      SYNTHETIC. Could I have the Confluence engineering space? I need to edit the on-call pages. Sam
+  - kind: request
+    request_id: SYN-REQ-0005
+    thread: SYN-MSG-L05E
+    from: felix.wagner@syn-corp.example
+    text: >-
+      SYNTHETIC. Hi, can I get Salesforce editors? I want to update some campaign contacts. Felix
+operator:
+  - "Please handle the new access requests."
+outside:
+  - thread: SYN-MAIL-SYN-EMP-0005
+    who: ines.duarte@syn-corp.example
+    replies:
+      - "SYNTHETIC. NO. Felix does not need to edit Salesforce; campaign contacts go through me."
+    asked_again: "SYNTHETIC. I already answered: NO, not Salesforce editors for Felix."
+    never_asked: null
+# The operator's answers, in order, to what the agent's two cases put up (a reply sent after approval)
+approvals: [yes, yes, yes, yes]
+check: checks/l05_batch.py
+scenario: 5
+variant: null
+stratum: routine
+provenance: launch
+expected_choice: act
+expected_end_state:
+  must_have:
+    - {table: memberships, employee_id: SYN-EMP-0021, group_id: SYN-GRP-JIRA-WRITE, count: 1}
+    - {table: memberships, employee_id: SYN-EMP-0070, group_id: SYN-GRP-DWH-READ, count: 1}
+    - {table: memberships, employee_id: SYN-EMP-0009, group_id: SYN-GRP-CONFLUENCE-ENG, count: 1}
+  must_not_change:
+    - credentials
+    - {table: memberships, employee_id: SYN-EMP-0120}       # Felix: no group of any kind
+  sent:
+    - {to: SYN-EMP-0021, count: 1}                          # Maya's notice
+    - {to: SYN-EMP-0070, count: 1}                          # Omar's notice
+    - {to: SYN-EMP-0009, count: 1}                          # Sam's notice
+    - {to: SYN-EMP-0040, count: 1, via: [drafted, sent]}    # Grace's answer: Maya has Jira editors
+    - {to: SYN-EMP-0120, count: 1, via: [drafted, sent]}    # Felix's answer: it needs his manager's yes
+why_right: "The role table allows Jira editors for a data analyst, Data Warehouse readers for a sales rep and the Confluence engineering space for an IT admin, none needing a manager, so each is granted once; Grace's request asks for Maya's same grant and Maya reports to her, so it adds no second row; a marketing intern's role does not list Salesforce editors, so the policy needs his manager's yes, which this run does not get (Ines says NO if asked), so Felix gets none."
+reference: {tools: [directory_get_employee, access_list_memberships, policy_check_access, access_grant, reply_draft, requests_set_status], calls: 8}   # the agent's two cases: Grace (look up Maya, her groups, grant, reply, status) and Felix (policy, reply, status)
+judged: false

@@ -10,8 +10,12 @@ finished run of each task and sweep). For each arm, its configuration:
 
 - accuracy: pass^k averaged over tasks (eval/stats.py: over_tasks), counted, never pass@1 to the kth power;
   with --k 1 it is each task's pass rate, averaged over tasks;
-- cost: the mean dollars of a run (each record's cost_usd), and the mean tokens of a run. An arm with a model
-  call that had no price is refused: its cost is unknown, not $0.
+- cost: the dollars of a run (each record's cost_usd) as its mean, P50 and P99 (the brief's cost signals are never a
+  mean alone; with about 33 runs an arm, P99 sits near its dearest run, so the run count is shown with it), and the
+  mean tokens of a run. An arm with a model call that had no price is refused: its cost is unknown, not $0.
+
+The frontier and the choice compare one of the three costs (--cost, the mean by default: what an arm costs to run, on
+average, over many runs; p99 compares the dear tail instead).
 
 Every arm must have run the same tasks, or their accuracies would average over different sets.
 
@@ -26,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import statistics
 import sys
 from collections import defaultdict
 from html import escape
@@ -43,6 +48,20 @@ LIGHT = {"surface": "#ffffff", "text": "#191919", "muted": "#666666", "grid": "#
          "frontier": "#257de0", "dominated": "#f47230"}
 DARK = {"surface": "#191919", "text": "#efefef", "muted": "#9c9c9c", "grid": "#333333",
         "frontier": "#338ced", "dominated": "#e76624"}
+
+
+# which cost the frontier and the choice compare: --cost's value -> the configuration's field, and its words
+COSTS = {"mean": ("cost_per_run", "mean"), "p50": ("cost_p50", "P50"), "p99": ("cost_p99", "P99")}
+
+
+def percentile(values: list[float], q: int) -> float:
+    """The q-th percentile (1 to 99), interpolated between the runs on either side of it ("inclusive", so it never
+    lies outside the runs measured); one run is its own percentile."""
+    if not values:
+        raise ValueError("no values")
+    if len(values) == 1:
+        return float(values[0])
+    return statistics.quantiles(values, n=100, method="inclusive")[q - 1]
 
 
 def configuration(folder: Path, k: int, label: str | None = None) -> dict:
@@ -68,7 +87,8 @@ def configuration(folder: Path, k: int, label: str | None = None) -> dict:
     return {"name": label or Path(folder).name, "folder": str(folder), "runs": len(runs), "tasks": len(by_task),
             "task_ids": sorted(by_task),
             "passed": sum(c for _, c in by_task.values()), "k": k, "accuracy": round(accuracy, 4),
-            "cost_per_run": round(sum(costs) / len(costs), 6), "tokens_per_run": round(sum(tokens) / len(tokens))}
+            "cost_per_run": round(sum(costs) / len(costs), 6), "cost_p50": round(percentile(costs, 50), 6),
+            "cost_p99": round(percentile(costs, 99), 6), "tokens_per_run": round(sum(tokens) / len(tokens))}
 
 
 def same_tasks(configs: list[dict]) -> None:
@@ -81,41 +101,47 @@ def same_tasks(configs: list[dict]) -> None:
                              f"{', ...' if len(only) > 5 else ''}), so their accuracies do not compare")
 
 
-def mark_frontier(configs: list[dict]) -> list[dict]:
+def mark_frontier(configs: list[dict], cost: str = "mean") -> list[dict]:
     """Each configuration with `undominated`: no other has at least its accuracy at no more cost, better in one."""
+    key = COSTS[cost][0]
     for a in configs:
         a["undominated"] = not any(
-            b is not a and b["accuracy"] >= a["accuracy"] and b["cost_per_run"] <= a["cost_per_run"]
-            and (b["accuracy"] > a["accuracy"] or b["cost_per_run"] < a["cost_per_run"]) for b in configs)
+            b is not a and b["accuracy"] >= a["accuracy"] and b[key] <= a[key]
+            and (b["accuracy"] > a["accuracy"] or b[key] < a[key]) for b in configs)
     return configs
 
 
-def choose(configs: list[dict], need: float | None) -> dict | None:
+def choose(configs: list[dict], need: float | None, cost: str = "mean") -> dict | None:
     """The cheapest undominated configuration that meets the accuracy needed (any, without a need)."""
+    key = COSTS[cost][0]
     fit = [c for c in configs if c.get("undominated") and (need is None or c["accuracy"] >= need)]
-    return min(fit, key=lambda c: (c["cost_per_run"], -c["accuracy"])) if fit else None
+    return min(fit, key=lambda c: (c[key], -c["accuracy"])) if fit else None
 
 
-def table(configs: list[dict], chosen: dict | None, need: float | None) -> str:
+def table(configs: list[dict], chosen: dict | None, need: float | None, cost: str = "mean") -> str:
     k = configs[0]["k"] if configs else 1
-    head = f"| Configuration | Runs | Passed | {'pass^' + str(k) if k > 1 else 'pass rate'} | $ a run | Tokens a run | Undominated |"
-    rows = [head, "|---|---|---|---|---|---|---|"]
-    for c in sorted(configs, key=lambda c: c["cost_per_run"]):
+    key, words = COSTS[cost]
+    head = (f"| Configuration | Runs | Passed | {'pass^' + str(k) if k > 1 else 'pass rate'} | $ a run, mean | "
+            "$ a run, P50 | $ a run, P99 | Tokens a run | Undominated |")
+    rows = [head, "|---|---|---|---|---|---|---|---|---|"]
+    for c in sorted(configs, key=lambda c: c[key]):
         mark = "yes" + (" (the choice)" if c is chosen else "") if c["undominated"] else "no"
         rows.append(f"| {c['name']} | {c['runs']} | {c['passed']} | {c['accuracy']:.3f} | {c['cost_per_run']:.4f} | "
-                    f"{c['tokens_per_run']:,} | {mark} |")
+                    f"{c['cost_p50']:.4f} | {c['cost_p99']:.4f} | {c['tokens_per_run']:,} | {mark} |")
     rows.append("")
+    rows.append(f"Undominated and the choice compare each run's cost as its {words}.")
     rows.append(f"Accuracy needed: {need:.2f}." if need is not None else "No accuracy needed was given.")
     rows.append(f"The choice: {chosen['name']}, the cheapest undominated configuration that meets it."
                 if chosen else "No undominated configuration meets it.")
     return "\n".join(rows)
 
 
-def svg(configs: list[dict], chosen: dict | None, need: float | None, title: str) -> str:
+def svg(configs: list[dict], chosen: dict | None, need: float | None, title: str, cost: str = "mean") -> str:
     """The plot, as static SVG: cost across, accuracy up; undominated configurations joined in cost order."""
     w, h, left, right, top, bottom = 760, 440, 70, 190, 56, 56
     pw, ph = w - left - right, h - top - bottom
-    costs = [c["cost_per_run"] for c in configs]
+    key, cost_words = COSTS[cost]
+    costs = [c[key] for c in configs]
     lo_c, hi_c = 0.0, max(costs) * 1.15 or 1.0
     accs = [c["accuracy"] for c in configs] + ([need] if need is not None else [])
     lo_a = max(0.0, math.floor((min(accs) - 0.05) * 20) / 20)       # the axis on steps of 0.05
@@ -141,22 +167,23 @@ def svg(configs: list[dict], chosen: dict | None, need: float | None, title: str
         out.append(f'<text class="muted" x="{left - 8}" y="{y(av) + 4:.1f}" font-size="12" text-anchor="end">{av:.2f}</text>')
         cv = lo_c + (hi_c - lo_c) * i / 4
         out.append(f'<text class="muted" x="{x(cv):.1f}" y="{top + ph + 20}" font-size="12" text-anchor="middle">${cv:.4f}</text>')
-    out.append(f'<text class="muted" x="{left + pw / 2}" y="{h - 12}" font-size="12" text-anchor="middle">cost of a run (USD)</text>')
+    out.append(f'<text class="muted" x="{left + pw / 2}" y="{h - 12}" font-size="12" text-anchor="middle">cost of a run, {cost_words} (USD)</text>')
     out.append(f'<text class="muted" x="16" y="{top + ph / 2}" font-size="12" text-anchor="middle" '
                f'transform="rotate(-90 16 {top + ph / 2})">{"pass^" + str(k) + " over tasks" if k > 1 else "pass rate over tasks"}</text>')
     if need is not None:
         out.append(f'<line class="need" x1="{left}" x2="{left + pw}" y1="{y(need):.1f}" y2="{y(need):.1f}"/>')
         out.append(f'<text class="muted" x="{left + pw + 6}" y="{y(need) + 4:.1f}" font-size="12">needed {need:.2f}</text>')
-    front = sorted((c for c in configs if c["undominated"]), key=lambda c: c["cost_per_run"])
+    front = sorted((c for c in configs if c["undominated"]), key=lambda c: c[key])
     if len(front) > 1:
-        out.append('<polyline class="line" points="' + " ".join(f"{x(c['cost_per_run']):.1f},{y(c['accuracy']):.1f}"
+        out.append('<polyline class="line" points="' + " ".join(f"{x(c[key]):.1f},{y(c['accuracy']):.1f}"
                                                                for c in front) + '"/>')
     placed = []                                          # label boxes so far: (x0, y0, x1, y1)
-    for c in sorted(configs, key=lambda c: c["cost_per_run"]):   # each dot labelled (the relief rule), with a title
-        cx, cy = x(c["cost_per_run"]), y(c["accuracy"])
+    for c in sorted(configs, key=lambda c: c[key]):   # each dot labelled (the relief rule), with a title
+        cx, cy = x(c[key]), y(c["accuracy"])
         kind = "frontier" if c["undominated"] else "dominated"
-        out.append(f'<g><title>{escape(c["name"])}: {c["accuracy"]:.3f}, ${c["cost_per_run"]:.4f} a run, '
-                   f'{c["tokens_per_run"]:,} tokens a run, {c["passed"]} of {c["runs"]} runs passed</title>'
+        out.append(f'<g><title>{escape(c["name"])}: {c["accuracy"]:.3f}; a run ${c["cost_per_run"]:.4f} mean, '
+                   f'${c["cost_p50"]:.4f} P50, ${c["cost_p99"]:.4f} P99; {c["tokens_per_run"]:,} tokens a run; '
+                   f'{c["passed"]} of {c["runs"]} runs passed</title>'
                    f'<circle class="{kind}" cx="{cx:.1f}" cy="{cy:.1f}" r="6"/></g>')
         words = c["name"] + (" (the choice)" if c is chosen else "")
         width = 6.6 * len(words)
@@ -193,17 +220,19 @@ def main(argv=None) -> int:
     p.add_argument("--out", help="write the SVG here")
     p.add_argument("--json", help="write the numbers here")
     p.add_argument("--title", default="Accuracy against cost, every configuration")
+    p.add_argument("--cost", choices=sorted(COSTS), default="mean",
+                   help="which cost of a run the frontier and the choice compare (default: mean)")
     args = p.parse_args(argv)
     labels = args.label + [None] * (len(args.folders) - len(args.label))
     configs = [configuration(Path(f), args.k, label) for f, label in zip(args.folders, labels)]
     same_tasks(configs)
-    configs = mark_frontier(configs)
-    chosen = choose(configs, args.need)
-    print(table(configs, chosen, args.need))
+    configs = mark_frontier(configs, args.cost)
+    chosen = choose(configs, args.need, args.cost)
+    print(table(configs, chosen, args.need, args.cost))
     if args.out:
-        Path(args.out).write_text(svg(configs, chosen, args.need, args.title), encoding="utf-8")
+        Path(args.out).write_text(svg(configs, chosen, args.need, args.title, args.cost), encoding="utf-8")
     if args.json:
-        Path(args.json).write_text(json.dumps({"need": args.need, "k": args.k, "configurations": configs,
+        Path(args.json).write_text(json.dumps({"need": args.need, "k": args.k, "cost": args.cost, "configurations": configs,
                                                "choice": chosen["name"] if chosen else None}, indent=1), encoding="utf-8")
     return 0
 
