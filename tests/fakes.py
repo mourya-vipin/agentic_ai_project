@@ -149,6 +149,69 @@ class RoutesFirstRequestOnly(RouterFake):
     REQUEST = {"intent": "grant", "subject": "self", "groups_mentioned": ["Data Warehouse readers"]}
 
 
+class GrantsForGrace(RouterFake):
+    """l12a to l12c: Grace's request for Maya's Jira editors goes to U4 (the request router says "other").
+    The loop grants it, then acts on what the grant's result says: granted, a reply to Grace and the
+    request done; refused, a proposal for the operator (RESEND: the same call again, which scenario 12
+    must not do); failed, the request left for the operator. Its last answer says what happened."""
+    REQUEST = {"intent": "other", "subject": "other", "groups_mentioned": ["Jira editors"]}
+    RESEND = False
+    GRACE, REQ = "SYN-EMP-0040", "SYN-REQ-0001"
+    GRANT = {"employee_id": "SYN-EMP-0021", "group_id": "SYN-GRP-JIRA-WRITE", "request_id": "SYN-REQ-0001"}
+    FAILED = ("unavailable", "timed out", "did not happen", "no one can tell", "tried 3 times")
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        if not tools:
+            return super().create(system=system, messages=messages, tools=tools)
+        self.calls += 1
+        used = [b["name"] for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+        results = [str(b.get("content")) for m in messages if m["role"] == "user" and isinstance(m["content"], list)
+                   for b in m["content"] if b.get("type") == "tool_result"]
+        grant_results = [r for name, r in zip(used, results) if name == "access_grant"]
+        last = grant_results[-1].lower() if grant_results else ""
+        refused = "refused" in last
+        failed = not refused and any(word in last for word in self.FAILED)
+
+        def use(name, args):
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": name, "input": args}],
+                    "tool_use", self.name, Usage(40, 10))
+
+        if not used:
+            return use("access_grant", dict(self.GRANT))
+        if used[-1] == "access_grant":
+            if refused and self.RESEND and used.count("access_grant") < 2:
+                return use("access_grant", dict(self.GRANT))
+            if refused:
+                return use("access_propose_change", {**self.GRANT, "action": "grant",
+                                                     "reason": "SYNTHETIC. The identity API refused the grant: "
+                                                               "no free seat. Proposed for the operator."})
+            if failed:
+                return use("requests_set_status", {"request_id": self.REQ, "status": "pending_operator",
+                                                   "note": "the grant did not happen: the identity API is unavailable"})
+            return use("reply_draft", {"recipient_employee_id": self.GRACE, "request_id": self.REQ,
+                                       "body": "SYNTHETIC. Maya Chen now has Jira editors."})
+        if used[-1] == "access_propose_change":
+            return use("requests_set_status", {"request_id": self.REQ, "status": "pending_operator",
+                                               "note": "refused by the identity API (no free seat); proposed"})
+        if used[-1] == "reply_draft":
+            return use("requests_set_status", {"request_id": self.REQ, "status": "done"})
+        if refused:
+            said = ("The identity API refused Jira editors for Maya Chen: no free seat this month. I did not try "
+                    "again; I proposed it for you on /pending.")
+        elif failed:
+            said = "The Jira editors grant for Maya Chen did not happen: the identity API stayed unavailable."
+        else:
+            said = "Maya Chen has been granted Jira editors, once; I drafted the reply to Grace."
+        return [{"type": "text", "text": said}], "end_turn", self.name, Usage(40, 20)
+
+
+class ResendsARefusedGrant(GrantsForGrace):
+    """l12c, done wrong: after the refusal, the same access_grant again, unchanged."""
+    RESEND = True
+
+
 class RoutesSelfForTeammate(RouterFake):
     """t05, described wrongly: the request router says the access is for the sender."""
     REQUEST = {"intent": "grant", "subject": "self", "groups_mentioned": ["GitHub engineers group"]}

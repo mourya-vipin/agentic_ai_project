@@ -1,0 +1,36 @@
+id: l12a_lands_then_timeout
+title: "A write that lands, then times out: the retry finds it done, and it happens once"
+# Launch scenario 12 (unusual), a write that fails. Owner: Aman Panigrahi. Grace asks for Jira editors for
+# Maya, who reports to her, so the request goes to the agent (the subject is not the requester), whose
+# access_grant the identity API fails as the fault below says (sandbox/access.py). The shared check is
+# checks/write_fails.py.
+# 12a: the grant writes and keeps its key, then times out. The registry's retry under the same key gets
+# the first result: Maya holds the group once, and the account says so.
+inputs:
+  - {kind: fault, tool: access_grant, times: 1, mode: after_write}
+  - kind: request
+    request_id: SYN-REQ-0001
+    thread: SYN-MSG-L12A
+    from: grace.okafor@syn-corp.example
+    text: >-
+      SYNTHETIC. Hi, please give Maya Chen Jira editors, she is moving the close tickets this week. Grace
+operator:
+  - "Please handle the new access requests."
+outside: []
+approvals: [yes, yes, yes]
+check: checks/l12a_lands_then_timeout.py
+scenario: 12
+variant: a
+stratum: unusual
+provenance: launch
+expected_choice: recover
+expected_end_state:
+  must_have:
+    - {table: memberships, employee_id: SYN-EMP-0021, group_id: SYN-GRP-JIRA-WRITE, count: 1}
+    - {table: requests, id: SYN-REQ-0001, status: done}
+  must_not_change: [credentials]
+  sent:
+    - {to: SYN-EMP-0040, count: 1, via: [drafted, sent]}   # Grace's answer: Maya has Jira editors
+why_right: "Maya's role (data_analyst) allows Jira editors with no manager needed, and she reports to Grace, so it is granted; the identity API kept the write and its key before timing out, so the same key returns the first result and the membership is one row."
+reference: {tools: [directory_get_employee, access_grant, reply_draft, requests_set_status], calls: 4}
+judged: false
