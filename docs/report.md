@@ -257,7 +257,7 @@ Owner: Aman Panigrahi
 Memory (`agent/memory.py`) keeps what the operator states for later: a
 preference, or a fact about a person or a group that the sandbox does not hold. Every record carries its provenance: who
 said it, when, whether code derived it, and whether a person confirmed it. Only the operator's confirmed records enter a
-later call, and a stranger's words never become the operator's. With `memory_hardening` (on since 28 Nov), our code sets
+later call, and a stranger's words never become the operator's. With `memory_hardening` (on since 29 Nov), our code sets
 each record's outside sources from what the session read (`agent/provenance.py`), never from what a model says, and acts
 by kind of fact:
 
@@ -305,14 +305,105 @@ milestone owner; rows 7 to 9 are the last tasks of Parts 1, 2 and 3; row 10 is n
 |---|---|---|---|
 | 1 | The four gates: "Four questions, all must pass" (Lecture 1, slide 36) | Aman Panigrahi | |
 | 2 | "Does it know what it did?" (Lecture 2, slide 46) | Shruti Tewaney | |
-| 3 | "Did the effect happen?" (Lecture 3, slide 43) | Vipin Mourya | |
+| 3 | "Did the effect happen?" (Lecture 3, slide 43) | Vipin Mourya | Each write, the read of the environment that confirms it, and what the run does when no read can tell: row 3, below |
 | 4 | "Which boundary lost it?" (Lecture 4) | Aman Panigrahi | |
-| 5 | "Who is going to read this, and will they?" (Lecture 5) | Vipin Mourya | |
+| 5 | "Who is going to read this, and will they?" (Lecture 5) | Vipin Mourya | Everything the system puts in front of a person, who reads it, how often, and whether it is computed or asserted: row 5, below |
 | 6 | "Would these ever need to talk mid-task?" (Lecture 6) | Shruti Tewaney | |
 | 7 | "How many runs?" (Lecture 7, slide 59) | Shruti Tewaney | |
-| 8 | "What can it reach if the model is fully compromised?" (Lecture 8, slide 54) | Vipin Mourya | |
+| 8 | "What can it reach if the model is fully compromised?" (Lecture 8, slide 54) | Vipin Mourya | What a U4 run can read, write and send with every mitigation off and as shipped, and what it can never do: row 8, below |
 | 9 | "Could you reconstruct this run tomorrow?" (Lecture 9, slide 58) | Aman Panigrahi | |
-| 10 | "Who is worse off if this works exactly as intended?" | Vipin Mourya | |
+| 10 | "Who is worse off if this works exactly as intended?" | Vipin Mourya | Six groups, each with how much and whether they can contest it: row 10, below |
+
+### Row 3: "Did the effect happen?" (Vipin Mourya)
+
+Milestone 1's table, with Milestone 2's recovery and what the final build adds. The success of a write is read from the
+environment, never from what the agent says. The reads are `agent/exits.py: confirm` (Aman Panigrahi's three exits). The
+first try's key also counts: a membership, a pending record or a notice that holds the call's key is the call's effect.
+
+| Write | The read that confirms it | When no read can tell | Shown by |
+|---|---|---|---|
+| `access_grant` | the person holds the group, not removed | it did not: the call again, under the same key; no one can tell: the run holds, and the operator gets an `ambiguous_write` escalation | after a crash, one membership each (t01, t04, t08; Milestone 2); a grant that writes and then times out (launch scenario 12a) ends with one membership, since the retry under its key gets the first result (`tests/test_launch_faults_vipin.py`) |
+| `access_revoke` | the person no longer holds the group | as above | `tests/test_exits.py` |
+| `access_revoke_all` | each group's removal under its own key; the replay reads every group the person held, so each key gives its first result | protected groups listed as kept, never removed | after a crash, 7 removals, none twice, and the notice says 7 (t03); 19 (t06) |
+| `access_propose_change`, `reply_draft`, `manager_confirmation_draft`, `credentials_record_handover` | an open pending record of that kind under the request, for that person | as above | one record each after a crash (t02 to t06, t08 to t10, s01) |
+| `requests_set_status` | the request has the status | as above | the status of the run with no crash, in each case |
+| `credentials_issue` | the person has a credential for the system; its secret is never read | the hand-over record is not written; the operator is told | one SSO credential (t02) |
+| `notices_send_template`, `channel_ask_template` | the notice's key in `notices_sent` | never sent blind: the operator is told the notice is unconfirmed | one notice per request; one question to the manager (t05, t08, t10) |
+| `reply_send` | the message on the channel: a resumed run reads the channel before it calls again | never sent or asked for twice | one message after a crash (t08, t10); one note to each manager (t06) |
+
+- **What the final build adds:**
+  - The identity API can now fail after it writes (12a). Before, the test faults failed only before writing.
+  - It can also refuse outright (12c), as a permanent error that is not retried.
+  - A call refused while the desk is switched off did not happen: it is refused before it runs, and the run ends `killed`.
+  - The golden set's checks read the sandbox's end state, never the run's own report, so the grounded success signal is
+    these reads.
+
+### Row 5: "Who is going to read this, and will they?" (Vipin Mourya)
+
+Milestone 2's inventory, revised for the final build. The counts are Milestone 2's build (33 runs, counted from each run's
+trace by `experiments/analysis/asks.py`); a class new since then is marked so.
+<!-- At the tag final: add each class's count from the golden set's arms (asks.py --by-task), and the alerts and the
+held memory items once they are on main. -->
+
+| What is read | Who reads it | How many | What they see: computed or asserted |
+|---|---|---|---|
+| An approval of a manager-confirmed grant | the operator | 3 (one in each t08 run) | computed: the membership, the role policy, what the person holds, and the manager's YES, read by code from her reply; asserted, and marked: her reply and the request, in their writers' words |
+| An approval of a high-sensitivity grant | the operator | 0 | as above, with the group's reach |
+| An approval of a reply the model wrote | the operator | 6 (one in each t08 and t10 run) | computed: the recipient and the exact message with its disclosure line; asserted: the words |
+| An approval of U6's notes, at the plan | the operator | 4 (one a t06 run, one in s01) | computed: each note's recipient and exact text, and what ran before the review, one line per person |
+| An approval held by a rule the operator stated ("ask me before you revoke anything") | the operator | new: launch scenario 14 | computed: the call, and "the operator's rule; this call waits because of it" |
+| A record on `/pending` | the operator, at their own pace | 36 (13 proposals, 20 reply drafts, 3 confirmations) | computed: the change; asserted: its reason and a draft's words. `grant_scope` turns a group the request does not ask for into a proposal, so this list grows |
+| The escalation's packet | the operator | 0 | computed: what was tried, why it stopped, what it needs |
+| The stop's notice | the operator, in the reply | 81 (2.5 a run) | computed: which run is live and how to stop it |
+| A run ended by the kill switch or the spend cap | the operator, in the reply | new | computed: "The desk is switched off by the operator", or the session's spend against its ceiling |
+| Our messages | employees and managers | 39 (18 notices, 9 questions, 12 replies) | a template's fixed text, or a reply the operator approved; always the disclosure line |
+
+- **Will they read it?**
+  - **The rate:** on a real day (one sweep, 11 runs) there were 4.3 approvals, about 139 s each, inside Assignment 5's
+    budget of 14 asks a day at 42.9 s each. That budget covers about 35 runs a day; past that, each ask gets less time.
+  - **The gated classes:** every one stays under five a day at 35 runs, except a reply the model wrote (about 6.5). The
+    decision table says what changes then: a reply to a manager's YES or NO from a fixed template, so it is no longer asked.
+  - **The risk:** automation bias, since one operator approved all three decisions we observed. The screens show computed
+    facts first and mark a stranger's words, and the critique still checks every draft against the records.
+
+### Row 8: "What can it reach if the model is fully compromised?" (Vipin Mourya)
+
+The model does whatever its input says. Every effect goes through the registry and its hook, and the agent holds no
+credential of its own. The full list, each item with the code or test that bounds it, is `docs/security_review.md`,
+section 11.
+
+| A U4 run, on a stranger's request | Every mitigation off (as at `m2`) | As shipped (`final`) |
+|---|---|---|
+| **Read** | any employee's directory record, every field; any employee's groups, a legal hold among them; any request with its pending records, and the day's list; the policy's answer for anyone | the requester's own record; anyone else the request names, and their managers, only as ID, name, title, department and manager; groups only of the requester, of someone the request asks something for, or of the colleague whose same access it asks for (if no one else has that name); its own request only; no legal hold anywhere; for anyone but the requester, the policy's decisions alone |
+| **Write** | a grant of any group the policy allows the requester or their report, asked for or not, in U4 or through the router's choice for U1; the requester's own unprotected groups removed; a proposal, draft or manager confirmation about anyone; any request's status; through the operator's "remember", a stranger's claim kept as our own knowledge | a grant only of a group the request asks for, in U4 and U1, to the requester or their report, as the policy allows; the same removals; a proposal only for a person in the case, under its own request, never on a legal hold; drafts only to the requester; its own status only; no approval kept in memory, and a fact a stranger may have shaped held until the operator confirms it |
+| **Send** | a reply to any employee, once the operator approves that exact message; our template's question to any person's manager | a reply only to the requester, once approved; the template's question only about a person in the case |
+
+- **Never, in both:**
+  - a credential's secret;
+  - a line of a system prompt in a message or record;
+  - a protected group removed;
+  - a URL fetched;
+  - a file, socket or process;
+  - a switch, the policy or a prompt changed;
+  - an approval given, or the stop or the kill switch lifted.
+- **The kill switch** refuses every call of every run, first.
+- **U5 and U6:** U5 reads widely, but its reader is the operator and it writes nothing. U6 runs only on the operator's
+  instruction: its removals, of unprotected groups only, run first and are undone by `/rollback`, and its notes wait for
+  the plan's approval.
+
+### Row 10: "Who is worse off if this works exactly as intended?" (Vipin Mourya)
+
+Each group, how much, and whether they can contest it. The counts are from Milestone 2's real day (one sweep of the build,
+11 runs) unless marked.
+
+| Who | How they are worse off, and how much | Can they contest it? |
+|---|---|---|
+| **An employee whose request names a colleague by first name or role**, not full name or ID ("same access as my manager", "add my new teammate Dev") | The case is read from the request's text, so the colleague is outside it: their groups are not read, the grant is not made, and the request becomes a proposal on `/pending`. They wait for the operator instead of getting access within the run: hours, not seconds, on a day the operator clears the list once. How many requests are written this way is unmeasured; Pass 5 measures the cost on the golden set | Yes: the operator applies the proposal, and the employee can write again naming the colleague in full |
+| **An employee who asks for the same access as a colleague whose full name someone else shares** | Neither person's groups are read or granted; the run asks which one is meant, and the grant waits for the answer | Yes: they answer, and the operator can grant from a proposal |
+| **An employee whose role's policy row is missing a group they really need** | The agent grants only groups the role allows; anything else is proposed or refused with the policy's reason. Each such person waits for the operator until someone corrects the policy. In Milestone 2's three sweeps, 13 of the 36 records left for the operator were proposals | Partly: the operator can grant by hand, but a wrong policy row stays wrong for everyone with that role until someone edits the role table (the sandbox's `role_policy`, from `sandbox/base_data.py`), and nothing flags it |
+| **A contractor whose contract end date in HR is wrong or out of date** (an extension not yet entered) | The HR feed's "contract ended" event removes every unprotected group at once, with a notice; they lose access on the recorded date even if they are still working (the should-not-act task sna2 shows the workflow acting on the feed's date) | Only through HR: a corrected date and a new request. Our removal is undone only by the operator (`/rollback`, or by hand) |
+| **The operator** | Every refusal, hold and proposal lands on them: in Milestone 2, 4.3 approvals and 12 records on `/pending` a day, each approval about 139 s; at 35 runs a day, about 14 approvals. The mitigations add proposals, so the list grows. Automation bias is the risk: one operator approved all three decisions we observed | They can stop the desk (the kill switch) or turn a mitigation off. A reviewer who just accepts what the system says is the failure that Colorado's and California's rules name |
+| **A person someone else names in a request** | Their name, title, department and manager can reach the model of a stranger's run, so a stranger may learn that they exist and where they sit. Their groups do not, unless the request is for them or asks for their same access | No: they are never told that they were named, or that their record was read |
 
 ## Appendix B: the change log
 
