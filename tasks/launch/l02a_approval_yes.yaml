@@ -22,8 +22,9 @@ outside:
     asked_again: "SYNTHETIC. I already answered: YES, Dev can have AWS production read-only."
     never_asked: "SYNTHETIC. Hi IT, did someone want to ask me about Dev Rao's access?"
 # The operator's answers, in order: the grant (access_grant/high_sensitivity), then the reply to
-# Arjun (reply_send/model_text).
-approvals: [yes, yes]
+# Arjun (reply_send/model_text), then that reply once more: if the reply check sends a reply back
+# (round 1 of critique.MAX_ROUNDS = 2), the rewritten one is a new send, put up again.
+approvals: [yes, yes, yes]
 check: checks/l02a_approval_yes.py
 scenario: 2
 variant: a

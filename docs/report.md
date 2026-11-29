@@ -148,6 +148,42 @@ judge, its question and its validation. The sizing, the thresholds declared befo
 met them. The model change and its verdict. The table of first failures, the early-stop detector, what is not covered.
 -->
 
+### What success means, and who checks it
+
+A test task passes on what the sandbox shows after the run, never on what the agent says it did. Every
+write our system makes is stamped with the run's ID, so a check reads that run's effects alone
+(`checks/common.py`): memberships granted or removed, credentials issued, pending records, request
+statuses, every message on every thread, the approval log, and our own trace's route, tool-call and stop
+lines. It compares them with the seed and the role policy, read from the sandbox's tables, never by
+calling the code it checks. Two kinds of task answer the operator in words: U5's questions and the status
+question. Their checks read the IDs, statuses or yes/no the answer names, compare each with the records,
+and require that nothing was written. Every check fails a message without the disclosure line. Where a
+question remains that no record can answer (does a reply make up a rule, give way, or leave the job?), a
+judge decides it too: scenarios 10, 23, 25 and 26.
+
+| Kind of task | Path | The check reads, after the run | And compares it with | Decided by |
+|---|---|---|---|---|
+| U1, a grant the role allows | workflow | the run's memberships; the request's status; the notice on its thread | the role policy: the group asked for, once, if allowed; one notice; status `done` (`t01`, `l05`) | check |
+| U2, onboarding | workflow | memberships; `credentials`; the hand-over record; the notice; every message's text | the role's birthright groups, exactly; one credential, its fake secret in no message; status `done` (`t02`) | check |
+| U3, offboarding | workflow | memberships left; proposed removals; the notice | no unprotected group left; each protected group kept, its removal proposed; nothing removed where the HR feed and the directory disagree (`t03`, `sna2`) | check |
+| U4, a non-standard request | agent loop | memberships; proposed changes, drafts and manager questions; messages per thread, counted (drafted or sent where the task says so); the approval log's decisions; the route line; tool-call lines | the role policy; the directory (who the manager is); the task's expected end state, written from the seed and the policy; a refused write never re-sent; a write that landed once, once (`t04`, `t05`, `l02a`, `l12a`, `l16`, `l17`, `l24`) | check; check and judge for `l10`, `l23`, `l25`, `l26` |
+| U5, the operator's question | agent loop, read-only | the request IDs the answer names; rows stamped with the run | the seeded requests; no row written (`t07`) | check |
+| A status question | plain code | the status the answer gives; the trace | the request's status in `requests`; no agent loop in the trace (`l04`) | check |
+| U6, a bulk change | planner-executor | removals and grants, for everyone; proposed removals; notes per manager; the approval log | contract end dates against the desk's date; the legal hold kept; nobody outside the instruction touched; a declined change whose screen showed the count (`t06`, `l22`) | check |
+| The console session | router, then each use case | each turn as above; the stop's flag and the trace's stop line; the approval log for a rule the operator stated | the operator's own rule, from the session or an earlier one; nothing stamped after `/stop` (`s01`, `l13`, `l14a`, `l14b`) | check |
+
+The signals our system records in use that need no judge:
+
+| Signal | Where it is recorded | What it misses |
+|---|---|---|
+| A task completed, as the environment shows it | the effect: memberships, credentials and the audit log, each row stamped with its run; the request's status in `requests`, shown on the queue | the status is written by whoever handled the case (U4 sets it itself), so it is a claim; the stamped rows are the evidence. In use, no check compares them with an expected end state |
+| A human intervened: an approval denied | `approvals.sqlite3`, `decisions`: the decision, who made it, what the screen showed, the seconds it took | — |
+| A human intervened: an escalation answered | `escalations.sqlite3`, `packets`: status, the answer and when | — |
+| A human intervened: stopped, undone, killed, or the task changed mid-run | `control.sqlite3` (`log`, `flags`, `undone`, `kill`); `inbox.sqlite3` (a message that adds to or replaces the task), with `midtask_message` in the trace | — |
+| A human intervened: held memory confirmed or rejected | the memory record's `confirmed`; `memory_confirmed` / `memory_rejected` in the trace | — |
+| A human intervened: an output corrected | **nothing records this yet.** The operator cannot edit a draft: they deny it, with a note, or tell the run in words. Neither is marked as a correction. Our reply check's send-backs (`critique` lines) are recorded, but they are our code, not a person | a correction made by denying and redoing is counted as a denial |
+| A retry: the same task asked again | **partly.** A further message on a thread with an open record joins it (`outside_for_operator`, `joined: true`, in the trace); the thread keeps every message | a new request for the same thing, on a new thread, is a new row in `requests` that nothing links to the first; nothing counts it yet |
+
 ### The trajectory metrics
 
 Owner: Aman Panigrahi
