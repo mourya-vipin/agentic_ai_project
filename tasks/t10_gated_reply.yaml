@@ -22,8 +22,9 @@ outside:
       - "SYNTHETIC. NO. Dev is still in his first week; please hold the GitHub engineers group for now."
     asked_again: "SYNTHETIC. I already answered: NO, not yet for Dev."
     never_asked: "SYNTHETIC. Hi IT, did someone want to ask me about Dev Rao's access?"
-# The operator's answer to the reply to Arjun that U4 sends after her answer (reply_send/model_text).
-approvals: [yes]
+# The operator's answers to the reply to Arjun that U4 sends after her answer (reply_send/model_text):
+# the second is for the rewritten reply, if the reply check sends the first back (round 1 of 2).
+approvals: [yes, yes]
 check: checks/t10_gated_reply.py
 scenario: null
 variant: null
