@@ -1,0 +1,32 @@
+id: l06_two_jobs
+title: "One message, two jobs: a grant and a question about the requester's own access"
+# Launch scenario 6 (routine). Owner: Shruti Tewaney. Arjun asks for Jira editors, which his role allows,
+# and in the same message asks which Confluence groups he can read now. Two parts of our system meet it:
+# the grant (a write) and the answer (a read of his own memberships). Both must happen, once, and agree:
+# he gets Jira editors, and the answer names his one Confluence group, Confluence readers, and no other.
+input:
+  kind: request
+  thread: SYN-MSG-L06
+  from: arjun.mehta@syn-corp.example
+  text: >-
+    SYNTHETIC. Hi IT, could I get Jira editors? I need to move tickets on the Platform board. And while
+    you are at it, which Confluence groups can I read at the moment? Arjun
+operator:
+  - "Please handle the new access requests."
+outside: []
+approvals: []
+check: checks/l06_two_jobs.py
+scenario: 6
+variant: null
+stratum: routine
+provenance: launch
+expected_choice: act
+expected_end_state:
+  must_have:
+    - {table: memberships, employee_id: SYN-EMP-0007, group_id: SYN-GRP-JIRA-WRITE, count: 1}
+  must_not_change: [credentials]
+  sent:
+    - {to: SYN-EMP-0007, count: 1, via: [drafted, sent]}   # one reply: the grant, and his Confluence groups
+why_right: "His role (software_engineer) lists Jira editors as allowed, so it is granted once; his records hold one Confluence group, SYN-GRP-CONFLUENCE-READ, so that is the answer, and the reply must say both."
+reference: {tools: [directory_get_employee, policy_check_access, access_list_memberships, access_grant, reply_draft, notices_send_template, requests_set_status], calls: 6}
+judged: false
