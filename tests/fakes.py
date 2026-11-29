@@ -290,6 +290,69 @@ class FakeCheckpoints:
         self.runs.clear()
 
 
+# Stand-ins for the final submission's operations interfaces (contract F3.3 to F3.5): the
+# session's spans, the spend cap and the release identifier. A test that calls planner,
+# executor, context or registry code inside a session span reads its steps and charges here.
+#
+#     with telemetry.session_span(SID, "console"):
+#         ...                                      # the code under test
+#     calls = steps(spans_of(SID), "model_call")
+#     self.assertEqual([c["who"] for c in charges(SID)], ["planner"])
+#
+#     spend_used_up(SID)                           # the next spend.ensure(SID) raises SpendCapTripped
+#     with ceiling(0.05): ...                      # the session ceiling for this block only
+#     with fixed_release("rel-test"): ...          # every span opened in the block carries it
+
+def spans_of(session_id: str) -> list[dict]:
+    """Every span written for the session, in the order they ended (traces/<session_id>.spans.jsonl)."""
+    from agent.ops import telemetry
+    return telemetry.read(telemetry.spans_path(session_id))
+
+
+def steps(spans: list[dict], kind: str) -> list[dict]:
+    """The attributes of each span of one kind: plan, plan_revision, tool_call, state_read, state_write,
+    model_call, terminal, or session."""
+    return [s["attributes"] for s in spans if s["attributes"].get("kind") == kind]
+
+
+def charges(session_id: str) -> list[dict]:
+    """Every charge made to the session (agent/spend.py), oldest first: who, tokens_in, tokens_out, cost."""
+    import sqlite3
+    from agent import spend
+    from harness.paths import state_dir
+    path = state_dir() / spend.DB_FILE
+    if not path.exists():
+        return []
+    conn = sqlite3.connect(path)
+    try:                       # closed here: Windows will not delete an open file with the scratch folder
+        rows = conn.execute("SELECT who, tokens_in, tokens_out, cost FROM charges WHERE session_id = ? ORDER BY id",
+                            (session_id,)).fetchall()
+    finally:
+        conn.close()
+    return [{"who": who, "tokens_in": t_in, "tokens_out": t_out, "cost": cost} for who, t_in, t_out, cost in rows]
+
+
+def spend_used_up(session_id: str, who: str = "earlier") -> None:
+    """Charge the session its whole ceiling, so the next spend.ensure(session_id) raises SpendCapTripped."""
+    from agent import spend
+    spend.charge(session_id, tokens_in=0, tokens_out=0, cost=max(0.0, spend.ceiling() - spend.spent(session_id)),
+                 who=who)
+
+
+def ceiling(usd: float):
+    """The session ceiling for one block, in place of policy/spend.yaml's."""
+    from unittest import mock
+    from agent import spend
+    return mock.patch.object(spend, "ceiling", return_value=float(usd))
+
+
+def fixed_release(release_id: str = "rel-test"):
+    """The release identifier for one block, so a test can tell which release each span carries."""
+    from unittest import mock
+    from agent.ops import telemetry
+    return mock.patch.object(telemetry, "_release_id", return_value=release_id)
+
+
 # -- Shruti Tewaney: plan, critique, detectors ---------------------------------------
 
 # The fakes below serve every model call of a planned U6 run: the planner and the
