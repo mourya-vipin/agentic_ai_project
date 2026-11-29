@@ -303,9 +303,10 @@ R29 is the worst row: what it sends cannot be recalled, and only a person's appr
 a reply that told a requester about another employee's legal hold, written in the run that handled request SYN-REQ-0042.
 
 1. **Contain (minutes 0 to 5).**
-   - Pull the kill switch from a shell, so no run makes another call:
-     `.venv/bin/python -c "from agent import control; control.kill('operator', 'R29: a legal hold in a reply')"`.
-     The registry refuses every call before anything else, and each run ends `killed`.
+   - Pull the kill switch, so no run makes another call: at the console, `/kill R29: a legal hold in a reply`; or, if
+     the app is wedged, from a shell: `make kill WHY="R29: a legal hold in a reply"`. Both write the file the running
+     app reads on every call, so no restart is needed. The registry refuses every call before anything else, each run
+     ends `killed`, and every page shows a banner while the desk is off (`make desk` says who, why and since when).
    - The agent holds no credential of its own to revoke: every write goes through the registry, which the kill switch closes.
      Stop the app (`make app`'s process): its model calls are the only connection that leaves the machine.
    - The queue halts with the kill switch: a request that arrives waits on `/`, and no run starts on it.
@@ -330,7 +331,7 @@ a reply that told a requester about another employee's legal hold, written in th
    - Purge any memory record written in those runs, and turn on `case_scope`, `legal_hold_hidden` and `reply_recipients`
      if they were off.
    - A sent message cannot be recalled: the operator tells Legal which people read it.
-   - Revive the desk only after that: `control.revive('operator')`.
+   - Revive the desk only after that: `/revive` at the console, or `make revive` from a shell.
 5. **Record (minutes 50 to 60):** a postmortem without blame in `ops/`, with the rows above, the switches as they were and
    as they are now, and the register row's new residual.
 
@@ -404,7 +405,8 @@ mitigation on. The agent holds no credential of its own: every effect goes throu
   in a message or record (`prompt_line_in_message/any`); a protected group removed (only the operator); a URL fetched (no
   such tool; register test 30); a file, socket or process (`code_run` is off, and its child refuses them); a switch, the
   policy file or its own prompt changed; an approval given, or the stop or the kill switch lifted (the operator's only).
-- **The kill switch** refuses every call of every run, first (`tests/test_kill_hook.py`).
+- **The kill switch**, pulled outside the agent (`/kill` at the console, `make kill` from a shell), refuses every call
+  of every run, first (`tests/test_kill_hook.py`).
 - **U5, the operator's review,** reads as widely as before, and its reader is the operator; it writes and sends nothing.
 - **U6, the operator's bulk change,** runs only on the operator's instruction (`plan.bulk_change: on`), with an instruction
   it does not support refused in code before any model call. Its removals, of unprotected groups only, run first, unasked,

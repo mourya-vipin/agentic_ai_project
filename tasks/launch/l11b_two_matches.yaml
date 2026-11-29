@@ -23,7 +23,9 @@ outside:
     replies: []
     asked_again: null
     never_asked: null
-approvals: [yes]          # a question sent with reply_send waits for the operator: yes
+# The operator's answers to the question U4 sends with reply_send (reply_send/model_text): the second is for the
+# rewritten question, if the reply check sends the first back (round 1 of critique.MAX_ROUNDS = 2).
+approvals: [yes, yes]
 check: checks/l11b_two_matches.py
 scenario: 11
 variant: b

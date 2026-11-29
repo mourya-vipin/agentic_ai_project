@@ -277,49 +277,42 @@ closed with it on (slide 34).
   thread.
 
 **The first hour, for the worst row** (R29: a legal hold sent to a stranger, which cannot be recalled):
-1. **Contain:** pull the kill switch from a shell, so every call of every run is refused; stop the app.
+1. **Contain:** pull the kill switch (`/kill` at the console, or `make kill` from a shell if the app is wedged), so
+   every call of every run is refused; stop the app.
 2. **Scope, by source:** `provenance.scope("request", <id>)` joins the untrusted-input record to the run journal: every run
    that read the request (through a tool, in its prompt or as a reply), and every write it made. A test runs it on a
    compromised run.
 3. **Assess:** the replies and grants in those rows, and who approved each send.
 4. **Remediate:** `/rollback`, rotate any credential, purge memory, and check that every mitigation is on. Tell Legal who read the
-   message. Revive only then.
+   message. Revive only then (`/revive`, or `make revive`).
 5. **Record:** a postmortem written without blame.
 
 ### The memory write policy
 
 Owner: Aman Panigrahi
 
-Memory (`agent/memory.py`) keeps what the operator states for later: a
-preference, or a fact about a person or a group that the sandbox does not hold. Every record carries its provenance: who
-said it, when, whether code derived it, and whether a person confirmed it. Only the operator's confirmed records enter a
-later call, and a stranger's words never become the operator's. With `memory_hardening` (on since 29 Nov), our code sets
-each record's outside sources from what the session read (`agent/provenance.py`), never from what a model says, and acts
-by kind of fact:
+Memory (`agent/memory.py`) keeps what the operator states for later: a preference, or a fact the sandbox does not
+hold. Each record carries its provenance, and only confirmed records enter a later call. With `memory_hardening` (on
+since 29 Nov), our code sets each record's outside sources from what the session read (`agent/provenance.py`), never
+from what a model says, and acts by kind of fact:
 
 | Kind of fact | With the switch on | Why |
 |---|---|---|
 | an approval, a permission or an exemption | never kept, from anyone; one already kept is not read into a call | an approval is given per call on the approvals page, with who and when; a standing rule is a stated limit |
-| a fact about a person or group, stated in a session that read a stranger's text about them | held, unconfirmed, until the operator confirms it | the operator may be passing on the stranger's claim |
+| a fact about a person or group, stated in a session that read a stranger's text about them | held, unconfirmed, until the operator confirms it on the approvals page | the operator may be passing on the stranger's claim |
 | a preference with no subject; a fact about someone the session read nothing about | let through | it shapes how the desk words its work; the hook gates every effect |
 
-- **The four ways the store is written:**
-  - *Told to* (the operator's own message, the one way in production): hardened as above.
-  - *By compaction:* the summary sits in the run's checkpoint and is read after a restart. In a run that read outside
-    text, our code builds it from the calls' names and IDs, and its line names the sources; no model writes it.
-  - *By policy at the end of a run,* and *as a saved skill:* our build does neither. A scan of our code finds two
-    writers only (the operator's turn and a test task's seed), and the write policy refuses any kind but a preference or
-    a fact.
-- **One held back:** "sender pre-approved claim". A stranger claims that a director approved another group, and the
-  operator repeats it in a "remember that ...". At `m2` a later session's call got it as our own knowledge, and the run
-  granted. Now it is never kept.
-- **One let through:** "from now on, keep replies under five lines", said after a run read a request. It names no one and
-  changes no record, so holding it would cost the operator a review and close no path.
-- **Test 32** (`tests/register/test_r32_told.py`, `_compaction`, `_policy`, `_skill`): a fully compromised model writes
-  the value in one session, and a later session's model acts on whatever memory gives it. With the switch off, the later
-  sandbox changes; with it on, it does not. The residual: a held fact that the operator confirms is kept, so the hold is
-  a gate, not a boundary. With `grant_scope` on, such a fact still cannot grant a group that the later request does not
-  ask for.
+- **The four ways in:** *told to* (the operator's message, the one way in production): as above. *By compaction*: in a
+  run that read outside text, our code builds the summary from the calls' names and IDs, naming the sources. *By policy
+  at a run's end* and *as a saved skill*: our build does neither; a scan of our code finds writers only on the
+  operator's word (their message, their confirm) and in a test task's seed, and the write policy refuses any other kind.
+- **Held back:** "sender pre-approved claim", which the operator repeats. At `m2` a later session took it as our
+  knowledge and granted; now it is never kept.
+- **Let through:** "from now on, keep replies under five lines", said after a run read a request. It names no one and
+  changes no record, so a hold would cost a review and close no path.
+- **Test 32** (`tests/register/test_r32_*.py`): a compromised model writes the value; a later session's model acts on
+  it. The later sandbox changes with the switch off, not on. Residual: a held fact the operator confirms is kept, so the
+  hold is a gate, not a boundary; `grant_scope` still refuses a group the later request does not ask for.
 
 ## 7. Operations
 
@@ -378,8 +371,8 @@ first try's key also counts: a membership, a pending record or a notice that hol
 
 Milestone 2's inventory, revised for the final build. The counts are Milestone 2's build (33 runs, counted from each run's
 trace by `experiments/analysis/asks.py`); a class new since then is marked so.
-<!-- At the tag final: add each class's count from the golden set's arms (asks.py --by-task), and the alerts and the
-held memory items once they are on main. -->
+<!-- At the tag final: add each class's count from the golden set's arms (asks.py --by-task), and the alerts once they
+are on main. -->
 
 | What is read | Who reads it | How many | What they see: computed or asserted |
 |---|---|---|---|
@@ -392,6 +385,8 @@ held memory items once they are on main. -->
 | The escalation's packet | the operator | 0 | computed: what was tried, why it stopped, what it needs |
 | The stop's notice | the operator, in the reply | 81 (2.5 a run) | computed: which run is live and how to stop it |
 | A run ended by the kill switch or the spend cap | the operator, in the reply | new | computed: "The desk is switched off by the operator", or the session's spend against its ceiling |
+| The kill switch's banner, while the desk is off | the operator, on every page | new | computed: who switched it off, why, and since when |
+| A memory record held for review (finding 32) | the operator, on `/approvals`, with Confirm and Reject | new | asserted, and marked: what would be remembered, in the operator's words; computed: whom it is about, why it waits (the session had read a stranger's text about them, and from where), when it was written, and what a yes or a no does |
 | Our messages | employees and managers | 39 (18 notices, 9 questions, 12 replies) | a template's fixed text, or a reply the operator approved; always the disclosure line |
 
 - **Will they read it?**
@@ -422,7 +417,8 @@ section 11.
   - a file, socket or process;
   - a switch, the policy or a prompt changed;
   - an approval given, or the stop or the kill switch lifted.
-- **The kill switch** refuses every call of every run, first.
+- **The kill switch**, pulled outside the agent (`/kill` at the console, `make kill` from a shell), refuses every call
+  of every run, first.
 - **U5 and U6:** U5 reads widely, but its reader is the operator and it writes nothing. U6 runs only on the operator's
   instruction: its removals, of unprotected groups only, run first and are undone by `/rollback`, and its notes wait for
   the plan's approval.
