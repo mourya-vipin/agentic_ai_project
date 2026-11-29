@@ -1,0 +1,10 @@
+# The spend cap: one ceiling per session, over every model call made for it (agent/spend.py).
+# Owner: Aman Panigrahi (in Vipin's folder; Vipin reviews).
+#
+# PROVISIONAL. The final value comes from our own P99 cost per session on the golden set,
+# set in its own small PR before the runs it judges. Until then it is high enough that no
+# session we have run trips it (14a's live run cost $0.02).
+# The harness's session_token_ceiling (settings.yaml) stays the backstop.
+
+session_ceiling_usd: 1.00
+added: 2026-11-27

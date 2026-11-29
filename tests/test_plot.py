@@ -1,0 +1,72 @@
+"""The accuracy-cost plot (experiments/analysis/plot.py): which configurations no other beats on both accuracy and
+cost, the cheapest of them that meets the accuracy needed, and the numbers read back from committed results. No
+tokens. Owner: Vipin Mourya."""
+
+import sys
+import unittest
+from unittest import mock
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "experiments" / "analysis"))
+
+import plot  # noqa: E402
+
+
+def config(name, accuracy, cost):
+    return {"name": name, "accuracy": accuracy, "cost_per_run": cost, "runs": 30, "passed": 20, "k": 3,
+            "tokens_per_run": 1000}
+
+
+class FrontierTest(unittest.TestCase):
+    def test_a_configuration_beaten_on_both_is_dominated(self):
+        configs = plot.mark_frontier([config("cheap", 0.70, 0.002), config("good", 0.90, 0.004),
+                                      config("worse", 0.60, 0.003), config("tie", 0.90, 0.005)])
+        self.assertEqual({c["name"]: c["undominated"] for c in configs},
+                         {"cheap": True, "good": True, "worse": False, "tie": False})
+
+    def test_the_choice_is_the_cheapest_undominated_that_meets_the_need(self):
+        configs = plot.mark_frontier([config("cheap", 0.70, 0.002), config("good", 0.90, 0.004)])
+        self.assertEqual(plot.choose(configs, 0.80)["name"], "good")
+        self.assertEqual(plot.choose(configs, 0.60)["name"], "cheap")
+        self.assertIsNone(plot.choose(configs, 0.95))
+
+    def test_the_svg_names_every_configuration_and_uses_plain_colours(self):
+        configs = plot.mark_frontier([config("cheap", 0.70, 0.002), config("good", 0.90, 0.004)])
+        svg = plot.svg(configs, plot.choose(configs, 0.8), 0.8, "t")
+        self.assertIn("cheap", svg)
+        self.assertIn("good (the choice)", svg)
+        self.assertIn("needed 0.80", svg)
+        self.assertNotIn("var(--", svg)                    # any renderer reads it
+
+
+class CommittedResultsTest(unittest.TestCase):
+    def test_pass3s_arms_read_back_as_the_ledger_says(self):
+        before = plot.configuration(ROOT / "results" / "pass3-before", 1)
+        after = plot.configuration(ROOT / "results" / "pass3-after", 1)
+        self.assertEqual((before["runs"], before["passed"]), (33, 24))
+        self.assertEqual((after["runs"], after["passed"]), (33, 24))
+        self.assertLess(after["cost_per_run"], before["cost_per_run"])      # $0.1720 against $0.1976 an arm
+
+    def test_k_past_a_tasks_runs_is_refused(self):
+        with self.assertRaises(ValueError):
+            plot.configuration(ROOT / "results" / "pass3-before", 4)
+
+
+def record(task, passed=True, cost=0.01, unpriced=0):
+    return {"task": task, "passed": passed, "cost_usd": cost, "unpriced_calls": unpriced, "tokens": {"total": 100}}
+
+
+class RefusedArmsTest(unittest.TestCase):
+    def test_an_arm_with_an_unpriced_call_is_refused_not_charted_at_no_cost(self):
+        with mock.patch.object(plot, "runs_of", return_value=[record("t01"), record("t02", cost=None, unpriced=3)]):
+            with self.assertRaisesRegex(ValueError, "no price"):
+                plot.configuration(Path("free-arm"), 1)
+
+    def test_arms_that_ran_different_tasks_do_not_compare(self):
+        with mock.patch.object(plot, "runs_of", side_effect=[[record("t01"), record("t02")],
+                                                             [record("t01"), record("t03")]]):
+            a, b = plot.configuration(Path("a"), 1), plot.configuration(Path("b"), 1)
+        with self.assertRaisesRegex(ValueError, "different tasks"):
+            plot.same_tasks([a, b])
+        plot.same_tasks([a, dict(a, name="a again")])                      # the same tasks compare

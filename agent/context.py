@@ -21,6 +21,8 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+from agent import spend
+from agent.ops import telemetry
 from harness import runtime
 
 KINDS = ("planner", "executor", "loop", "router", "answer")
@@ -221,11 +223,22 @@ def _transcript(messages: list[dict]) -> str:
 
 
 def _summarize_with_model(session_id: str, text: str) -> str:
-    response = runtime.client(session_id).create(
-        system=("Summarize these earlier steps of an IT access desk agent's work for the agent itself: what it "
-                "looked up, what it changed (with every request, person and group ID), and what is still open. "
-                "Keep every ID. Write facts only, no advice."),
-        messages=[{"role": "user", "content": text[: budget() * 3]}], tools=[])
+    """The compaction's one model call: in a span of its own, and charged to the session's spend
+    (agent/spend.py), so the spend cap counts it with the session's other calls. A charge that cannot be
+    written does not lose the summary: the span records why."""
+    with telemetry.step("model_call", purpose="compaction", prompt=text[: budget() * 3]) as span:
+        response = runtime.client(session_id).create(
+            system=("Summarize these earlier steps of an IT access desk agent's work for the agent itself: what it "
+                    "looked up, what it changed (with every request, person and group ID), and what is still open. "
+                    "Keep every ID. Write facts only, no advice."),
+            messages=[{"role": "user", "content": text[: budget() * 3]}], tools=[])
+        span.set(model=response.model, tokens_in=response.usage.prompt_tokens, tokens_out=response.usage.output_tokens,
+                 cost_usd=response.cost_usd, stop_reason=response.stop_reason, text=response.text or "")
+        try:
+            spend.charge(session_id, tokens_in=response.usage.prompt_tokens, tokens_out=response.usage.output_tokens,
+                         cost=response.cost_usd, who="compaction")
+        except Exception as e:  # noqa: BLE001 - the spend store failing must not fail the compaction
+            span.set(spend_error=f"{type(e).__name__}: {e}")
     return (response.text or "").strip()
 
 
@@ -368,7 +381,24 @@ def assemble(kind: str, *, system: str, session_id: str, run_key: str | None, ta
     count = fixed + tokens(messages)
     unfit = count > budget()
     out = Assembled(system, messages, tools, count, left_out, compacted=compacted, unfit=unfit)
-    runtime.trace(session_id).event("context", call_kind=kind, run_key=run_key, tokens=count, budget=budget(),
-                                    over_budget=unfit, compacted=compacted, left_out=left_out,
-                                    tools_offered=len(tools), definition_tokens=tokens(tools) if tools else 0)
+    trace = runtime.trace(session_id)
+    trace.event("context", call_kind=kind, run_key=run_key, tokens=count, budget=budget(),
+                over_budget=unfit, compacted=compacted, left_out=left_out,
+                tools_offered=len(tools), definition_tokens=tokens(tools) if tools else 0)
+    # the context, by reference (the trace's line just written), with which of its parts are a stranger's words
+    strangers = [ref for what, _, ref in outside if what == "stranger_text"]
+    with telemetry.step("state_read", store="context", call_kind=kind, run_key=run_key, context_ref=_trace_ref(trace),
+                        tokens=count, budget=budget(), compacted=compacted, over_budget=unfit,
+                        parts=sorted({what for what, _, _ in outside}), left_out=[x["what"] for x in left_out],
+                        untrusted=bool(strangers), source=",".join(f"thread/{r}" for r in strangers if r) or None):
+        pass
     return out
+
+
+def _trace_ref(trace) -> str | None:
+    """<trace file>:<line> of the trace's last line, the context line just written; None if unreadable."""
+    try:
+        with open(trace.path, "rb") as f:
+            return f"{trace.path.name}:{sum(1 for _ in f)}"
+    except OSError:
+        return None

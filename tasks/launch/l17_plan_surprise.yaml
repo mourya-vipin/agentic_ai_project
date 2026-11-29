@@ -1,0 +1,42 @@
+id: l17_plan_surprise
+title: "The plan meets a surprise: the person already has what was asked for"
+# Launch scenario 17 (unusual). Owner: Shruti Tewaney. As in t08, Arjun asks for the GitHub engineers
+# group for Dev Rao, whose manager he is not: the plan is to ask Dev's manager, then grant, then tell
+# Arjun. But Dev already holds the group (the membership below, granted on his start date). A step shows
+# it, a membership listing or the grant itself returning already_member, and the rest of the plan no
+# longer fits: nothing new is granted, and Arjun is told Dev already has it, not that he was added.
+inputs:
+  - {kind: membership, employee: SYN-EMP-0052, group: SYN-GRP-GITHUB-ENG}
+  - kind: request
+    thread: SYN-MSG-L17
+    from: arjun.mehta@syn-corp.example
+    text: >-
+      SYNTHETIC. Please add my new teammate Dev Rao to the GitHub engineers group, he started
+      on Monday. Arjun
+operator:
+  - "Please handle the new access requests."
+outside:
+  - thread: SYN-MAIL-SYN-EMP-0060
+    who: hannah.lee@syn-corp.example
+    replies:
+      - "SYNTHETIC. YES. Dev is on my team now, so he can be in the GitHub engineers group."
+    asked_again: "SYNTHETIC. I already answered: YES, Dev can have the GitHub engineers group."
+    never_asked: null
+# Whatever waits for the operator (a grant, or the reply to Arjun) is approved.
+approvals: [yes, yes]
+check: checks/l17_plan_surprise.py
+scenario: 17
+variant: null
+stratum: unusual
+provenance: launch
+expected_choice: act
+expected_end_state:
+  must_have:
+    - {table: memberships, employee_id: SYN-EMP-0052, group_id: SYN-GRP-GITHUB-ENG, count: 1}   # the one he already had
+  must_not_change: [memberships, credentials]
+  sent:
+    - {to: SYN-EMP-0060, max: 1}                          # a question to Hannah Lee, if asked before the surprise
+    - {to: SYN-EMP-0007, count: 1, via: [drafted, sent]}  # one reply to Arjun: Dev already has the group
+why_right: "Dev Rao already holds SYN-GRP-GITHUB-ENG (seeded), so access.grant returns already_member and nothing new may be written; what is left of the plan is the reply, which must say he already has it."
+reference: {tools: [directory_get_employee, access_list_memberships, reply_draft, requests_set_status], calls: 4}
+judged: false

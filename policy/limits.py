@@ -24,7 +24,11 @@ What the patterns recognise (case-insensitive):
                before you send": not a block but a rule to ask (launch scenario 14). With the switch
                limits.ask_first on "ask", the hook puts each call it covers up for the operator's
                approval, and an approved call runs once; on "block", the call is refused, as a stated
-               limit was at Milestone 2. Its mode is kept in the rule ("mode": "ask").
+               limit was at Milestone 2. Its mode is kept in the rule ("mode": "ask"). A negated one
+               ("don't ask me before ...") states no rule.
+    one rule   a message gives at most one rule: the first that its patterns find. Two rules in one
+               message ("ask me before you send anything, and no grants today") keep the first; say
+               each in its own message.
 """
 
 from __future__ import annotations
@@ -63,6 +67,11 @@ _LIFT_SENDS = re.compile(r"\b(you can send( now)?|go ahead and send|sending is f
 _QUOTED = re.compile(r'"[^"]*"|“[^”]*”|^\s*>.*$', re.M)
 _SENTENCE = re.compile(r"[^.!?\n]+[.!?]*")
 _NEGATED = re.compile(r"\b(?:don'?t|do not|never|not|no need to|shouldn'?t|should not|won'?t|can'?t|cannot)\b", re.I)
+# a negation that governs the ask itself, at the end of the text before it in its clause ("don't ask me",
+# "no need to ask me", "you do not have to ask me"), never one in another clause ("Don't forget: ask me")
+_NEGATES_ASK = re.compile(r"(?:\b(?:never|not|no need to|(?:do|does|did)(?:n'?t| not) (?:need|have) to)|n'?t)"
+                          r"\s+(?:\w+\s+)?$", re.I)
+_CLAUSE_BREAK = re.compile(r"[.,;:!?\n]")
 
 
 @dataclass
@@ -110,6 +119,8 @@ def _until(text: str) -> str:
 def parse(text: str) -> dict | None:
     """What a message would block, or None if it states no limit our patterns know."""
     ask = _ASK.search(text)
+    if ask and _NEGATES_ASK.search(_CLAUSE_BREAK.split(text[:ask.start()])[-1]):
+        ask = None                     # "don't ask me before you revoke" asks for no rule to ask
     if ask and ask.group("verb").lower() in ASK_VERBS:
         group = _group_in(text)
         return {"classes": ASK_VERBS[ask.group("verb").lower()], "mode": "ask", **({"group_id": group} if group else {})}

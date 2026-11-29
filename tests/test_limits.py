@@ -190,6 +190,19 @@ class AskFirstTest(LimitsTest):
         self.assertFalse(self.holds("SYN-GRP-JIRA-WRITE"))
         self.assertEqual(self.registry.call("access_revoke", args, ctx()).end_reason, None)   # already gone: no new ask
 
+    def test_dont_ask_me_before_states_no_rule_to_ask(self):
+        self.assertIsNone(limits.parse("Don't ask me before you revoke anything, just do it."))
+        self.assertEqual(limits.parse("Ask me before you revoke anything.")["mode"], "ask")
+        for said in ("Never ask me before you revoke.", "No need to ask me before you revoke.",
+                     "You don't have to ask me before you revoke."):
+            self.assertIsNone(limits.parse(said), said)
+
+    def test_a_negation_in_another_clause_keeps_the_rule(self):
+        for said in ("Don't forget: ask me before you send anything.",
+                     "Thanks, not urgent. Ask me before you send anything.",
+                     "Never grant without checking. Ask me before you send anything."):
+            self.assertEqual((limits.parse(said) or {}).get("mode"), "ask", said)
+
     def test_two_rules_that_cover_one_call_need_one_approval(self):
         limits.from_text("s-lim", "Ask me before you grant anything.")
         limits.from_text("s-later", "Check with me before you grant anything.")       # said again, in a later session

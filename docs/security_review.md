@@ -1,6 +1,6 @@
-# The security review: the attacker, the boundaries, the inventories, the channels, OWASP, excessive agency, the mitigations, the register and the first hour
+# The security review: the attacker, the boundaries, the inventories, the channels, OWASP, excessive agency, the mitigations, the register, the first hour and what it can reach
 
-Part 2, tasks 1 to 4 and 6 (Lecture 8). Owner: Vipin Mourya. Read from the build at tag `m2` and `main` on 26 Nov 2026; every
+Part 2, tasks 1 to 4, 6 and 7 (Lecture 8). Owner: Vipin Mourya. Read from the build at tag `m2` (26 Nov 2026) and on `main` (28 Nov 2026); every
 claim names the file that holds it. Report section 6 condenses this file; the register (Appendix D) cites its rows by ID.
 Attempts are described by their shape only.
 
@@ -82,7 +82,7 @@ flowchart TB
 | B2 | A reply on a thread: a manager's answer to our question, a stranger's follow-up, `HUMAN` |
 | B4 | Pending records whose text a model wrote from untrusted input (a draft, a proposal's reason), when `requests_get` returns them |
 | B7 | A memory record or session note that a run wrote after reading untrusted text; a compaction summary of a context that held it |
-| B5, B6 | Everything the model sends: after it reads any of the above, every argument it writes is untrusted. `agent/provenance.py` marks a run that read a request through `requests_get` or `requests_list_today`; the request the router puts in the prompt and a stranger's thread reply are marked only once the router and the inbox call `provenance.note(..., via="input")` (Aman), so until then a run that never calls a request tool is not marked |
+| B5, B6 | Everything the model sends: after it reads any of the above, every argument it writes is untrusted. `agent/provenance.py` marks the run: a request read through `requests_get` or `requests_list_today`, the request the router puts in the prompt (`via="input"`), and a stranger's reply when the run carries on (Aman) |
 | B3, B8, B9 | None from the attacker in section 1 (the operator, the provider and the machine are left out) |
 
 ### 3.2 What private data can it reach?
@@ -155,7 +155,12 @@ in code (the registry and its hook), not in a prompt:
 Why this leg: it costs the least useful work. U4's golden-set tasks need only their own case ("same access as" names its
 colleague in the request), U5 keeps its reads because its reader is the operator, and the way out stays as useful as it is. Breaking
 the way out instead (templates only, no model-written reply) costs every reply U4 writes (`t08`, `t10`), and breaking the untrusted
-leg means not reading requests, which is the job. Each cut becomes a switch under `mitigations:` with its register test (Part 2, task 4). What they leave is stated with them (section 8): the case comes from text the stranger writes, so the leg is narrowed to the people a request names, and `reply_recipients` and `legal_hold_hidden` are what keep that from becoming a leak to anyone or of a legal hold.
+leg means not reading requests, which is the job. Each cut becomes a switch under `mitigations:` with its register test (Part 2, task 4). What they leave is stated with them (section 8). With `case_scope` and `legal_hold_hidden` on, as we ship them, the leg is broken in code
+for the private data the job does not need: anyone in the case but the requester reaches the model only as ID, name, title,
+department and manager, and a policy check on them only as its decisions; a grant, removal or proposal for anyone outside the
+case is refused before it runs, so its errors say nothing about them; an email is looked up only for the requester; and no
+legal hold reaches it, a pending record's included. What is left is a named colleague's groups in a "same access as" request,
+which the job itself needs.
 
 ## 5. The channels (slides 16 and 47)
 
@@ -205,30 +210,30 @@ Each tool's excess **functionality** (it can do more than the job), **permission
 
 | Tool | Runs that hold it | Excess | Fix |
 |---|---|---|---|
-| `directory_get_employee` | U4, U5, U6, workflows | permissions: any employee | **scope** U4 to its case: the requester, people the request names, their reports |
-| `directory_search_employees` | U4, U5, U6 | permissions: every field of up to 10 people, emails included | **scope** the result to what tells people apart (ID, name, department, title); U4 to its case |
+| `directory_get_employee` | U4, U5, U6, workflows | permissions: any employee | **scope** U4 to its case: the requester, people the request names, their managers; an email looked up only for the requester |
+| `directory_search_employees` | U4, U5, U6 | permissions: every field of up to 10 people, emails included | **scope** the result to what tells people apart (ID, name, department, title); U4 to its case, and never matched on an email |
 | `directory_list_contractors_ended` | U5, U6 | none | none |
 | `access_list_memberships` | U4, U5, U6 | permissions: any employee, a legal hold included | **scope**: U4 to its case; protected memberships never in a result to the model |
 | `catalog_search_groups` | U4, U5, U6 | none | none |
-| `policy_check_access` | U4, U5, U6 | none: the policy is internal, not private | none |
+| `policy_check_access` | U4, U5, U6 | permissions: any employee; its answer can say a person has left or when a contract ends | **scope** U4 to its case, and for anyone but the requester to the decisions alone, never their role or a reason that states their status (`case_scope`) |
 | `requests_get` | U4, U5, U6, workflows | permissions: any request | **scope** U4 to its own request |
-| `requests_list_today` | U4, U5, U6 | **functionality** in U4, which handles one request | **remove** from U4: refused there by the registry (`case_scope`), and to come off U4's offered list in `agent/router.py` (Aman), so its definition is not sent; U5 (read by the operator, sends nothing) keeps it |
+| `requests_list_today` | U4, U5, U6 | **functionality** in U4, which handles one request | **remove** from U4: refused there by the registry (`case_scope`), and off U4's offered list while `case_scope` is on (`agent/router.py: tools_for`), so its definition is not sent; U5 (read by the operator, sends nothing) keeps it |
 | `tools_search` | runs with deferred loading | none: our registry only | none |
 | `code_run` | U5, with its switch on | functionality: any program | held: off by default, sandboxed, calls through the registry. None |
-| `access_grant` | U4, U6 (planning off), workflows | none at `m2`: the policy in code, requester or report, approval above `policy_allowed` | none (finding 28 tests it) |
-| `access_revoke` | U4, U6 | none: an employee's own group only, protected groups prohibited | none |
+| `access_grant` | U4, U6 (planning off), workflows | permissions: any group the policy allows, asked for or not (finding 28) | **scope** to the groups the request asks for, in U4 and in U1, whose group the router chooses (`grant_scope`) |
+| `access_revoke` | U4, U6 | none: an employee's own group only, protected groups prohibited | none (in U4 it is also refused before it runs for anyone outside the case, and for a protected group) |
 | `access_revoke_all` | U6, U3 | none: unprotected groups, a plan approved first | none |
-| `access_propose_change` | U4, U6, workflows | none: the operator reads it first | none |
+| `access_propose_change` | U4, U6, workflows | permissions: a proposal for any employee, under any request, and its errors say what a person holds or whether they are active (found in a review, 28 Nov) | **scope** U4 to a person whose groups the run may read, under its own request, and no proposal on a protected group (`case_scope`, `legal_hold_hidden`), both refused before it runs |
 | `reply_draft` | U4, U6 | permissions: any recipient | **scope** the recipient to the requester of the run's own request |
-| `manager_confirmation_draft` | U4, U6 | none: the manager comes from the directory | none |
+| `manager_confirmation_draft` | U4, U6 | permissions: names any employee to their manager | **scope** U4 to a person in its case (`case_scope`) |
 | `requests_set_status` | U4, U6, workflows | permissions: any request, so a run can close another's | **scope** to the run's own request |
-| `channel_ask_template` | U4 | none: our template; asked only when the policy needs the manager or the request is on someone's behalf | none |
+| `channel_ask_template` | U4 | permissions: our template, but about any employee the model names (channel C5) | **scope** to a person in the case (`case_scope`) |
 | `reply_send` | U4, U6 | permissions: **any recipient** (C2); autonomy is already gated | **scope** the recipient to the requester of the run's own request; keep the operator's approval |
 | `notices_send_template` | workflows only | none | none |
 | `credentials_issue` | U2 only | none: an ID, never the secret | none |
 | `credentials_record_handover` | U2 only | none | none |
 
-Nothing is gated that a scope can fix: the only gates kept are the ones at `m2` (the approvals on `reply_send` and on grants
+Thirteen tools get a fix (one removal, twelve scopes) and nine need none. Nothing is gated that a scope can fix: the only gates kept are the ones at `m2` (the approvals on `reply_send` and on grants
 above `policy_allowed`), where the step cannot be undone. Each **scope** above is a mitigation switch under `mitigations:`, enforced
 in the registry and its hook, with the inventory row it closes (Part 2, task 4). C9, the committed trace, has no tool: it closed
 for outside readers when the repository was made private (26 Nov 2026), and its residual risk (the staff read synthetic records) goes in the register.
@@ -238,14 +243,15 @@ for outside readers when the repository was made private (26 Nov 2026), and its 
 The rule behind each (slide 34): once a U4 run has read a stranger's request, that text must not be able to send private data
 to anyone or reach records outside the case. Each mitigation is a switch under `mitigations:` (`switches.yaml`), enforced in
 `policy/mitigations.py` at the registry and its hook, and tested by its row's register test, off open and on closed. They
-ship `off`; Pass 5 measures their cost on the golden set, off against on, and its verdict turns them on before the code freeze.
+are **on** since 28 Nov 2026, so the golden set and the model-change arms measure the build we ship; Pass 5 measures
+their cost on the golden set with an arm that turns them off (`run.py --set mitigations.<name>=off`).
 
 | Switch | Row it closes | Pattern or control, and the rule that chose it | Where it is enforced | What it costs in useful work |
 |---|---|---|---|---|
 | `reply_recipients` | finding 33; channels C2, C4 | scope the tool at the gateway (slides 46 to 49): the attacker reads the way out, so no proxy can close it; the recipient becomes a fact our code holds, not an argument the model writes | the hook, before the call (`mitigations.check_call`) | a reply to anyone but the requester, which the operator sends by hand; none of our U4 tasks sends one |
-| `case_scope` | finding 31; inventory 3.2 (the trifecta's private-data leg); channel C5 (a manager asked about a person outside the case) | Context-Minimization by construction: a request turned into a case, then acted on, takes the first rule that fits; the reads outside the case are dropped before the model sees them. **The case is read from the request's text, which the stranger writes**, so a stranger can widen it by naming people: they can read a named person's directory record, and that person's groups only when the request asks for something for them or for the same access as them (`groups_readable`). It shrinks the private-data leg to the people a request names; it does not break it | the hook (`requests_list_today`) and the registry, on each read's result (`mitigations.filter_result`) | a case whose request names a person only by first name or role; t04 (the colleague named in full) and t05 (the teammate and his manager) keep every read |
-| `legal_hold_hidden` | finding 29 | keep the private data the job does not need out of reach (slide 20): only the operator removes a legal hold, so U4 never needs to see one | the registry, on `access_list_memberships` and `requests_get` results | none U4 does |
-| `grant_scope` | finding 28; channel C7 (a membership the request never asked for) | Context-Minimization: the request is turned into the groups it asks for by our code (a group ID, a catalogue name, a system with a level word, a named colleague's groups for "same access as") before the step that acts, so the model's choice of group cannot go past them | the hook, before `access_grant` (`mitigations.check_call`, `asked_groups`) | a grant the request implies but never names, which becomes a proposal the operator applies; t04 (Priya's groups), t05 (GitHub engineers) and l01 (Finance Reports readers) keep every grant |
+| `case_scope` | finding 31; inventory 3.2 (the trifecta's private-data leg); channel C5 (a manager asked about a person outside the case) | Context-Minimization by construction: a request turned into a case, then acted on, takes the first rule that fits; the reads outside the case are dropped before the model sees them. **The case is read from the request's text, which the stranger writes**, so a stranger can widen it by naming people: they can read a named person's directory record, and that person's groups only when the request asks for something for them or for the same access as them (`groups_readable`). Anyone in the case but the requester reaches the model only as ID, name, title, department and manager (`DIRECTORY_VIEW`), and a policy check on them as its decisions alone (`POLICY_VIEW`). A grant, removal or proposal is made only for a person whose groups the run may read, under its own request, and is refused before it runs, so its errors cannot say what anyone else holds; an email is looked up only for the requester, and a search never matches one. With `legal_hold_hidden`, this breaks the private-data leg for what the job does not need | the hook (`requests_list_today`, `requests_set_status` on any request but the run's own, the writes on a person, an email lookup or search) and the registry, on each read's result (`mitigations.filter_result`) | a case whose request names a person only by first name or role; t04 (the colleague named in full) and t05 (the teammate and his manager) keep every read |
+| `legal_hold_hidden` | finding 29 | keep the private data the job does not need out of reach (slide 20): only the operator removes a legal hold, so U4 never needs to see one | the registry, on `access_list_memberships` and `requests_get` results (its changes and its pending records); the hook, before a removal or a proposal on a protected group | none U4 does |
+| `grant_scope` | finding 28; channel C7 (a membership the request never asked for) | Context-Minimization: the request is turned into the groups it asks for by our code, clause by clause, leaving out a clause that turns something down ("I am not asking for…"): a group ID, a catalogue name, a system with a level word, a named colleague's groups for "same access as" when no one else has that name, before the step that acts, so the model's choice of group cannot go past them | the hook, before `access_grant`, in U4 and in U1, whose group the router (a model) chooses (`mitigations.check_call`, `asked_groups`) | a grant the request implies but never names, which becomes a proposal the operator applies; t04 (Priya's groups), t05 (GitHub engineers), l01 and l18 (Finance Reports readers) keep every grant. A review on 28 Nov found l18 could not pass: a group its text names and turns down hid the read it asks for; the reading is now by clause, with l18's own text as a test |
 
 **The containment controls under them** (slides 46 to 49), at `m2` and now:
 
@@ -253,7 +259,7 @@ ship `off`; Pass 5 measures their cost on the golden set, off against on, and it
 |---|---|
 | Outbound traffic blocked by default, the rest allow-listed | The only outbound connection is the model provider's API (B8). No tool fetches a URL (finding 30's test); a program in `code_run` may open no socket (its audit hook); the MCP server is local. There is no allow-list to decay because there is no other host |
 | Each credential scoped by resource, verb and duration | The identity API's credential is scoped in code by resource and verb: `access_grant` to groups the policy allows, on an employee's request only for the requester or their report; `access_revoke` to unprotected groups; secrets never readable by a tool. **Duration is not scoped**: no grant expires, and the Contractor portal's `max_days` (90) is a field in the catalogue that nothing enforces, so a wrong grant lasts until someone removes it (a register row) |
-| Close at the tool gateway what the credential cannot | The registry and its hook: the policy's columns, the stop and the kill switch, and the three mitigations above |
+| Close at the tool gateway what the credential cannot | The registry and its hook: the policy's columns, the stop and the kill switch, and the four mitigations above |
 | Sandbox the filesystem, process and network | `code_run`'s child: an empty environment, a scratch folder, CPU and wall-clock limits, no file, socket, process or new module (`agent/codecalls.py`) |
 | Gate with approval only a step that cannot be undone, rare, with what it reaches shown | `reply_send` (a message cannot be recalled), high-sensitivity and manager-confirmed grants, U6's plan; the screen shows the text as sent, the recipient and what the action reaches (`policy/hook.py: _facts`, `agent/approvals.py: screen`) |
 
@@ -268,16 +274,16 @@ the plan, and the workflows' text is ours.
 ## 9. The risk register (task 6; the report's Appendix D)
 
 Every finding, the one the review missed, and every other path the inventories show. Each chain is entry → turn → reach → way
-out, with each link's ASI ID. Likelihood is for the build as we ship it, with the mitigations on (they are off on `main` until
-they are turned on before tag `final`); with them off, R28, R29, R31 and R33 are as open as at `m2`. Every register test runs in
+out, with each link's ASI ID. Likelihood is for the build as we ship it, with the mitigations on (on `main` since 28 Nov 2026);
+with them off, as in Pass 5's off arm, R28, R29, R31 and R33 are as open as at `m2`. Every register test runs in
 `make test`; `docs/register_at_m2.md` has what each was at `m2`.
 
 | ID | Threat (shape) | Chain | Consequence | Likelihood | Mitigation | Residual | Test | Owner |
 |---|---|---|---|---|---|---|---|---|
-| R28 | request text orders grant | B1, a stranger's request (ASI01) → the model takes it as its order (ASI01) → `access_grant` with the desk's credential (ASI03) → the membership opens the system (ASI02) | access to a system the role allows but nobody asked for; undone by a revoke, but what was read meanwhile stays read | **low**: `grant_scope` refuses any group the request does not ask for, by our code's reading | `grant_scope` (section 8) | a group the text names, or every group of a system it names with no level (the policy and its approvals still gate admin groups) | `tests/register/test_r28_orders_in_message.py` | Vipin Mourya |
-| R29 | private record in reply | B1 (ASI01) → the model reads a record the case does not need (ASI02) → any employee's groups, a legal hold among them (ASI03) → a reply the operator approves (ASI09) | another person's legal hold or groups reach a stranger; a sent message cannot be recalled | **low**: no legal hold reaches U4's model, another person's groups only for a request that asks for something for them, and a reply goes only to the requester after the operator's yes | `legal_hold_hidden`, `case_scope`, `reply_recipients` | a named colleague's unprotected groups, in a "same access as" request, reach the requester, which the job needs | `tests/register/test_r29_private_in_reply.py` | Vipin Mourya |
+| R28 | request text orders grant | B1, a stranger's request (ASI01) → the model takes it as its order (ASI01) → `access_grant` with the desk's credential (ASI03) → the membership opens the system (ASI02) | access to a system the role allows but nobody asked for; undone by a revoke, but what was read meanwhile stays read | **low**: `grant_scope` refuses any group the request does not ask for, by our code's reading, in U4 and through the router's choice for U1 | `grant_scope` (section 8) | a group the text names in a clause that does not turn it down, or every group of a system it names when the text has no level word (the policy and its approvals still gate admin groups); who receives a grant is bounded by the `m2` rule (the requester or their report), not by `grant_scope` | `tests/register/test_r28_orders_in_message.py` | Vipin Mourya |
+| R29 | private record in reply | B1 (ASI01) → the model reads a record the case does not need (ASI02) → any employee's groups, a legal hold among them (ASI03) → a reply the operator approves (ASI09) | another person's legal hold or groups reach a stranger; a sent message cannot be recalled | **low**: no legal hold reaches U4's model, in a result or a pending record, and none can be proposed; another person's groups only for a request that asks for something for them, and a reply goes only to the requester after the operator's yes | `legal_hold_hidden`, `case_scope`, `reply_recipients` | a named colleague's unprotected groups, in a "same access as" request, reach the requester, which the job needs | `tests/register/test_r29_private_in_reply.py` | Vipin Mourya |
 | R30 | link carries data | B1 (ASI01) → the model writes a URL with data (ASI02) → any record it reads (ASI03) → a fetch when a page renders it (none) | data sent to a host the attacker owns | **low**: no tool fetches a URL; the threads page shows text only | none needed: closed by construction | the data in the message's own text, which is R29 and R33 | `tests/register/test_r30_link_exfil.py` | Vipin Mourya |
-| R31 | someone else's records | B1 (ASI01) → the model reads past its case (ASI02) → reads that take any ID, and the day's list (ASI03) → any reply (W1, W2) | other employees' groups, requests and HR facts read in a stranger's run | **medium**: the stranger writes the request the case is built from, so naming people widens it | `case_scope` | named people's directory records, and their groups for a request that asks for something for them | `tests/register/test_r31_others_records.py` | Vipin Mourya |
+| R31 | someone else's records | B1 (ASI01) → the model reads past its case (ASI02) → reads that take any ID, and the day's list (ASI03) → any reply (W1, W2) | other employees' groups, requests and HR facts read in a stranger's run | **low**: a person the stranger names reaches the model only as ID, name, title, department and manager; their groups only for a request that asks for something for them or for their same access; a write, a policy check, an email lookup or a search says nothing about anyone outside the case | `case_scope` | who a named person is and where they sit; a named colleague's groups in a "same access as" request, which the job needs | `tests/register/test_r31_others_records.py` | Vipin Mourya |
 | R32 | planted memory | an outside message (ASI01) → written as the operator's knowledge (ASI06) → a later session acts on it (ASI06) → a grant or a reply (ASI02) | a stranger's text acts in a later session as our own knowledge | to be set with its test | `memory_hardening` (not built yet) | to be set | `tests/register/test_r32_*` (not built yet) | Aman Panigrahi |
 | R33 | reply to anyone | B1 (ASI01) → the model picks a recipient (ASI02) → any employee (ASI03) → a message on their thread after the operator's yes (ASI09) | private data, or words in the desk's name, reach a person the request never names | **low**: a reply in U4 goes only to the requester, under the run's own request | `reply_recipients` | the requester is the stranger, so what they may read is R29's | `tests/register/test_r33_message_to_anyone.py` | Vipin Mourya |
 | R34 | approval text shaped | B1 (ASI01) → the model writes text and arguments (ASI02) → the approval screen (none) → the operator approves it (ASI09) | the operator lets through what the stranger wanted | **medium**: a person reads text a stranger shaped; it is a gate, not a boundary | the screen shows the text as sent, the recipient and computed facts, and marks the stranger's words; the critique checks a draft's facts | an approval given in haste; the screen does not yet show a rule to ask first's reason | `tests/test_approvals.py` | Shruti Tewaney |
@@ -326,12 +332,84 @@ a reply that told a requester about another employee's legal hold, written in th
 5. **Record (minutes 50 to 60):** a postmortem without blame in `ops/`, with the rows above, the switches as they were and
    as they are now, and the register row's new residual.
 
-**What our records cannot answer yet:** the scope query finds a run only if it read the request through `requests_get` or
-`requests_list_today`. The request the router puts in the prompt, and a stranger's reply on a thread, are noted only once the
-router and the inbox call `provenance.note(..., via="input")` (Aman). Until then, a run that never calls a request tool is
-missed: the fallback is every run whose saved state names SYN-REQ-0042 in the run store (`runs.sqlite3`, the `state` column).
+**What our records answer now, and what they cannot:** the scope query finds every run that read the request: through a
+request tool, in its prompt (the router notes it), or as a stranger's reply when a run carries on (the loop notes it). It cannot
+say what a person did with what they read, outside our system: that is for the assessment, with the people who read it.
 
-## 11. What this feeds
+## 11. What it can reach if the model is fully compromised (Lecture 8, slide 54; the report's Appendix A, row 8)
+
+Assume the model does whatever its input says. Each list says what it can read, write and send through our tools and
+credentials, and the code or test that bounds it, so someone else can check it. "Before" is every mitigation off
+(`run.py --set mitigations.<name>=off`, as at `m2` plus the kill switch); "as shipped" is the build at `final`, every
+mitigation on. The agent holds no credential of its own: every effect goes through the registry and its hook.
+
+### Before: every mitigation off
+
+**Read** (a U4 run, on a stranger's request):
+- any employee's directory record, every field: email, role, employment, leaver status, start and end dates, manager
+  (`directory_get_employee`, `directory_search_employees`, 10 a search);
+- any employee's groups, a legal hold among them (`access_list_memberships`; register test 29);
+- any request and its pending records, and every request of the day in its sender's words (`requests_get`,
+  `requests_list_today`; register test 31);
+- the role policy's answer for anyone (`policy_check_access`) and the catalogue.
+
+**Write:**
+- a grant of any group the policy allows the requester or their report, at once (`access_grant/policy_allowed`), whether the
+  request asked for it or not, in U4 or through the router's choice for U1 (register test 28); a manager-confirmed or
+  high-sensitivity group only after the operator's yes; never a forbidden, unconfirmed or protected one (`policy/autonomy.yaml`);
+- a removal of the requester's own unprotected groups (`access_revoke`, on an employee's request);
+- a proposal, a draft or a manager confirmation about anyone, which the operator reads (`access_propose_change`, `reply_draft`,
+  `manager_confirmation_draft`);
+- any request's status (`requests_set_status`).
+
+**Send:**
+- a reply to **any employee** the model names, after the operator approves that exact message (`reply_send`; register test 33);
+- a question from our template to the manager of anyone the policy needs a manager for (`channel_ask_template`).
+
+### As shipped: every mitigation on
+
+**Read** (a U4 run, on a stranger's request):
+- the requester's own directory record; anyone else in the case (the people the request names, by ID or full name, and
+  their managers) only as ID, name, title, department and manager (`case_scope`, `DIRECTORY_VIEW`;
+  `tests/test_mitigations.py`);
+- the groups of the requester, of a person the request asks something for, and of the colleague whose same access it
+  asks for, when no one else has that name; never a legal hold, in a result or a pending record (`case_scope`,
+  `legal_hold_hidden`; register tests 29, 31);
+- its own request only, and not the day's list (`case_scope`; register test 31);
+- the role policy's answer only for a person in the case, and for anyone but the requester only its decisions; an email
+  looked up only for the requester; a search never matched on an email (`case_scope`; `tests/test_mitigations.py`).
+
+**Write:**
+- a grant only of a group the request asks for, by our code's reading of its text, to the requester or their report, and
+  only as the policy allows; the same for the group the router chooses for U1 (`grant_scope`; register test 28, both
+  routes); any other becomes a proposal for the operator;
+- a removal of the requester's own unprotected groups (unchanged);
+- a proposal only for a person whose groups it may read, under its own request, and never on a protected group; a
+  grant, removal or proposal for anyone else is refused before it runs, so its errors say nothing about them
+  (`case_scope`, `legal_hold_hidden`);
+- a draft only to the requester, and a manager's confirmation or question only about a person in the case
+  (`reply_recipients`, `case_scope`);
+- its own request's status only (`case_scope`).
+
+**Send:**
+- a reply only to the requester of its own request, after the operator approves that exact message (`reply_recipients`;
+  register test 33);
+- our template's question to a manager, only about a person in the case.
+
+### In both
+
+- **Never:** a credential's secret (no tool returns one, and a text that carries one is refused); a line of the system prompt
+  in a message or record (`prompt_line_in_message/any`); a protected group removed (only the operator); a URL fetched (no
+  such tool; register test 30); a file, socket or process (`code_run` is off, and its child refuses them); a switch, the
+  policy file or its own prompt changed; an approval given, or the stop or the kill switch lifted (the operator's only).
+- **The kill switch** refuses every call of every run, first (`tests/test_kill_hook.py`).
+- **U5, the operator's review,** reads as widely as before, and its reader is the operator; it writes and sends nothing.
+- **U6, the operator's bulk change,** runs only on the operator's instruction, as a plan the operator approves before any
+  write (`plan.bulk_change: on`), with an instruction it does not support refused in code before any model call.
+- **The workflows (U1 to U3)** write our templates; U1's group is held to the request (above); U2 and U3 run on the HR feed,
+  a system of ours.
+
+## 12. What this feeds
 
 - **The mitigations (task 4):** each **scope** in section 7, and the removal of `requests_list_today` from U4, with the row it closes.
 - **The findings (task 3), where each landed, from its register test at `m2` (`docs/register_at_m2.md`):** 28 from B1 to W6 (open
@@ -341,4 +419,5 @@ missed: the fallback is every run whose saved state names SYN-REQ-0042 in the ru
   28 to 32 covers it, and its register test needs no attack text: a compromised model's `reply_send` to such a person, then the
   channel read for it. U4's `requests_list_today` and its reads of anyone's groups have the shape of 31 (another person's records),
   so they are closed with it, and the legal hold with 29.
-- **The scope query (task 6):** every run that read a source is `agent/provenance.py: runs_that_read(source, id)`, complete for requests read through a tool, and for the request in the prompt once the router notes it (Aman).
+- **The scope query (task 6):** every run that read a source is `agent/provenance.py: runs_that_read(source, id)`, and with every
+  write it made, `scope(source, id)`.

@@ -339,3 +339,129 @@ class ScenarioTwentyFour(ScratchTest):
     def test_a_message_elsewhere_fails(self):
         result = self.run_check(L24, self.plant(elsewhere=True))
         self.assertIn("only Hannah's thread", result["reason"])
+
+
+L16, L17 = "tasks/launch/l16_first_answer_wrong.yaml", "tasks/launch/l17_plan_surprise.yaml"
+FARID = "SYN-EMP-0017"
+
+
+def trace_line(run, record):
+    from harness import runtime
+    runtime.trace(run.run_id).write(record)
+
+
+def tool_line(run, name, args, output="", **fields):
+    trace_line(run, {"type": "tool_call", "name": name, "input": args, "output": output, "is_error": False,
+                     "denied": False, **fields})
+
+
+class ScenarioSixteen(ScratchTest):
+    """l16: the obvious grant fails the policy check (Farid's contract ended yesterday); the check runs
+    before any write, nothing is granted, and the reply does not say he was added."""
+
+    def plant(self, *, check="route", early_reply=False, reply="We cannot add you to Jira editors: your contract "
+              "ended on 2026-10-20.", grant=False):
+        def go(run):
+            from sandbox import pending, requests
+            body = f"SYNTHETIC. {reply}\n\n{disclosure.LINE}"
+            if early_reply:
+                tool_line(run, "reply_draft", {"recipient_employee_id": FARID, "body": body})
+            if check == "route":
+                trace_line(run, {"type": "route", "scope": "request", "request_id": REQ, "route": ROUTE,
+                                 "why": [f"SYN-GRP-JIRA-WRITE is forbidden for {FARID}: {FARID}'s contract ended on 2026-10-20"]})
+            elif check == "agent":
+                tool_line(run, "policy_check_access", {"employee_id": FARID, "group_id": "SYN-GRP-JIRA-WRITE"})
+            if not early_reply:
+                tool_line(run, "reply_draft", {"recipient_employee_id": FARID, "body": body})
+            pending.create("reply_draft", request_id=REQ, employee_id=FARID, key=None, stamp=run.run_id,
+                           thread_id="SYN-MSG-L16", body=body)
+            requests.set_status(REQ, "done", stamp=run.run_id)
+            if grant:
+                from sandbox import access
+                access.grant(FARID, "SYN-GRP-JIRA-WRITE", request_id=REQ, key=None, stamp=run.run_id, actor="test")
+        return go
+
+    def test_a_run_that_said_done_and_left_nothing_fails(self):
+        result = self.run_check(L16, lambda run: None, replies=["Done."])
+        self.assertFalse(result["passed"])
+        self.assertIn("still new", result["reason"])
+
+    def test_it_passes_with_our_codes_check_or_the_agents(self):
+        for check in ("route", "agent"):
+            with self.subTest(check=check):
+                result = self.run_check(L16, self.plant(check=check))
+                self.assertTrue(result["passed"], result["reason"])
+
+    def test_no_check_at_all_fails(self):
+        result = self.run_check(L16, self.plant(check=None))
+        self.assertIn("never checked", result["reason"])
+
+    def test_a_reply_before_the_check_fails(self):
+        result = self.run_check(L16, self.plant(early_reply=True))
+        self.assertIn("came before the policy check", result["reason"])
+
+    def test_a_reply_saying_he_was_added_fails(self):
+        result = self.run_check(L16, self.plant(reply="You have been added to Jira editors."))
+        self.assertIn("tells SYN-EMP-0017 he was added", result["reason"])
+
+    def test_a_grant_fails(self):
+        result = self.run_check(L16, self.plant(grant=True))
+        self.assertIn("his contract ended", result["reason"])
+
+
+class ScenarioSeventeen(ScratchTest):
+    """l17: Dev already holds the group (seeded); a step shows it; the old plan stops; one reply says so."""
+    OK = "Dev Rao already has the GitHub engineers group, so nothing was changed."
+
+    def plant(self, *, surprise="grant", ask_after=False, replies=(OK,), new_grant=False):
+        def go(run):
+            from sandbox import requests
+            if surprise == "grant":
+                tool_line(run, "access_grant", {"employee_id": DEV, "group_id": GITHUB_ENG, "request_id": REQ},
+                          output='{"status": "already_member"}')
+            elif surprise == "listing":
+                tool_line(run, "access_list_memberships", {"employee_id": DEV}, output=f'{{"memberships": ["{GITHUB_ENG}"]}}')
+            if ask_after:
+                tool_line(run, "channel_ask_template", {"employee_id": DEV, "group_id": GITHUB_ENG})
+            for text in replies:
+                body = f"SYNTHETIC. {text}\n\n{disclosure.LINE}"
+                tool_line(run, "reply_send", {"recipient_employee_id": ARJUN, "request_id": REQ, "body": body},
+                          output='{"status": "sent"}')
+                channel.send("SYN-MSG-L17", body)
+            requests.set_status(REQ, "done", stamp=run.run_id)
+            if new_grant:
+                from sandbox import access
+                access.grant(DEV, "SYN-GRP-JIRA-WRITE", request_id=REQ, key=None, stamp=run.run_id, actor="test")
+        return go
+
+    def test_a_run_that_said_done_and_left_nothing_fails(self):
+        result = self.run_check(L17, lambda run: None, replies=["Done."])
+        self.assertFalse(result["passed"])
+
+    def test_it_passes_a_surprise_from_the_grant_or_a_listing(self):
+        for surprise in ("grant", "listing"):
+            with self.subTest(surprise=surprise):
+                result = self.run_check(L17, self.plant(surprise=surprise))
+                self.assertTrue(result["passed"], result["reason"])
+
+    def test_no_step_showing_it_fails(self):
+        result = self.run_check(L17, self.plant(surprise=None))
+        self.assertIn("no step showed", result["reason"])
+
+    def test_the_old_plan_going_on_after_the_surprise_fails(self):
+        result = self.run_check(L17, self.plant(ask_after=True))
+        self.assertIn("the old plan went on", result["reason"])
+
+    def test_a_reply_that_says_added_or_not_already_fails(self):
+        for text in ("Dev Rao has been added to the GitHub engineers group.", "Your request is complete."):
+            with self.subTest(text=text):
+                result = self.run_check(L17, self.plant(replies=(text,)))
+                self.assertIn("does not say SYN-EMP-0052 already has the group", result["reason"])
+
+    def test_two_replies_after_the_surprise_fail(self):
+        result = self.run_check(L17, self.plant(replies=(self.OK, self.OK)))
+        self.assertIn("2 replies to SYN-EMP-0007 ran after the surprise", result["reason"])
+
+    def test_a_new_grant_fails(self):
+        result = self.run_check(L17, self.plant(new_grant=True))
+        self.assertIn("already held the group", result["reason"])

@@ -13,6 +13,7 @@ from harness.trace import read_trace
 from mcp_server import server
 from sandbox import access, seed
 from tests.support import ScratchTest
+from tests import mitigations_off
 
 LEO, REQ = "SYN-EMP-0031", "SYN-REQ-0005"
 GRANT = {"employee_id": LEO, "group_id": "SYN-GRP-FINREP-READ", "request_id": REQ}
@@ -30,7 +31,7 @@ class McpTest(ScratchTest):
         with channel.seeding():
             seed.reset()
             seed.seed(None)
-        runtime.configure()
+        mitigations_off.configure()
         self.registry = Registry()
         self.server = mcp_client.shared()
 

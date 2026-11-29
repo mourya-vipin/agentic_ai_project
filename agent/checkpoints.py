@@ -122,7 +122,7 @@ ENDS_PAUSED = {                       # end reason -> (status, wait kind)
     "stopped": (STOPPED, "stop"),
     "escalated": (HELD, "escalation"),
 }
-ENDS_CANCELLED = ("cancelled", "replaced")
+ENDS_CANCELLED = ("cancelled", "replaced", "killed")   # killed: the operator switched the desk off; the run stays ended
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (

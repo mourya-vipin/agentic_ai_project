@@ -11,6 +11,7 @@ from harness import runtime
 from sandbox import seed
 from tests.fakes import BAD_ARGS, BadArgs
 from tests.support import ScratchTest
+from tests import mitigations_off
 
 CODE_ONLY_BAD = {
     "notices_send_template": {"thread_id": "SYN-MSG-D01", "request_id": "SYN-REQ-0001", "template_id": "granted",
@@ -27,7 +28,7 @@ class RepairableErrorsTest(ScratchTest):
         with channel.seeding():
             seed.reset()
             seed.seed(None)
-        runtime.configure()
+        mitigations_off.configure()
         self.registry = Registry()
 
     def test_every_model_tool_has_a_bad_argument_to_try(self):

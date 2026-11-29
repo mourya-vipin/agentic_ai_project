@@ -59,14 +59,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import channel
-from agent import approvals, checkpoints, context, control, executor, inbox, loop, memory, session, workflows
+from agent import approvals, checkpoints, context, control, executor, inbox, loop, memory, provenance, session, workflows
 from agent import bounds
 from agent.bounds import Bound
 from agent.loop import LoopResult
 from agent.registry import CallContext, get_registry
 from harness import runtime
 from harness.turns import Reply
-from policy import limits
+from policy import limits, mitigations
 from sandbox import catalog, clock, db, directory, requests
 
 STANDARD_GRANT, ONBOARDING, OFFBOARDING = "standard_grant", "onboarding", "offboarding"
@@ -90,6 +90,10 @@ TOOLS = {
     NONSTANDARD: READS + U4_WRITES + ["channel_ask_template", "reply_send"],
     BULK_CHANGE: READS + U4_WRITES + ["directory_list_contractors_ended", "access_revoke_all"],
 }
+# Offered to U4 only while mitigations.case_scope is off: with it on, the registry refuses it in U4
+# (policy/mitigations.py), so the model is not offered a tool that can only be refused. U4 handles
+# one request; U5 keeps the day's list (the security review: remove, then scope, then gate).
+U4_DAY_LIST = "requests_list_today"
 
 REQUEST_ID = re.compile(r"\bSYN-REQ-\d{4}\b", re.I)
 EMPLOYEE_ID = re.compile(r"\bSYN-EMP-\d{4}\b", re.I)
@@ -104,6 +108,30 @@ HR_EVENTS = {"new_starter": ONBOARDING, "contract_ended": OFFBOARDING, "leaver":
 PROCESS_STOPPED = "process_stopped"     # the end reason of a read-only run that a stopped process cut
 PAUSED_WORDS = {"stopped": "stopped (use /resume or /cancel)", "waiting_reply": "waiting for a reply",
                 "waiting_approval": "waiting for your approval", "held": "held for a person"}
+
+
+def tools_for(use_case: str) -> list[str]:
+    """The tools a run of this use case is offered now. TOOLS stays the whole list, which the
+    registry checks a call against when no offer is recorded (a call made again after a restart)."""
+    tools = list(TOOLS[use_case])
+    if use_case == NONSTANDARD and mitigations.on("case_scope"):
+        tools = [t for t in tools if t != U4_DAY_LIST]
+    return tools
+
+
+def note_request(session_id: str, scope: str, request: dict) -> None:
+    """Record that `scope` (a run key, or the session for the routing call) reads this request's
+    own text in its input, before the model call that reads it (agent/provenance.py: note). A
+    request from our own HR feed is not a stranger's words. The registry never sees this input,
+    so without the note CallContext.untrusted and the scope query would miss it. A store that
+    cannot be written does not stop the turn: the trace says so."""
+    if not request.get("id") or request.get("source") in provenance.TRUSTED_REQUEST_SOURCES:
+        return
+    try:
+        provenance.note(session_id, scope, "request", request["id"], via="input")
+    except Exception as exc:
+        runtime.trace(session_id).event("provenance_error", run_key=scope, request_id=request["id"],
+                                        error=f"{type(exc).__name__}: {exc}"[:200])
 
 
 @dataclass
@@ -392,8 +420,9 @@ def handle_request(session_id: str, request: dict) -> LoopResult:
                             route.group_id) if s]
 
     def agent(run_key: str) -> LoopResult:
+        note_request(session_id, run_key, request)          # the case holds the request's own text
         result = loop.run_loop(session_id, use_case=NONSTANDARD, system=_prompt(NONSTANDARD), user_content=case,
-                               tools=TOOLS[NONSTANDARD], bound=BOUND, request_id=rid, run_key=run_key,
+                               tools=tools_for(NONSTANDARD), bound=BOUND, request_id=rid, run_key=run_key,
                                memory=memory.for_call(session_id, subjects, NONSTANDARD, run_key=run_key))
         left = _leave_for_operator(session_id, rid, result, run_key)
         text = " ".join(t for t in (f"{rid} (agent):", route.note, result.text, left) if t)
@@ -518,7 +547,7 @@ def _again(cp, event: dict) -> LoopResult:
     if cp.use_case == OFFBOARDING:
         return workflows.offboarding(cp.session_id, found.get("request_id"), found.get("fields") or {},
                                      run_key=cp.run_key)
-    return loop.carry_on(cp, event, system=_prompt(cp.use_case), tools=TOOLS[cp.use_case], bound=BOUND,
+    return loop.carry_on(cp, event, system=_prompt(cp.use_case), tools=tools_for(cp.use_case), bound=BOUND,
                          memory=memory.for_call(cp.session_id, found.get("subjects"), cp.use_case, run_key=cp.run_key))
 
 
@@ -579,6 +608,7 @@ def route_request(session_id: str, request: dict) -> Route:
 def describe_request(session_id: str, request: dict) -> dict:
     """The routing call's description of one request, or {} if it does not parse."""
     content = untrusted_request(request)
+    note_request(session_id, session_id, request)           # the routing call reads the request's own text
     built = context.assemble("router", system=_prompt("route_request"), session_id=session_id, run_key=None,
                              task=content, history=[], tool_names=None)
     if built.unfit:
