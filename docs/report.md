@@ -277,13 +277,14 @@ closed with it on (slide 34).
   thread.
 
 **The first hour, for the worst row** (R29: a legal hold sent to a stranger, which cannot be recalled):
-1. **Contain:** pull the kill switch from a shell, so every call of every run is refused; stop the app.
+1. **Contain:** pull the kill switch (`/kill` at the console, or `make kill` from a shell if the app is wedged), so
+   every call of every run is refused; stop the app.
 2. **Scope, by source:** `provenance.scope("request", <id>)` joins the untrusted-input record to the run journal: every run
    that read the request (through a tool, in its prompt or as a reply), and every write it made. A test runs it on a
    compromised run.
 3. **Assess:** the replies and grants in those rows, and who approved each send.
 4. **Remediate:** `/rollback`, rotate any credential, purge memory, and check that every mitigation is on. Tell Legal who read the
-   message. Revive only then.
+   message. Revive only then (`/revive`, or `make revive`).
 5. **Record:** a postmortem written without blame.
 
 ### The memory write policy
@@ -370,8 +371,8 @@ first try's key also counts: a membership, a pending record or a notice that hol
 
 Milestone 2's inventory, revised for the final build. The counts are Milestone 2's build (33 runs, counted from each run's
 trace by `experiments/analysis/asks.py`); a class new since then is marked so.
-<!-- At the tag final: add each class's count from the golden set's arms (asks.py --by-task), and the alerts and the
-held memory items once they are on main. -->
+<!-- At the tag final: add each class's count from the golden set's arms (asks.py --by-task), and the alerts once they
+are on main. -->
 
 | What is read | Who reads it | How many | What they see: computed or asserted |
 |---|---|---|---|
@@ -384,6 +385,8 @@ held memory items once they are on main. -->
 | The escalation's packet | the operator | 0 | computed: what was tried, why it stopped, what it needs |
 | The stop's notice | the operator, in the reply | 81 (2.5 a run) | computed: which run is live and how to stop it |
 | A run ended by the kill switch or the spend cap | the operator, in the reply | new | computed: "The desk is switched off by the operator", or the session's spend against its ceiling |
+| The kill switch's banner, while the desk is off | the operator, on every page | new | computed: who switched it off, why, and since when |
+| A memory record held for review (finding 32) | the operator, on `/approvals`, with Confirm and Reject | new | asserted, and marked: what would be remembered, in the operator's words; computed: whom it is about, why it waits (the session had read a stranger's text about them, and from where), when it was written, and what a yes or a no does |
 | Our messages | employees and managers | 39 (18 notices, 9 questions, 12 replies) | a template's fixed text, or a reply the operator approved; always the disclosure line |
 
 - **Will they read it?**
@@ -414,7 +417,8 @@ section 11.
   - a file, socket or process;
   - a switch, the policy or a prompt changed;
   - an approval given, or the stop or the kill switch lifted.
-- **The kill switch** refuses every call of every run, first.
+- **The kill switch**, pulled outside the agent (`/kill` at the console, `make kill` from a shell), refuses every call
+  of every run, first.
 - **U5 and U6:** U5 reads widely, but its reader is the operator and it writes nothing. U6 runs only on the operator's
   instruction: its removals, of unprotected groups only, run first and are undone by `/rollback`, and its notes wait for
   the plan's approval.
