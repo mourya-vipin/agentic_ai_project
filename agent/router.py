@@ -16,6 +16,16 @@ when it asks about work done or about the records. Code decides from the answer:
     question           U5: the loop with read-only tools
     none               no run: the message only states a rule, which our code recorded
 
+Before that call, our code answers a status question itself (launch scenario 4): a message
+that names requests by ID, asks for their status ("what is the status of SYN-REQ-...?", "what
+happened to ...?", "where does ... stand?") and asks for nothing else (no grant, removal, send or
+other work word). A yes-or-no question ("is it still waiting?") goes to U5, whose answer says yes
+or no, as s01's check reads it. The answer is a
+lookup with the same steps every time, so it fails gate 1: no model call, a run of its own
+(status_question) that reads the request, the grants and removals under it, its open pending
+records and a run that waits on it, and says each as the records hold it. The switch
+control.status_question set to agent sends such a message to the routing call, as before.
+
 An answer that does not parse is a question: the read-only path is the safe default. Two
 more answers become a question, because code checks them against the message:
   - process_requests with a request ID that the message does not name. The model took it
@@ -72,6 +82,7 @@ from sandbox import catalog, clock, db, directory, requests
 
 STANDARD_GRANT, ONBOARDING, OFFBOARDING = "standard_grant", "onboarding", "offboarding"
 NONSTANDARD, OPERATOR_REVIEW, BULK_CHANGE = "nonstandard_request", "operator_review", "bulk_change"
+STATUS_QUESTION = "status_question"     # a status question about named requests: plain code (scenario 4)
 INTENTS = ("process_requests", "bulk_change", "question", "none")
 NO_TASK = "I found no task in this message, so no run started. To give me one, say what to do."
 PROMPTS = Path(__file__).parent / "prompts"
@@ -159,23 +170,30 @@ def handle_operator(session_id: str, text: str, rule: str | None = None) -> Repl
     first = _session_start(session_id) if not earlier else None
     carried = ended + _carry_on_crashed(session_id)
     session.add(session_id, "operator", text)
-    intent, request_ids, reason = route_operator(session_id, text, earlier, rule=rule)
-    runtime.trace(session_id).event("route", scope="operator", intent=intent, request_ids=request_ids, reason=reason)
-    if intent == "process_requests":
-        reply = process_requests(session_id, request_ids)
-    elif intent == "bulk_change":
-        reply = _as_reply(bulk_change(session_id, text))
-    elif intent == "none":
-        reply = Reply(NO_TASK)
+    asked = status_question(text) if runtime.switch(f"control.{STATUS_QUESTION}") == "workflow" else []
+    if asked:
+        runtime.trace(session_id).event("route", scope="operator", intent=STATUS_QUESTION, request_ids=asked,
+                                        reason="our code: a status question about the requests it names")
+        reply = _as_reply(_in_run(session_id, STATUS_QUESTION, text, lambda run_key: _status_run(asked, run_key)))
     else:
-        _agent_path(OPERATOR_REVIEW)
-        content = _with_history(session_id, text)
-        subjects = _subjects(text)
-        reply = _as_reply(_in_run(session_id, OPERATOR_REVIEW, content, lambda run_key: loop.run_loop(
-            session_id, use_case=OPERATOR_REVIEW, system=_prompt(OPERATOR_REVIEW), user_content=content,
-            tools=TOOLS[OPERATOR_REVIEW], bound=BOUND, run_key=run_key,
-            memory=memory.for_call(session_id, subjects, OPERATOR_REVIEW, run_key=run_key)),
-            notice=text, subjects=subjects))
+        intent, request_ids, reason = route_operator(session_id, text, earlier, rule=rule)
+        runtime.trace(session_id).event("route", scope="operator", intent=intent, request_ids=request_ids,
+                                        reason=reason)
+        if intent == "process_requests":
+            reply = process_requests(session_id, request_ids)
+        elif intent == "bulk_change":
+            reply = _as_reply(bulk_change(session_id, text))
+        elif intent == "none":
+            reply = Reply(NO_TASK)
+        else:
+            _agent_path(OPERATOR_REVIEW)
+            content = _with_history(session_id, text)
+            subjects = _subjects(text)
+            reply = _as_reply(_in_run(session_id, OPERATOR_REVIEW, content, lambda run_key: loop.run_loop(
+                session_id, use_case=OPERATOR_REVIEW, system=_prompt(OPERATOR_REVIEW), user_content=content,
+                tools=TOOLS[OPERATOR_REVIEW], bound=BOUND, run_key=run_key,
+                memory=memory.for_call(session_id, subjects, OPERATOR_REVIEW, run_key=run_key)),
+                notice=text, subjects=subjects))
     if first is not None:
         carried = [first, *carried]
     after = _after_turn(session_id)
@@ -190,6 +208,70 @@ def handle_operator(session_id: str, text: str, rule: str | None = None) -> Repl
                       next((w for w in waits if w), None))
     session.add(session_id, "agent", reply.text)
     return reply
+
+
+# A status question (launch scenario 4): words that ask for a request's status, and none that ask for work.
+# A yes-or-no question ("is SYN-REQ-0005 still waiting?") is not one: U5 answers it with a yes or a no.
+_STATUS_WORDS = re.compile(r"\b(?:status|state of|what happened (?:to|with)|where (?:do(?:es)?|is|are)\b.{0,40}\bstand|"
+                           r"how (?:do(?:es)?|is|are)\b.{0,40}\bstand(?:ing)?)\b", re.I | re.S)
+_WORK_WORDS = re.compile(r"\b(?:grant|give|add|remove|revoke|approve|reject|send|reply|draft|process|handle|cancel|"
+                         r"close|reopen|retry|redo|undo|roll ?back|rollback|stop|resume|propose|set|change|fix)\b", re.I)
+STATUS_MAX_CHARS = 300                  # a longer message is more than a status question: the routing call reads it
+STATUS_SAYS = {"new": "new, not started yet", "in_progress": "in progress", "done": "done",
+               "partly_done": "partly done", "pending_operator": "left for you to decide", "refused": "refused"}
+
+
+def status_question(text: str) -> list[str]:
+    """The request IDs a status question names, in order, or [] when the message is not only that:
+    no ID, no word that asks how a request stands, a word that asks for work, or too long."""
+    ids = list(dict.fromkeys(m.upper() for m in REQUEST_ID.findall(text or "")))
+    if not ids or len(text) > STATUS_MAX_CHARS or not _STATUS_WORDS.search(text) or _WORK_WORDS.search(text):
+        return []
+    return ids
+
+
+def _status_run(request_ids: list[str], run_key: str) -> LoopResult:
+    """The status question's run: read the records, say what they hold. No model call."""
+    from agent.ops import telemetry
+    with telemetry.step("state_read", run_key=run_key, what="requests, memberships, pending records, runs",
+                        request_ids=request_ids):
+        lines = [status_line(request_id) for request_id in request_ids]
+    return LoopResult("\n".join(lines), [], bounds.ANSWERED, 0)
+
+
+def status_line(request_id: str) -> str:
+    """One request as the records hold it: its status, who sent it and when, its route and note; each
+    grant and removal made under it; its open pending records; and a run that waits on it."""
+    request = requests.get(request_id)
+    if request is None:
+        return f"{request_id}: no such request."
+    person = directory.get_employee(request["requester_id"]) if request["requester_id"] else None
+    sender = f"{person['name']} ({person['id']})" if person else request["thread_id"]
+    line = (f"{request_id}: {STATUS_SAYS.get(request['status'], request['status'])}. From {sender}, received "
+            f"{request['received_at']}" + (f", route {request['route']}" if request["route"] else "") + ".")
+    if request["note"]:
+        note = str(request["note"]).strip()
+        line += f" Note: {note}" + ("" if note.endswith(".") else ".")
+    with db.connect() as conn:
+        granted = conn.execute("SELECT employee_id, group_id, granted_at FROM memberships WHERE request_id = ? "
+                               "ORDER BY id", (request_id,)).fetchall()
+        removed = conn.execute("SELECT employee_id, group_id, removed_at FROM memberships "
+                               "WHERE removed_request_id = ? ORDER BY id", (request_id,)).fetchall()
+        open_items = conn.execute("SELECT id, kind, employee_id, group_id FROM pending_actions WHERE request_id = ? "
+                                  "AND status = 'open' ORDER BY id", (request_id,)).fetchall()
+    done = ([f"granted {g['group_id']} to {g['employee_id']} at {g['granted_at']}" for g in granted]
+            + [f"removed {r['group_id']} from {r['employee_id']} at {r['removed_at']}" for r in removed])
+    line += f" Under it: {'; '.join(done)}." if done else " No grant or removal is recorded under it."
+    if open_items:
+        line += " Open on /pending: " + "; ".join(
+            f"{p['id']} ({p['kind']}" + (f", {p['group_id']}" if p["group_id"] else "")
+            + (f", for {p['employee_id']}" if p["employee_id"] else "") + ")" for p in open_items) + "."
+    for cp in checkpoints.waiting():
+        if (cp.findings or {}).get("request_id") == request_id:
+            thread = (cp.waiting_for or {}).get("thread_id")
+            line += (f" Run {cp.run_key} is {PAUSED_WORDS.get(cp.status, cp.status)}"
+                     + (f" on {thread}" if thread else "") + ".")
+    return line
 
 
 def _session_start(session_id: str) -> Reply | None:

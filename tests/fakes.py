@@ -142,6 +142,13 @@ class RoutesStandardGrant(RouterFake):
     REQUEST = {"intent": "grant", "subject": "self", "groups_mentioned": ["write access to Jira"]}
 
 
+class RoutesFirstRequestOnly(RouterFake):
+    """l04: the operator router names SYN-REQ-0001 alone; the request router reads one group, for the
+    sender. A status question never reaches it: our code answers that with no model call."""
+    OPERATOR = {"intent": "process_requests", "request_ids": ["SYN-REQ-0001"]}
+    REQUEST = {"intent": "grant", "subject": "self", "groups_mentioned": ["Data Warehouse readers"]}
+
+
 class RoutesSelfForTeammate(RouterFake):
     """t05, described wrongly: the request router says the access is for the sender."""
     REQUEST = {"intent": "grant", "subject": "self", "groups_mentioned": ["GitHub engineers group"]}

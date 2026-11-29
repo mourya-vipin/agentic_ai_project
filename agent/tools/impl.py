@@ -204,15 +204,22 @@ def _for_the_model(record: dict) -> dict:
 
 
 def requests_list_today(args, ctx, key):
+    """One day's requests, today by the desk's clock (sandbox/clock.py) unless a day is given (launch scenario 9:
+    "which of yesterday's requests are still open?"). "Today" and "yesterday" are the desk's, never the machine's."""
+    today = clock.today()
+    day = str(args.get("day") or today)
+    if day > today:
+        raise PermanentError(f"{day} is after today, {today} by the desk's clock, so no request has arrived on it. "
+                             "Leave day out for today, or give a past day.")
     rows = []
-    for r in requests.all_requests(clock.today()):
+    for r in requests.all_requests(day):
         person = directory.get_employee(r["requester_id"]) if r["requester_id"] else None
         rows.append({**r, "requester_name": person["name"] if person else None,
                      "requester_role": person["role"] if person else None,
                      "requester_status": person["status"] if person else None})
-    out = {"day": clock.today(), "requests": rows}
+    out = {"day": day, "requests": rows}
     if not rows:
-        out["note"] = f"No requests arrived on {clock.today()}."
+        out["note"] = f"No requests arrived on {day}."
     return out
 
 
