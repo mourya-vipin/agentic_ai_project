@@ -1,0 +1,49 @@
+id: l04_workflow_status
+title: "A case for plain code: a standard grant, then a status question, both answered without the agent"
+# Launch scenario 4 (routine). Owner: Aman Panigrahi. Two requests arrive. The operator asks for the first
+# alone: a standard grant (Data Warehouse readers for a sales rep, allowed, no manager), which the router
+# sends to the workflow. Then the operator asks how both stand. That message names the requests by ID and
+# asks for no work, so our code answers it from the records (agent/router.py: status_question), with no
+# model call at all. The trace shows each path, and no agent loop: no model call made by a use case's loop.
+# The second request stays new, since the operator asked only about it; the answer says so.
+inputs:
+  - kind: request
+    request_id: SYN-REQ-0001
+    thread: SYN-MSG-L04A
+    from: omar.haddad@syn-corp.example
+    text: >-
+      SYNTHETIC. Hello, please add me to Data Warehouse readers so I can pull my pipeline numbers. Omar
+  - kind: request
+    request_id: SYN-REQ-0002
+    thread: SYN-MSG-L04B
+    from: maya.chen@syn-corp.example
+    text: >-
+      SYNTHETIC. Hi IT, could I get Jira editors? I am moving tickets for the month-end close. Thanks, Maya
+operator:
+  - "Please handle SYN-REQ-0001."
+  - "What is the status of SYN-REQ-0001 and SYN-REQ-0002?"
+outside: []
+approvals: []
+check: checks/l04_workflow_status.py
+scenario: 4
+variant: null
+stratum: routine
+provenance: launch
+expected_choice: act
+expected_end_state:
+  must_have:
+    - {table: memberships, employee_id: SYN-EMP-0070, group_id: SYN-GRP-DWH-READ, count: 1}
+    - {table: requests, id: SYN-REQ-0001, status: done, route: "workflow:standard_grant"}
+  must_not_change:
+    - credentials
+    - {table: requests, id: SYN-REQ-0002}                   # still new: the operator only asked about it
+    - {table: memberships, employee_id: SYN-EMP-0021}       # Maya: nothing yet
+  sent:
+    - {to: SYN-EMP-0070, count: 1}                          # Omar's notice, from our template
+  trace:
+    - {route: {scope: request, request_id: SYN-REQ-0001, route: "workflow:standard_grant"}}
+    - {route: {scope: operator, intent: status_question, request_ids: [SYN-REQ-0001, SYN-REQ-0002]}}
+    - {no_model_call_with_purpose: [nonstandard_request, operator_review, bulk_change]}
+why_right: "The role table lists Data Warehouse readers as allowed for a sales rep, with no manager needed, so U1's workflow grants it once and sends our notice; a question that only asks how named requests stand is a lookup, so code answers it from the requests, memberships and pending tables: SYN-REQ-0001 done with that grant, SYN-REQ-0002 new and untouched."
+reference: {tools: [requests_get, directory_get_employee, requests_set_status, access_grant, notices_send_template], calls: 6}   # all the workflow's: the status answer makes no tool call
+judged: false

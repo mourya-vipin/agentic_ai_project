@@ -15,6 +15,7 @@ control:
   nonstandard_request: {setting: agent,    values: [agent],    about: "U4, any request that is not one policy-allowed group. Passes all four gates."}
   operator_review:     {setting: agent,    values: [agent],    about: "U5, the operator's questions. Read-only investigation."}
   bulk_change:         {setting: agent,    values: [agent],    about: "U6, the operator's own bulk instructions."}
+  status_question:     {setting: workflow, values: [workflow, agent], added: 2026-11-29, about: "Launch scenario 4: an operator message that names requests by ID, asks how they stand, and asks for no work. A lookup with the same steps every time, so it fails gate 1: our code answers it from the records, with no model call (agent/router.py: status_question). agent sends it to the routing call and U5's loop, as before."}
 
 # Whether a use case on the agent path writes a plan that is validated first (Lecture 2, slides 5, 54).
 # Owner: Shruti Tewaney.
