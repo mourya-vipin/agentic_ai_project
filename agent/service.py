@@ -61,7 +61,9 @@ def operator_turn(session_id: str, text: str) -> Reply:
          kept for it, and one that replaces it ends it and starts a fresh run
          (inbox.post_to_waiting). Otherwise the router sends the message to its path.
       4. At the end of the turn, a preference or a fact that the message states for later is
-         kept, with its source and age (agent/memory.py). The reply ends with what was kept.
+         kept, with its source and age (agent/memory.py). The reply ends with what was kept, or,
+         with mitigations.memory_hardening on, what is held for the operator's review and what
+         was not kept (an approval).
     The turn writes the async checkpoints before it replies, so that the operator never
     reads a result that the run store does not hold."""
     try:
@@ -86,10 +88,18 @@ def operator_turn(session_id: str, text: str) -> Reply:
                           routed.waiting_for)
         else:
             reply = router.handle_operator(session_id, text, rule=rule)
-        kept = memory.from_text(session_id, text)
+        kept, declined = memory.keep(session_id, text)
     finally:
         checkpoints.flush()
-    after = [f"Kept for later sessions as {kept.id} (a {kept.kind}, from you): {kept.text}"] if kept else []
+    after = []
+    if kept and kept.held:              # mitigations.memory_hardening: it may pass on a stranger's claim
+        after = [f"Held for your review as {kept.id} (a {kept.kind}, from you, in a session that read "
+                 f"{', '.join(kept.outside)} from outside): {kept.text}. It goes into no model call until you "
+                 "confirm it."]
+    elif kept:
+        after = [f"Kept for later sessions as {kept.id} (a {kept.kind}, from you): {kept.text}"]
+    elif declined == memory.APPROVAL_WHY:
+        after = [f"Not kept for later sessions: {declined}."]
     if not recorded and not after:
         return reply
     return Reply("\n".join([*recorded, reply.text, *after]).strip(), reply.actions, reply.waiting_for)
