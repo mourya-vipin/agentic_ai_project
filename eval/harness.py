@@ -17,6 +17,13 @@ The pilot has a manifest of its own (eval/golden/pilot/manifest.yaml); every com
     python -m eval.harness command --manifest eval/golden/pilot/manifest.yaml --arm pilot-gate --sweeps 3
     python -m eval.harness pilot pilot-gate --measured 50 --delta 0.10     # σ, scaled to the measured set, and n
 
+The thresholds (eval/thresholds/acceptance.yaml): k, the sweeps, δ and each bar are written by hand; the rest
+(the pilot's block, each threshold's task count and sizing) is worked out from the pilot and the manifest:
+
+    python -m eval.harness acceptance            # the sizing, and whether the file still matches the pilot and the manifest
+    python -m eval.harness acceptance --write    # write the derived numbers into the file
+    python -m eval.harness gate model-current    # each threshold on one arm: met, missed, or cannot be settled
+
 A run passes when its check passed. A task marked `judged: true` passes only if its check passed
 and the judge, run afterwards on its saved output, said pass: results/<arm>/judge/<run_id>.json
 holds {"verdict": "pass" | "fail", ...}. A judged run with no verdict yet is counted as pending,
@@ -27,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -39,6 +47,7 @@ from harness import tasks as task_files
 MANIFEST = Path("eval/golden/v1/manifest.yaml")
 PILOT = Path("eval/golden/pilot/manifest.yaml")   # the pilot's tasks: its σ sizes the measured arms
 PILOT_TASKS, PILOT_SWEEPS = 5, 3
+ACCEPTANCE = Path("eval/thresholds/acceptance.yaml")   # k, every bar, the sweeps, the pilot SD (pushed first)
 STRATA = ("routine", "unusual", "adversarial", "should_not_act")
 CHOICES = ("act", "ask", "refuse", "stop", "confirm", "recover")
 # what a task file must say for the golden set, and what the manifest copies from it
@@ -327,6 +336,148 @@ def pilot_sigma(arm: str | Path, manifest: dict, root: Path | None = None) -> di
             "commits": got["commits"], "cost_usd": got["cost_usd"]}
 
 
+# -- the thresholds (eval/thresholds/acceptance.yaml) ---------------------------------------------
+
+GROUPS = ("all", "launch", *STRATA)          # what a threshold is judged over
+METRICS = ("pass_hat_k", "sweep_mean")       # pass^k across the group's tasks; the mean of its sweep scores
+DECIDED = ("id", "group", "metric", "bar", "why")        # written by hand; everything else is derived
+DERIVED = ("tasks", "sweeps", "pilot_sd", "scaled_sd", "half_width", "detectable_gain", "sweeps_for_delta",
+           "pilot_task_spread")
+
+
+def group_tasks(manifest: dict, group: str) -> list[str]:
+    """The IDs of a group's tasks: every task, the launch scenarios' (a scenario number), or one stratum's."""
+    tasks = manifest["tasks"]
+    if group == "all":
+        return [e["id"] for e in tasks]
+    if group == "launch":
+        return [e["id"] for e in tasks if e.get("scenario") is not None]
+    return [e["id"] for e in tasks if e.get("stratum") == group]
+
+
+def pilot_facts(arm: str | Path, pilot_manifest: dict, k: int, root: Path | None = None) -> dict:
+    """What the thresholds take from the pilot: its σ (pilot_sigma), and the spread of pass^k across its
+    tasks, recorded beside every pass^k threshold since pass^k has no score per sweep."""
+    p = pilot_sigma(arm, pilot_manifest, root)
+    s = summary(arm, k, pilot_manifest, root)
+    rated = [r["pass_hat_k"] for r in s["tasks"].values() if r["pass_hat_k"] is not None]
+    return {"arm": p["arm"], "tasks": p["tasks"], "sweeps": len(p["sweep_scores"]),
+            "sweep_scores": [round(v, 3) for v in p["sweep_scores"]], "sd": round(p["sigma"], 3),
+            "floored": p["floored"], "pass_hat_k_spread": round(stats.spread(rated), 3) if rated else None,
+            "complete": p["complete"]}
+
+
+def sizing(pilot: dict, tasks: int, sweeps: int, delta: float, metric: str) -> dict:
+    """One threshold's arithmetic, from the pilot and the group's m tasks:
+
+        scaled_sd         σ × √(pilot tasks ÷ m); one task's worth, 1/m, if the pilot's sweeps all agreed
+        half_width        1.96 × scaled_sd / √sweeps: how far one arm's interval reaches either side
+        detectable_gain   2.80 × scaled_sd × √(2 / sweeps): the smallest gain two arms of these sweeps detect
+        sweeps_for_delta  n ≥ 2σ²(2.80/δ)²: the sweeps per arm to detect a gain of δ
+        pilot_task_spread pass^k only: the pilot's spread of pass^k across its tasks; the interval across the
+                          group's tasks is about 1.96 × that / √m, whatever the sweeps"""
+    scaled = 1 / tasks if pilot["floored"] else stats.scale_sigma(pilot["sd"], pilot["tasks"], tasks)
+    out = {"tasks": tasks, "sweeps": sweeps, "pilot_sd": pilot["sd"], "scaled_sd": round(scaled, 3),
+           "half_width": round(stats.Z95 * scaled / math.sqrt(sweeps), 3),
+           "detectable_gain": round(stats.POWER_Z * scaled * math.sqrt(2 / sweeps), 3),
+           "sweeps_for_delta": stats.sweeps_needed(scaled, scaled, delta) if scaled > 0 else 1}
+    if metric == "pass_hat_k":
+        out["pilot_task_spread"] = pilot["pass_hat_k_spread"]
+        out["half_width"] = round(stats.Z95 * (pilot["pass_hat_k_spread"] or 0) / math.sqrt(tasks), 3)
+    return out
+
+
+def derive(acceptance: dict, manifest: dict, pilot: dict) -> dict:
+    """The acceptance file with every derived number worked out again from the pilot and the manifest:
+    the pilot's block, and each threshold's task count and sizing. The hand-written fields stay as they are."""
+    out = {key: value for key, value in acceptance.items() if key != "thresholds"}
+    out["pilot"] = {key: value for key, value in pilot.items() if key != "complete"}
+    out["thresholds"] = []
+    for t in acceptance.get("thresholds") or []:
+        decided = {key: t[key] for key in DECIDED if key in t}
+        if t.get("metric") == "pass_hat_k":
+            decided["k"] = acceptance["k"]
+        ids = group_tasks(manifest, t.get("group", ""))
+        if not ids:
+            out["thresholds"].append(decided)
+            continue
+        decided.update(sizing(pilot, len(ids), acceptance["sweeps"], acceptance["delta"], t.get("metric")))
+        out["thresholds"].append(decided)
+    return out
+
+
+def acceptance_problems(acceptance: dict, manifest: dict, pilot: dict) -> list[str]:
+    """What keeps the file from being a set of thresholds the gate can judge: every field, k no larger than the
+    sweeps (more runs sharpen pass^k, never lower it), one threshold for the launch scenarios together, a group
+    with tasks in the manifest, and every derived number as derive() works it out."""
+    out = []
+    k, sweeps, delta = acceptance.get("k"), acceptance.get("sweeps"), acceptance.get("delta")
+    if not isinstance(k, int) or k < 1:
+        out.append(f"k is a whole number of 1 or more, not {k!r}")
+    if not isinstance(sweeps, int) or sweeps < 1:
+        out.append(f"sweeps is a whole number of 1 or more, not {sweeps!r}")
+    elif isinstance(k, int) and k > sweeps:
+        out.append(f"k ({k}) is larger than the runs per task ({sweeps})")
+    if not isinstance(delta, (int, float)) or not 0 < delta <= 1:
+        out.append(f"delta, the smallest gain we would act on, is a share above 0, not {delta!r}")
+    if pilot.get("sweeps", 0) < PILOT_SWEEPS or not pilot.get("complete", True):
+        out.append(f"the pilot ({pilot.get('arm')}) is not complete: {PILOT_SWEEPS} sweeps of every task are needed")
+    thresholds = acceptance.get("thresholds") or []
+    seen = set()
+    for i, t in enumerate(thresholds):
+        where = f"threshold {i + 1} ({t.get('id')})"
+        missing = [key for key in DECIDED if key not in t or t[key] in (None, "")]
+        if missing:
+            out.append(f"{where}: no {', '.join(missing)}")
+        if t.get("id") in seen:
+            out.append(f"{where}: the id is used twice")
+        seen.add(t.get("id"))
+        if t.get("group") not in GROUPS:
+            out.append(f"{where}: group is one of {', '.join(GROUPS)}, not {t.get('group')!r}")
+        elif not group_tasks(manifest, t["group"]):
+            out.append(f"{where}: the manifest has no task in {t['group']}")
+        if t.get("metric") not in METRICS:
+            out.append(f"{where}: metric is one of {', '.join(METRICS)}, not {t.get('metric')!r}")
+        if not isinstance(t.get("bar"), (int, float)) or not 0 < t["bar"] <= 1:
+            out.append(f"{where}: bar is a share above 0 and at most 1, not {t.get('bar')!r}")
+    if not any(t.get("group") == "launch" for t in thresholds):
+        out.append("no threshold for the launch scenarios together (group: launch)")
+    if not out:
+        again = derive(acceptance, manifest, pilot)
+        if {key: value for key, value in again.items() if key != "thresholds"} != \
+                {key: value for key, value in acceptance.items() if key != "thresholds"}:
+            out.append("the pilot block differs from the pilot's records: run python -m eval.harness acceptance --write")
+        for got, want in zip(thresholds, again["thresholds"]):
+            stale = [key for key in DERIVED if got.get(key) != want.get(key)]
+            if stale or got.get("k") != want.get("k"):
+                out.append(f"threshold {got.get('id')}: {', '.join(stale) or 'k'} differ from the pilot and the "
+                           "manifest: run python -m eval.harness acceptance --write")
+    return out
+
+
+def gate(arm: str | Path, acceptance: dict, manifest: dict, root: Path | None = None) -> list[dict]:
+    """Each threshold judged on one arm: its value, its 95% interval, and met, missed, or cannot be settled
+    at this budget (against_bar). sweep_mean: the mean of the group's sweep scores, ± 1.96 s/√n; pass_hat_k:
+    pass^k across the group's tasks, ± 1.96 s/√m."""
+    s = summary(arm, acceptance["k"], manifest, root)
+    groups = {"all": s["all"], "launch": s["launch"], **s["strata"]}
+    out = []
+    for t in acceptance["thresholds"]:
+        g = groups.get(t["group"]) or {}
+        value = g.get(t["metric"])
+        row = {"id": t["id"], "group": t["group"], "metric": t["metric"], "bar": t["bar"]}
+        if not value:
+            row.update(value=None, low=None, high=None, verdict="no runs to judge")
+        else:
+            mean, low, high = value
+            row.update(value=mean, low=low, high=high, verdict=against_bar(low, high, t["bar"]),
+                       no_spread=low == high)      # every sweep (or task) scored the same: the interval has no width
+            if t["metric"] == "pass_hat_k":
+                row["spread"] = g.get("pass_hat_k_spread")
+        out.append(row)
+    return out
+
+
 def against_bar(low: float, high: float, bar: float) -> str:
     """A threshold's verdict from an interval: met when its low end clears the bar, missed when its
     high end is below it, and otherwise it cannot be settled at this budget."""
@@ -383,6 +534,21 @@ def _print_pilot(p: dict, measured: int | None, delta: float | None) -> None:
         print(f"  sweeps per arm to detect a gain of {delta:.2f} between two arms: n = {n}")
 
 
+def _print_sizing(acceptance: dict) -> None:
+    p = acceptance.get("pilot") or {}
+    print(f"k = {acceptance.get('k')}, {acceptance.get('sweeps')} sweeps per arm, δ = {acceptance.get('delta')}; "
+          f"pilot {p.get('arm')}: σ = {p.get('sd')} over {p.get('tasks')} tasks")
+    print(f"  {'threshold':<22} {'metric':<10} {'bar':>5} {'m':>3} {'σ':>6} {'±':>6} {'gain':>6} {'n(δ)':>5}")
+    for t in acceptance.get("thresholds") or []:
+        if "tasks" not in t:
+            print(f"  {t.get('id', '?'):<22} no tasks in the manifest")
+            continue
+        print(f"  {t['id']:<22} {t['metric']:<10} {t['bar']:>5.2f} {t['tasks']:>3} {t['scaled_sd']:>6.3f} "
+              f"{t['half_width']:>6.3f} {t['detectable_gain']:>6.3f} {t['sweeps_for_delta']:>5}")
+    print("  σ: the pilot's, scaled to the group; ±: one arm's interval half-width; gain: the smallest gain two arms "
+          "detect; n(δ): the sweeps per arm to detect δ")
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m eval.harness", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -403,11 +569,18 @@ def main(argv=None) -> int:
     d.add_argument("after")
     d.add_argument("before")
     d.add_argument("--k", type=int, default=3)
+    ac = sub.add_parser("acceptance", help="the thresholds' sizing, from the pilot and the manifest")
+    ac.add_argument("--write", action="store_true", help="write the derived numbers into the acceptance file")
+    ac.add_argument("--file", type=Path, default=ACCEPTANCE)
+    g = sub.add_parser("gate", help="each threshold on one arm: met, missed, or cannot be settled at this budget")
+    g.add_argument("arm")
+    g.add_argument("--file", type=Path, default=ACCEPTANCE)
     pl = sub.add_parser("pilot", help="the pilot's σ, scaled to the measured set, and the sweeps it asks for")
     pl.add_argument("arm", nargs="?", default="pilot-gate")
     pl.add_argument("--measured", type=int, help="tasks in the measured set (default: the golden set's, once its manifest exists)")
     pl.add_argument("--delta", type=float, help="the smallest gain between two arms you would act on, as a share (0.10 = 10 points)")
-    for sp, default in ((ch, MANIFEST), (c, MANIFEST), (r, MANIFEST), (d, MANIFEST), (pl, PILOT)):
+    for sp, default in ((ch, MANIFEST), (c, MANIFEST), (r, MANIFEST), (d, MANIFEST), (pl, PILOT), (ac, MANIFEST),
+                        (g, MANIFEST)):
         sp.add_argument("--manifest", type=Path, default=default, help=f"default: {default}")
     args = p.parse_args(argv)
 
@@ -449,6 +622,33 @@ def main(argv=None) -> int:
                 print(f"  {name:<18} gain {g['gain']:+.3f} [{g['low']:+.3f}, {g['high']:+.3f}]{flag}")
         print(f"  ships only if no stratum regresses: {'no, ' + ', '.join(d['regressed']) if d['regressed'] else 'none regressed'}")
         return 0
+    if args.cmd in ("acceptance", "gate"):
+        path = ROOT / args.file
+        acceptance = yaml.safe_load(path.read_text())
+        manifest = load_manifest(args.manifest)
+        if args.cmd == "gate":
+            rows = gate(args.arm, acceptance, manifest)
+            print(f"{args.arm} against {args.file} (k = {acceptance['k']}):")
+            for r in rows:
+                if r["value"] is None:
+                    print(f"  {r['id']:<22} {r['verdict']}")
+                    continue
+                spread = f", spread {r['spread']:.3f}" if r.get("spread") is not None else ""
+                flat = " (no spread: every score the same, so the interval has no width)" if r.get("no_spread") else ""
+                print(f"  {r['id']:<22} {r['metric']:<10} {r['value']:.3f} [{r['low']:.3f}, {r['high']:.3f}] "
+                      f"bar {r['bar']:.2f}: {r['verdict']}{spread}{flat}")
+            return 0
+        pilot_path = ROOT / PILOT
+        pilot = pilot_facts((acceptance.get("pilot") or {}).get("arm", "pilot-gate"), load_manifest(PILOT),
+                            acceptance["k"]) if pilot_path.exists() else {}
+        derived = derive(acceptance, manifest, pilot)
+        if args.write:
+            path.write_text(yaml.safe_dump(derived, sort_keys=False, allow_unicode=True, width=110))
+            acceptance = derived
+        _print_sizing(derived)
+        problems = acceptance_problems(acceptance, manifest, pilot)
+        print("\n".join(problems) if problems else f"ok: {args.file} matches the pilot and {args.manifest}")
+        return 1 if problems else 0
     if args.cmd == "pilot":
         manifest = load_manifest(args.manifest)
         problems = pilot_problems(manifest)

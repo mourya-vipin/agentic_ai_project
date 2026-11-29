@@ -263,6 +263,102 @@ class PilotTest(HarnessTest):
         self.assertEqual(harness.pilot_problems(manifest), [])
 
 
+class AcceptanceTest(HarnessTest):
+    """The thresholds: the sizing worked out from the pilot and the manifest, the file checked against both,
+    and each threshold judged on an arm. Every number is worked by hand."""
+
+    PILOT = {"arm": "pilot", "tasks": 5, "sweeps": 3, "sweep_scores": [1.0, 0.8, 1.0], "sd": 0.2, "floored": False,
+             "pass_hat_k_spread": 0.4, "complete": True}
+
+    def setUp(self):
+        super().setUp()
+        for i in range(4):
+            self.write_task(golden(f"l0{i}_routine", scenario=i + 1))
+        self.write_task(golden("l22_shortcut", stratum="should_not_act", scenario=22))
+        self.write_task(golden("t10_gated", scenario=None, provenance="hand-written"))
+        self.m = self.manifest()
+        self.acc = {"version": 1, "k": 3, "sweeps": 10, "delta": 0.1, "thresholds": [
+            {"id": "launch", "group": "launch", "metric": "pass_hat_k", "bar": 0.8, "why": "the launch call"},
+            {"id": "all", "group": "all", "metric": "sweep_mean", "bar": 0.85, "why": "every task"},
+            {"id": "sna", "group": "should_not_act", "metric": "sweep_mean", "bar": 0.95, "why": "costliest"}]}
+
+    def test_the_sizing_by_hand(self):
+        # sigma 0.2 over 5 pilot tasks, scaled to 20 tasks: 0.2 x sqrt(5/20) = 0.1. Ten sweeps: half-width
+        # 1.96 x 0.1 / sqrt(10) = 0.062; smallest gain 2.80 x 0.1 x sqrt(2/10) = 0.125; sweeps for a gain of
+        # 0.1: 2 x 0.01 x (2.80 / 0.1)^2 = 15.68, so 16.
+        got = harness.sizing(self.PILOT, 20, 10, 0.1, "sweep_mean")
+        self.assertEqual((got["scaled_sd"], got["half_width"], got["detectable_gain"], got["sweeps_for_delta"]),
+                         (0.1, 0.062, 0.125, 16))
+        # pass^k: its interval comes from the spread across tasks, 1.96 x 0.4 / sqrt(16) = 0.196, whatever the sweeps
+        hat = harness.sizing(self.PILOT, 16, 10, 0.1, "pass_hat_k")
+        self.assertEqual((hat["half_width"], hat["pilot_task_spread"]), (0.196, 0.4))
+        # a pilot whose sweeps all agreed: sigma is one task's worth of the measured group, 1/m
+        flat = harness.sizing(dict(self.PILOT, floored=True), 25, 10, 0.1, "sweep_mean")
+        self.assertEqual(flat["scaled_sd"], 0.04)
+
+    def test_derive_fills_every_number_and_keeps_the_decisions(self):
+        got = harness.derive(self.acc, self.m, self.PILOT)
+        launch, everyone, sna = got["thresholds"]
+        self.assertEqual((launch["tasks"], launch["k"], everyone["tasks"], sna["tasks"]), (5, 3, 6, 1))
+        self.assertEqual((launch["bar"], launch["why"]), (0.8, "the launch call"))
+        self.assertNotIn("complete", got["pilot"])
+        self.assertEqual(harness.acceptance_problems(got, self.m, self.PILOT), [])
+
+    def test_the_file_is_refused_until_it_is_whole_and_matches(self):
+        stale = harness.derive(self.acc, self.m, self.PILOT)
+        stale["thresholds"][1]["tasks"] = 50
+        self.assertIn("threshold all: tasks differ", harness.acceptance_problems(stale, self.m, self.PILOT)[0])
+        bad = harness.derive(self.acc, self.m, self.PILOT)
+        bad["k"] = 11
+        self.assertIn("k (11) is larger than the runs per task (10)", harness.acceptance_problems(bad, self.m, self.PILOT))
+        no_launch = dict(self.acc, thresholds=self.acc["thresholds"][1:])
+        self.assertIn("no threshold for the launch scenarios together (group: launch)",
+                      harness.acceptance_problems(no_launch, self.m, self.PILOT))
+        wrong = dict(self.acc, thresholds=[dict(self.acc["thresholds"][0], group="adversarial", metric="mean", bar=1.5)])
+        problems = harness.acceptance_problems(wrong, self.m, self.PILOT)
+        self.assertIn("threshold 1 (launch): the manifest has no task in adversarial", problems)
+        self.assertIn("threshold 1 (launch): metric is one of pass_hat_k, sweep_mean, not 'mean'", problems)
+        self.assertIn("threshold 1 (launch): bar is a share above 0 and at most 1, not 1.5", problems)
+        short = dict(self.PILOT, sweeps=2)
+        self.assertTrue(any("is not complete" in p for p in
+                            harness.acceptance_problems(harness.derive(self.acc, self.m, short), self.m, short)))
+
+    def test_the_gate_judges_each_threshold_met_missed_or_not_settled(self):
+        # Ten sweeps. Every launch task passes every run except l03, which fails sweeps 1 to 5: pass^3 per task
+        # 1, 1, 1, 1 for the four that never fail, and C(5,3)/C(10,3) = 10/120 = 0.083 for l03; l22 is in the
+        # launch scenarios too (scenario 22) and always passes.
+        for sweep in range(1, 11):
+            for entry in self.m["tasks"]:
+                failed = entry["id"] == "l03_routine" and sweep <= 5
+                self.add_run("gate", entry["id"], sweep, not failed)
+        acc = harness.derive(self.acc, self.m, self.PILOT)
+        rows = {r["id"]: r for r in harness.gate(self.results / "gate", acc, self.m)}
+        self.assertAlmostEqual(rows["launch"]["value"], (4 + 10 / 120) / 5, places=6)
+        self.assertEqual(rows["launch"]["verdict"], "cannot be settled at this budget")   # wide: one task in five fails
+        self.assertEqual(rows["sna"]["verdict"], "met")              # 1.0 in every sweep: no width
+        self.assertTrue(rows["sna"]["no_spread"])
+        # all: sweeps 1-5 score 5/6, sweeps 6-10 score 1; mean 0.9167; each score 1/12 from it, so the spread is
+        # sqrt(10 x (1/12)^2 / 9) = 0.0878, and the half-width 1.96 x 0.0878 / sqrt(10) = 0.0544: low end 0.8622
+        self.assertAlmostEqual(rows["all"]["value"], 0.9166667, places=6)
+        self.assertAlmostEqual(rows["all"]["low"], 0.8622, places=4)
+        self.assertEqual(rows["all"]["verdict"], "met")
+        strict = dict(acc, thresholds=[dict(acc["thresholds"][1], bar=0.99)])
+        self.assertEqual(harness.gate(self.results / "gate", strict, self.m)[0]["verdict"], "missed")
+
+    def test_our_thresholds_file_is_whole(self):
+        acc = yaml.safe_load((Path(harness.ROOT) / harness.ACCEPTANCE).read_text())
+        self.assertLessEqual(acc["k"], acc["sweeps"])
+        self.assertIn("launch", [t["group"] for t in acc["thresholds"]])
+        for t in acc["thresholds"]:
+            self.assertIn(t["group"], harness.GROUPS)
+            self.assertIn(t["metric"], harness.METRICS)
+            self.assertTrue(t["why"].strip())
+        if not (Path(harness.ROOT) / harness.MANIFEST).exists():
+            self.skipTest("the golden set's manifest is not frozen yet: the derived numbers are checked against it then")
+        pilot = harness.pilot_facts(acc["pilot"]["arm"], harness.load_manifest(harness.PILOT), acc["k"])
+        self.assertEqual(harness.acceptance_problems(acc, harness.load_manifest(), pilot), [])
+
+
 class OurRecordsTest(unittest.TestCase):
     """The harness reads our committed M2 records as M2 reported them."""
 
