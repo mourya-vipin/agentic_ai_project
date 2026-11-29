@@ -231,7 +231,7 @@ class PlannedRun:
                                              f"the budget is {context.budget()}")
         self.n += 1
         response = self.client.create(system=built.system, messages=built.messages, tools=tools)
-        self.trace.model_call(self.n, response, purpose=purpose)
+        self.trace.model_call(self.n, response, purpose=purpose, content=response.content)
         return response
 
     def _read_inbox(self) -> None:

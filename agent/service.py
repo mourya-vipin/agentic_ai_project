@@ -38,8 +38,10 @@ your model calls labelled as theirs.
 
 from __future__ import annotations
 
-from agent import approvals, checkpoints, commands, control, inbox, memory, notes, router, session
+from agent import approvals, checkpoints, commands, control, inbox, memory, notes, router, session, spend
+from agent.ops import telemetry
 from harness import runtime
+from harness.trace import now
 from harness.turns import Reply  # noqa: F401  (what each turn returns)
 from policy import limits
 
@@ -61,9 +63,23 @@ def operator_turn(session_id: str, text: str) -> Reply:
          kept for it, and one that replaces it ends it and starts a fresh run
          (inbox.post_to_waiting). Otherwise the router sends the message to its path.
       4. At the end of the turn, a preference or a fact that the message states for later is
-         kept, with its source and age (agent/memory.py). The reply ends with what was kept.
+         kept, with its source and age (agent/memory.py). The reply ends with what was kept, or,
+         with mitigations.memory_hardening on, what is held for the operator's review and what
+         was not kept (an approval).
     The turn writes the async checkpoints before it replies, so that the operator never
-    reads a result that the run store does not hold."""
+    reads a result that the run store does not hold. The whole turn is one session span
+    (agent/ops/telemetry.py), and it ends with a terminal step: the state of each run it
+    touched, read from the run store. The session's spend cap tripped in the routing call
+    ends the turn with its own answer (agent/spend.py), not an error."""
+    started = now()
+    with telemetry.session_span(session_id, "console"):
+        reply = _operator_turn(session_id, text)
+        _terminal(session_id, started, reply)
+        return reply
+
+
+def _operator_turn(session_id: str, text: str) -> Reply:
+    """operator_turn's steps, inside its session span."""
     try:
         command = commands.handle(session_id, text)
         if command is not None:
@@ -81,18 +97,55 @@ def operator_turn(session_id: str, text: str) -> Reply:
             session.add(session_id, "operator", text)
             session.add(session_id, "agent", reply.text)
         elif way == inbox.REPLACE:               # it replaced a waiting run's task: a fresh run takes it
-            routed = router.handle_operator(session_id, text, rule=rule)
+            routed = _routed(session_id, text, rule)
             reply = Reply("\n".join([router._what_it_did(waiting.run_key).text, routed.text]), routed.actions,
                           routed.waiting_for)
         else:
-            reply = router.handle_operator(session_id, text, rule=rule)
-        kept = memory.from_text(session_id, text)
+            reply = _routed(session_id, text, rule)
+        kept, declined = memory.keep(session_id, text)
     finally:
         checkpoints.flush()
-    after = [f"Kept for later sessions as {kept.id} (a {kept.kind}, from you): {kept.text}"] if kept else []
+    after = []
+    if kept and kept.held:              # mitigations.memory_hardening: it may pass on a stranger's claim
+        after = [f"Held for your review as {kept.id} (a {kept.kind}, from you, in a session that read "
+                 f"{', '.join(kept.outside)} from outside): {kept.text}. It goes into no model call until you "
+                 "confirm it."]
+    elif kept:
+        after = [f"Kept for later sessions as {kept.id} (a {kept.kind}, from you): {kept.text}"]
+    elif declined == memory.APPROVAL_WHY:
+        after = [f"Not kept for later sessions: {declined}."]
     if not recorded and not after:
         return reply
     return Reply("\n".join([*recorded, reply.text, *after]).strip(), reply.actions, reply.waiting_for)
+
+
+def _routed(session_id: str, text: str, rule: str | None) -> Reply:
+    """The router's path for the message. A session over its spend cap gets the cap's own answer:
+    the routing call checks the cap before it calls the model (agent/router.py: _model_call)."""
+    try:
+        return router.handle_operator(session_id, text, rule=rule)
+    except spend.SpendCapTripped as exc:
+        runtime.trace(session_id).event("spend_cap", where="routing", spent=exc.spent, ceiling=exc.ceiling)
+        return Reply(exc.operator_text())
+
+
+def _terminal(session_id: str, started: str, reply: Reply | None) -> None:
+    """The turn's terminal step: each run of the session saved since the turn started, with its
+    status, end reason and wait, read from the run store (the environment), not from the reply."""
+    try:
+        checkpoints.flush()
+        runs = [cp for cp in checkpoints.runs_of(session_id, limit=TERMINAL_RUNS) if (cp.updated_at or "") >= started]
+    except Exception as exc:                      # a span never stops the agent
+        runs = []
+        runtime.trace(session_id).event("telemetry_error", where="terminal", error=f"{type(exc).__name__}: {exc}"[:200])
+    with telemetry.step("terminal", run_keys=[cp.run_key for cp in runs], statuses=[cp.status for cp in runs],
+                        end_reasons=[str((cp.findings or {}).get("end_reason") or "") for cp in runs],
+                        waits=[str((cp.waiting_for or {}).get("kind") or "") for cp in runs],
+                        waiting_for=getattr(reply, "waiting_for", None), actions=len(getattr(reply, "actions", []) or [])):
+        pass
+
+
+TERMINAL_RUNS = 20
 
 
 def _limits(session_id: str, text: str) -> tuple[list[str], str | None]:
@@ -122,7 +175,22 @@ def on_outside_reply(thread_id: str, text: str) -> Reply:
     message stayed in the channel and no one was told. A run that a stop holds while it waits
     still waits on the thread, so its reply goes to checkpoints.resume, which refuses it, and
     /resume reads the thread. A reply that lands after the run's deadline ends the run
-    (reply_deadline, as the operator's next turn would) and goes to the operator instead."""
+    (reply_deadline, as the operator's next turn would) and goes to the operator instead.
+    The reply is one session span on the outside channel, in the session of the run it reaches."""
+    run = next((cp for cp in checkpoints.waiting("reply") if (cp.waiting_for or {}).get("thread_id") == thread_id),
+               None)
+    session_id = run.session_id if run is not None else _this_session()
+    if not session_id:
+        return _on_outside_reply(thread_id, text)
+    started = now()
+    with telemetry.session_span(session_id, "outside"):
+        reply = _on_outside_reply(thread_id, text)
+        _terminal(session_id, started, reply)
+        return reply
+
+
+def _on_outside_reply(thread_id: str, text: str) -> Reply:
+    """on_outside_reply's steps, inside its session span."""
     run = next((cp for cp in checkpoints.waiting("reply") if (cp.waiting_for or {}).get("thread_id") == thread_id),
                None)
     from policy.hook import asks_for_a_person
@@ -332,7 +400,19 @@ def pending_approvals() -> list[dict]:
 def decide_approval(approval_id: str, approved: bool, note: str = "") -> Reply | None:
     """The operator's answer to one approval: record it, and carry on the work that
     waited for it. Written by Shruti Tewaney: the gate is agent/approvals.py. As in
-    operator_turn, the answer writes the async checkpoints before it replies."""
+    operator_turn, the answer writes the async checkpoints before it replies. The answer is
+    one session span on the console, in the session of the call that waited (Aman Panigrahi)."""
+    session_id = (approvals.get(approval_id) or {}).get("session_id")
+    if not session_id:
+        return _decide(approval_id, approved, note)
+    started = now()
+    with telemetry.session_span(session_id, "console"):
+        reply = _decide(approval_id, approved, note)
+        _terminal(session_id, started, reply)
+        return reply
+
+
+def _decide(approval_id: str, approved: bool, note: str) -> Reply | None:
     try:
         return approvals.decide(approval_id, approved, note)
     finally:

@@ -59,7 +59,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import channel
-from agent import approvals, checkpoints, context, control, executor, inbox, loop, memory, provenance, session, workflows
+from agent import (approvals, checkpoints, context, control, executor, inbox, loop, memory, provenance, session,
+                   spend, workflows)
 from agent import bounds
 from agent.bounds import Bound
 from agent.loop import LoopResult
@@ -316,8 +317,7 @@ def route_operator(session_id: str, text: str, earlier: list[dict],
                              task=content, history=[], tool_names=None)
     if built.unfit:
         return "question", [], "the routing call did not fit the context budget, so the read-only path"
-    response = runtime.client(session_id).create(system=built.system, messages=built.messages, tools=built.tools)
-    runtime.trace(session_id).model_call(0, response, purpose="route_operator")
+    response = _model_call(session_id, built, "route_operator")
     answer = _json(response.text)
     intent = answer.get("intent") if isinstance(answer.get("intent"), str) else None
     if intent not in INTENTS:
@@ -613,9 +613,17 @@ def describe_request(session_id: str, request: dict) -> dict:
                              task=content, history=[], tool_names=None)
     if built.unfit:
         return {}           # no description: decide() sends the request to U4, and the trace has the context line
-    response = runtime.client(session_id).create(system=built.system, messages=built.messages, tools=built.tools)
-    runtime.trace(session_id).model_call(0, response, purpose="route_request", request_id=request["id"])
+    response = _model_call(session_id, built, "route_request", request_id=request["id"])
     return _json(response.text)
+
+
+def _model_call(session_id: str, built: context.Assembled, purpose: str, **fields):
+    """A routing call: the session's spend cap first (SpendCapTripped goes to the caller: agent/service.py
+    answers it), then the call as a span, charged (loop.model_call), and the whole reply in the trace."""
+    spend.ensure(session_id)
+    response = loop.model_call(runtime.client(session_id), built, session_id=session_id, purpose=purpose)
+    runtime.trace(session_id).model_call(0, response, purpose=purpose, content=response.content, **fields)
+    return response
 
 
 def decide(request: dict, requester: dict, answer: dict) -> Route:

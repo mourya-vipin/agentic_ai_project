@@ -9,8 +9,9 @@ bytes, not over the commit:
     - committing results/, traces/ or docs/ after the final runs is not a new release;
     - the judge (eval/judge/**) is left out: it serves no session, and a change to its pinned
       file makes a new judge anyway (contract F6);
-    - sandbox/ is left out: it stands in for the company's systems (the world the desk acts on),
-      not for the desk. A fault planted in it is a change in the world, not a new release.
+    - the sandbox's code (sandbox/**/*.py) is in: the grants check the policy again there, so a
+      change to it changes what the desk does (Vipin Mourya, 2026-11-28). Its data is not: a fault
+      planted in the seeded records is a change in the world the desk acts on, not a new release.
 
 The same files give the same identifier on every machine: line ends are read as LF, so a
 Windows checkout with CRLF ends and a Mac checkout agree.
@@ -31,6 +32,7 @@ RELEASE_FILES = (
     "agent/**/*.py", "agent/prompts/**/*", "agent/**/*.json",   # code, prompts, the plan schema
     "policy/**/*",                                              # hook, limits, autonomy, spend.yaml
     "mcp_server/**/*.py",                                       # the tool server
+    "sandbox/**/*.py",                                          # the systems' code: grants re-check the policy
     "app/**/*",                                                 # the app around the agent (team: proposed)
     "switches.yaml", "settings.yaml", "pricing.yaml",
     "requirements.txt",                                         # the packages it runs on (team: proposed)
