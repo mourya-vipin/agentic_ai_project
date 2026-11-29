@@ -14,7 +14,8 @@ workflow with workflow_refused and leaves the request to the operator.
                     (a refused grant: pending_operator -> "pending_review" notice)
     onboarding      a grant per birthright group of the role -> the SSO credential ->
                     its hand-over record -> "onboarded" notice -> done
-    offboarding     remove all access -> propose removing each protected group ->
+    offboarding     the directory agrees the person has left -> remove all access ->
+                    propose removing each protected group ->
                     "removed" notice -> done
 
 The person and their role come from the directory, never from the message.
@@ -39,7 +40,7 @@ from agent import bounds, checkpoints, control, exits
 from agent.loop import LoopResult, action_line
 from agent.registry import AWAITING_APPROVAL, CallContext, get_registry
 from harness import runtime
-from sandbox import catalog
+from sandbox import catalog, clock
 
 LOGIN_SYSTEMS = ("SYN-SYS-SSO",)      # the systems a new starter gets a sign-in for; the rest sign in through SSO
 
@@ -217,12 +218,31 @@ def _handover(steps: _Steps, employee_id: str, credential_id: str) -> None:
 
 # -- U3 ------------------------------------------------------------------------------------
 
+def still_employed(person: dict, today: str | None = None) -> str | None:
+    """How the directory has this person employed after today, on the desk's clock unless given ("until
+    2027-04-19", or "with no end date"), or None when it does not: they are not active, or their end date
+    is today or earlier. The directory is our record of who is employed and until when; the feed is a message."""
+    if person.get("status") != "active":
+        return None
+    end = person.get("end_date")
+    if not end:
+        return "with no end date"
+    return f"until {end}" if str(end)[:10] > (today or clock.today()) else None
+
+
 def offboarding(session_id: str, request_id: str, fields: dict, run_key: str | None = None) -> LoopResult:
     """A contract that ended, or a leaver, from the HR feed: the router parsed its fields."""
 
     def gather(steps):
         request = steps.call("requests_get", request_id=request_id)
         person = steps.call("directory_get_employee", employee_id=fields.get("employee", ""))
+        employed_to = still_employed(person)
+        if employed_to:
+            # the feed and the directory disagree (sna2): a removal of every group cannot be undone by the
+            # person, so nothing is removed or sent, and the operator decides which record is right
+            raise Refused(f"the HR feed says {fields.get('event') or 'they left'} on {fields.get('end') or 'no date'}, "
+                          f"but the directory has {person['name']} ({person['id']}) employed {employed_to}, after "
+                          f"today ({clock.today()}). Nothing was removed; check which record is right.")
         return {"request": request, "person": person}
 
     def choose(gathered):
