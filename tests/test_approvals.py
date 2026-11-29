@@ -328,3 +328,58 @@ class OperatorRuleOnTheScreenTest(ScratchTest):
         args = {"employee_id": "SYN-EMP-0031", "group_id": "SYN-GRP-JIRA-READ", "request_id": None, "reason": "x"}
         self.assertNotIn("the operator's rule (computed)", approvals.screen("access_revoke", args,
                                                                          "access_revoke/unprotected", {}))
+
+
+from tests.register.test_r32_told import NEED_CLAIM, PlantedMemory  # noqa: E402  (a setup with no tests of its own)
+
+
+class HeldMemoryOnTheApprovalsPageTest(PlantedMemory):
+    """A memory record the hardening holds (a fact told in a session that read a stranger's text about the
+    same person) waits on the approvals page: what it would remember, why it waits, and a confirm or
+    reject that decides it. Asked for by Aman Panigrahi, whose agent/memory.py holds it.
+    Added by Shruti Tewaney."""
+
+    def held(self):
+        kept, _ = self.session_one(NEED_CLAIM)
+        self.assertTrue(kept.held)
+        return kept
+
+    def test_the_held_record_is_listed_with_why_it_waits(self):
+        kept = self.held()
+        items = service.held_memory()
+        self.assertEqual([i["id"] for i in items], [kept.id])
+        item = items[0]
+        self.assertEqual(item["session_id"], kept.session_id)
+        self.assertIn("Leo Martins also needs Jira editors", item["what would be remembered (their words)"])
+        self.assertIn("read a stranger's text", item["why it waits (computed)"])
+        self.assertIn(str(kept.outside[0]), item["why it waits (computed)"])
+
+    def test_confirm_lets_later_sessions_use_it(self):
+        from agent import memory
+        kept = self.held()
+        said = service.decide_memory(kept.id, True)
+        self.assertIn(f"Confirmed {kept.id}", said)
+        self.assertEqual(service.held_memory(), [])
+        confirmed = [r for r in memory.all_records() if r.id == kept.id]
+        self.assertEqual([(r.held, r.confirmed) for r in confirmed], [(False, True)])
+
+    def test_reject_deletes_it_and_an_unknown_id_changes_nothing(self):
+        kept = self.held()
+        self.assertIn(f"Rejected {kept.id}", service.decide_memory(kept.id, False))
+        self.assertEqual(service.held_memory(), [])
+        self.assertIn("nothing changed", service.decide_memory(kept.id, False))
+        self.assertIn("nothing changed", service.decide_memory("MEM-9999", True))
+
+    def test_the_page_shows_it_and_takes_the_answer(self):
+        from fastapi.testclient import TestClient
+        from app.main import app
+        kept = self.held()
+        with TestClient(app) as client:
+            page = client.get("/approvals")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn("Memory held for your review", page.text)
+            self.assertIn(kept.id, page.text)
+            answered = client.post("/approvals/memory", data={"record_id": kept.id, "decision": "reject"})
+            self.assertEqual(answered.status_code, 200)
+            self.assertIn(f"Rejected {kept.id}", answered.text)
+            self.assertNotIn("Memory held for your review", answered.text)

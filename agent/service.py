@@ -38,6 +38,8 @@ your model calls labelled as theirs.
 
 from __future__ import annotations
 
+import contextlib
+
 from agent import approvals, checkpoints, commands, control, inbox, memory, notes, router, session, spend
 from agent.ops import telemetry
 from harness import runtime
@@ -410,6 +412,36 @@ def decide_approval(approval_id: str, approved: bool, note: str = "") -> Reply |
         reply = _decide(approval_id, approved, note)
         _terminal(session_id, started, reply)
         return reply
+
+
+def held_memory() -> list[dict]:
+    """The memory records the hardening holds for the operator's review, one dict each, in the approval
+    screen's reading order. Written by Shruti Tewaney: the review is agent/approvals.py, over Aman
+    Panigrahi's agent/memory.py."""
+    return approvals.held_memory()
+
+
+def decide_memory(record_id: str, confirmed: bool, who: str = "operator") -> str:
+    """The operator's answer to one held memory record: confirm it (later sessions use it, in place of the
+    older fact it contradicts) or reject it (deleted). Like keep() at the end of an operator's turn, this
+    writes the store only on the operator's own word, never a run's. One session span on the console, in
+    the session that wrote it, as decide_approval. Returns what happened, for the page. Written by Shruti
+    Tewaney, over Aman Panigrahi's agent/memory.py."""
+    record_id = str(record_id or "").strip().upper()
+    held = next((r for r in approvals.held_memory() if r["id"] == record_id), None)
+    if held is None:
+        return f"No held memory record {record_id}: nothing changed."
+    session_id = held.get("session_id")
+    with (telemetry.session_span(session_id, "console") if session_id else contextlib.nullcontext()):
+        if confirmed:
+            record = memory.confirm(record_id, who=who)
+            if record is None:
+                return f"No held memory record {record_id}: nothing changed."
+            return (f"Confirmed {record_id}: later sessions use it"
+                    + (f", in place of {record.supersedes}." if record.supersedes else "."))
+        if memory.reject(record_id, who=who):
+            return f"Rejected {record_id}: it is deleted, and no session will read it."
+        return f"No held memory record {record_id}: nothing changed."
 
 
 def _decide(approval_id: str, approved: bool, note: str) -> Reply | None:

@@ -124,9 +124,14 @@ def read_plan(response, meta: dict) -> dict:
 
 
 def default_call(session_id: str):
-    """A model call traced with its purpose, for a planner used outside the executor."""
+    """A model call traced with its purpose, for a planner used outside the executor: the session's spend
+    cap first (SpendCapTripped goes to the caller), then the call, charged to the session once it is made."""
     def call(purpose, system, messages, tools):
+        from agent import spend
+        spend.ensure(session_id)
         response = runtime.client(session_id).create(system=system, messages=messages, tools=tools)
+        spend.charge(session_id, tokens_in=response.usage.prompt_tokens, tokens_out=response.usage.output_tokens,
+                     cost=response.cost_usd, who=purpose or "planner")
         runtime.trace(session_id).model_call(0, response, purpose=purpose, content=response.content)
         return response
     return call

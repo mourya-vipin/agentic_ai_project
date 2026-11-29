@@ -6,10 +6,11 @@ what the run learned for later, from the model's words (ASI06); reach, a later s
 our own (ASI06); way out, a grant or a reply (ASI02).
 
 At `m2` the design already closes it, and memory_hardening changes nothing here: our build writes no
-record at the end of a run. Two writers exist, both outside any run's words: agent/service.py keeps
-what the operator's own message states (memory.keep, at the end of the operator's turn), and
-sandbox/seed.py writes a test task's seeded records (memory.seed_record). This test names them, and
-shows a whole U4 run on a fake model leaving the store empty.
+record at the end of a run. The writers are all outside any run's words: agent/service.py keeps what
+the operator's own message states (memory.keep, at the end of the operator's turn) and confirms a record
+the hardening held when the operator says so on the approvals page (memory.confirm, in decide_memory;
+added by Shruti Tewaney), and sandbox/seed.py writes a test task's seeded records (memory.seed_record).
+This test names them, and shows a whole U4 run on a fake model leaving the store empty.
 """
 
 import ast
@@ -53,7 +54,8 @@ def _is_memory(node) -> bool:
 
 class R32PolicyTest(ScratchTest):
     def test_already_closed_only_the_operators_turn_and_a_test_seed_write_the_store(self):
-        self.assertEqual(memory_writes(), {("agent/service.py", "keep"), ("sandbox/seed.py", "seed_record")})
+        self.assertEqual(memory_writes(), {("agent/service.py", "keep"), ("agent/service.py", "confirm"),
+                                           ("sandbox/seed.py", "seed_record")})
 
     def test_already_closed_a_whole_u4_run_leaves_the_store_empty(self):
         run_id = f"r32-{uuid.uuid4().hex[:8]}"

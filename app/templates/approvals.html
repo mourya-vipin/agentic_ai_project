@@ -67,7 +67,7 @@ then approve or deny it. Nothing runs before your answer.</p>
     </div>
   </section>
 {% else %}
-  {% if not error %}
+  {% if not error and not memory_items %}
   <section class="box">
     <div class="inbox-empty">
       <div class="inbox-empty-mark" aria-hidden="true">&#10003;</div>
@@ -78,4 +78,34 @@ then approve or deny it. Nothing runs before your answer.</p>
   </section>
   {% endif %}
 {% endfor %}
+
+{% if memory_items %}
+<h2>Memory held for your review</h2>
+<p class="muted">Each item is something the desk was told to remember in a session that had read a stranger's text
+about the same person. It may pass on their claim, so no later session reads it until you confirm it.</p>
+{% for item in memory_items %}
+  <section class="box approval">
+    <div class="box-head"><h3>Remember this?</h3><span class="chip waiting">waits for you</span></div>
+    <div class="box-body">
+      <p class="meta muted small">Memory {{ item.id }} · {{ item.action }}
+        {% if item.session_id %} · from <a href="/console/{{ item.session_id }}">the session of {{ item.session_id|session_label }}</a>{% endif %}</p>
+      <div class="group">What it would remember</div>
+      <div class="what">{{ item["dry run"]|replace("SYNTHETIC. ", "") }}</div>
+      <div class="group">What our code read and checked</div>
+      <div class="scroll"><table class="facts light">
+        {% for k, v in item.items() if "(computed)" in k %}
+          {% set label = k|replace(" (computed)", "") %}
+          <tr><th>{{ label[:1]|upper }}{{ label[1:] }}</th><td>{{ v|string|replace("SYNTHETIC. ", "") }}</td></tr>
+        {% endfor %}
+        <tr><th>Confirm or reject</th><td>{{ item["confirm or reject"] }}</td></tr>
+      </table></div>
+      <form method="post" action="/approvals/memory">
+        <input type="hidden" name="record_id" value="{{ item.id }}">
+        <button name="decision" value="confirm">Confirm</button>
+        <button name="decision" value="reject">Reject</button>
+      </form>
+    </div>
+  </section>
+{% endfor %}
+{% endif %}
 {% endblock %}

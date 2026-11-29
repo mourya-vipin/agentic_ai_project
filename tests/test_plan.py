@@ -7,6 +7,7 @@ Owner: Shruti Tewaney."""
 
 import json
 import unittest
+from unittest import mock
 import uuid
 
 import channel
@@ -299,6 +300,46 @@ class ScopeTest(PlannedTest):
         self.assertEqual(result.end_reason, control.END_KILLED)
         self.assertIn("the desk is switched off by the operator", result.text)
         self.assertNotIn("our bound", result.text)
+
+
+class SpendCapTest(PlannedTest):
+    """The session's spend cap on U6's planned path: every model call (the planner, the reviser, the note
+    filler) is checked against the cap first and charged to the session once made (agent/spend.py,
+    Aman Panigrahi's). A tripped cap ends the run spend_cap, a result, with nothing more done.
+    Added by Shruti Tewaney."""
+
+    def charges(self, session_id):
+        import sqlite3
+        from harness.paths import state_dir
+        with sqlite3.connect(state_dir() / "spend.sqlite3") as db:
+            return [r[0] for r in db.execute("SELECT who FROM charges WHERE session_id = ? ORDER BY rowid", (session_id,))]
+
+    def test_every_model_call_of_a_planned_run_is_charged_to_its_session(self):
+        result = self.run_planned("GoodPlannerWithHold")
+        self.assertEqual(result.end_reason, executor.PLAN_DONE)
+        calls = [x["purpose"] for x in self.of("model_call")]
+        self.assertTrue(calls)
+        self.assertEqual(self.charges(self.run_id), calls)              # one charge per model call, by purpose
+
+    def test_a_tripped_cap_ends_the_run_before_its_first_call_with_nothing_done(self):
+        from agent import spend
+        with mock.patch.object(spend, "ceiling", return_value=0.0001), \
+                mock.patch.object(spend, "spent", return_value=0.5):
+            result = self.run_planned("GoodPlannerWithHold")
+        self.assertEqual(result.end_reason, spend.END_REASON)
+        self.assertEqual(self.of("model_call"), [])
+        self.assertEqual(set(stamped_rows(self.run_id).values()), {0})
+        self.assertIn("spend cap", result.text)
+        self.assertNotIn("our bound", result.text)
+
+    def test_the_cap_is_read_before_each_call_so_it_can_trip_partway(self):
+        from agent import spend
+        real_spent = spend.spent
+        with mock.patch.object(spend, "spent", side_effect=lambda sid: real_spent(sid) + (1.0 if len(self.charges(sid)) >= 1 else 0.0)), \
+                mock.patch.object(spend, "ceiling", return_value=0.5):
+            result = self.run_planned("GoodPlannerWithHold")
+        self.assertEqual(result.end_reason, spend.END_REASON)
+        self.assertEqual(len(self.of("model_call")), 1)                 # the plan was made; the next call never was
 
 
 class DiffTest(PlannedTest):
