@@ -41,12 +41,13 @@ a run waiting for the operator survives a restart. The router passes each run's 
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import time
 
 from agent import (approvals, bounds, checkpoints, context, control, critique, detectors, disclosure, escalation,
-                   exits, inbox, planner, reviser, validator)
+                   exits, inbox, loop, planner, reviser, spend, validator)
 from agent.bounds import LOOP_TOKEN_BUDGET, STEP_LIMIT, WALL_CLOCK, Bound
 from agent.loop import LoopResult
 from agent.registry import CallContext, get_registry
@@ -229,8 +230,16 @@ class PlannedRun:
         if built.unfit:
             raise _End(context.BUDGET_UNFIT, f"the {purpose} call needs {built.tokens} tokens; "
                                              f"the budget is {context.budget()}")
+        try:
+            spend.ensure(self.sid)                 # the session's cap, before the call (agent/spend.py)
+        except spend.SpendCapTripped as exc:
+            raise _End(spend.END_REASON, f"${exc.spent:.2f} of the ${exc.ceiling:.2f} ceiling spent, before the "
+                                         f"{purpose} call")
         self.n += 1
-        response = self.client.create(system=built.system, messages=built.messages, tools=tools)
+        # one model_call span, and the charge to the session once it is made (agent/loop.py: model_call); the
+        # planner and the reviser offer their own submit_plan tool, so the call carries `tools`, not built.tools
+        response = loop.model_call(self.client, dataclasses.replace(built, tools=tools), session_id=self.sid,
+                                   purpose=purpose, run_key=self.run_key)
         self.trace.model_call(self.n, response, purpose=purpose, content=response.content)
         return response
 
@@ -637,7 +646,9 @@ class PlannedRun:
                 REVISION_BOUND: f"I stopped at the checkpoint: {detail}",
                 "critique_held": f"I held a note and did not send it: {detail}",
                 control.END_KILLED: ("Stopped: the desk is switched off by the operator. What ran before it stays; "
-                                     "nothing more runs until the desk is revived.")}.get(
+                                     "nothing more runs until the desk is revived."),
+                spend.END_REASON: (f"I stopped: this session reached its spend cap ({detail}). What ran before it "
+                                   "stays; nothing more was done for it.")}.get(
             reason, f"I stopped at our bound ({reason}): {detail}")
         lines = [head]
         if self.added:

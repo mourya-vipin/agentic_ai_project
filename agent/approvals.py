@@ -503,3 +503,30 @@ def _critique_line() -> str:
         return ("the critique, when it is sent: the check above, run again on the text as sent, and a failure "
                 "holds it; not tone")
     return "nothing after this screen: the critique is off (critique.requester_reply)"
+
+
+# -- memory held for review (the memory hardening, finding 32; agent/memory.py, Aman Panigrahi) ------------
+
+def held_memory() -> list[dict]:
+    """The memory records the hardening holds for the operator's review, oldest first, one dict each in
+    the approval screen's reading order: what would be remembered, about whom, why it waits, and what a
+    yes or a no does. Nothing here decides: agent/service.py: decide_memory does, on the operator's answer."""
+    from agent import memory
+
+    out = []
+    for record in memory.held_for_review():
+        came_from = ", ".join(str(o) for o in record.outside) or "an outside source our code could not name"
+        out.append({
+            "id": record.id,
+            "session_id": record.session_id,
+            "action": f"memory/{record.kind}",
+            "dry run": f"Remember, for later sessions: {record.text}",
+            "what would be remembered (their words)": record.text,
+            "about (computed)": record.subject or "no one named",
+            "why it waits (computed)": (f"the session that wrote it had read a stranger's text about "
+                                        f"{record.subject or 'this'} ({came_from}), so it may pass on their claim"),
+            "written (computed)": f"{record.written_at}, session {record.session_id}",
+            "confirm or reject": ("confirm: later sessions use it, and it replaces the older fact it contradicts; "
+                                  "reject: it is deleted, and no session ever reads it"),
+        })
+    return out

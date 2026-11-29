@@ -359,13 +359,27 @@ def _approval_session(approval_id: str) -> str | None:
     return next((str(i["session_id"]) for i in items if str(i.get("id")) == approval_id and i.get("session_id")), None)
 
 
+@app.post("/approvals/memory", response_class=HTMLResponse)
+def approvals_memory(request: Request, record_id: str = Form(...), decision: str = Form(...)):
+    """The operator's answer to a memory record the hardening held: confirm or reject it."""
+    try:
+        notice = service.decide_memory(record_id, decision == "confirm", who="operator")
+    except Exception as exc:
+        notice = _agent_error(exc)
+    return _approvals_page(request, notice)
+
+
 def _approvals_page(request: Request, notice: str | None):
-    items, error = [], None
+    items, error, memory_items = [], None, []
     try:
         items = turns.pending_approvals()
     except Exception as exc:
         error = _agent_error(exc)
-    return page(request, "approvals.html", items=items, error=error, notice=notice)
+    try:
+        memory_items = service.held_memory()
+    except Exception as exc:
+        error = error or _agent_error(exc)
+    return page(request, "approvals.html", items=items, error=error, notice=notice, memory_items=memory_items)
 
 
 # -- traces -----------------------------------------------------------------------------------
