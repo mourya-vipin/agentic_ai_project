@@ -79,7 +79,7 @@ ARGS = {
     "catalog_search_groups": (("query",), {"query": text(80), "system_id": SYSTEM}),
     "policy_check_access": (("employee_id",), {"employee_id": EMPLOYEE, "group_ids": IDS, "group_id": GROUP}),
     "requests_get": (("request_id",), {"request_id": REQUEST}),
-    "requests_list_today": ((), {}),
+    "requests_list_today": ((), {"day": DATE}),
     "tools_search": (("query",), {"query": text(120)}),
     "code_run": (("program",), {"program": text(4000)}),
     "access_grant": (("employee_id", "group_id"), {"employee_id": EMPLOYEE, "group_id": GROUP,

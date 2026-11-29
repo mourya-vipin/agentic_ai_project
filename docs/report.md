@@ -64,7 +64,7 @@ makes a second try safe.
 | `catalog_search_groups` | R | model (U4, U5, U6) | catalogue: read | a read | — |
 | `policy_check_access` | R | model (U4, U5, U6) | policy and directory: read | a read | — |
 | `requests_get` | R | model (U4, U5, U6), workflows | requests: read one, with its pending records | a read | — |
-| `requests_list_today` | R | model (U5, U6; U4 only with `case_scope` off) | requests: read today's | a read | — |
+| `requests_list_today` | R | model (U5, U6; U4 only with `case_scope` off) | requests: read one day's, today by default | a read | — |
 | `tools_search` | R | model, with deferred loading | our own registry | a read | — |
 | `code_run` | R | model (U5, with its switch on) | none: its calls go through the registry | a read | — |
 | `access_grant` | W | model (U4), workflows (U1, U2) | identity: grant a group the policy allows, to the requester or their report | key (person, group, request) | `access.revoke` |

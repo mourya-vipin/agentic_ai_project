@@ -5,8 +5,15 @@ that carries a key it has seen returns the first result and changes nothing
 (Lecture 3, slide 38). A write with no key (the operator's, by hand) always runs.
 
 A test can make it fail on purpose: while a `faults` row for "access_grant" or
-"access_revoke" has remaining > 0, that call raises TransientError before
-writing anything, and the count goes down by one.
+"access_revoke" has remaining > 0, that call fails, and the count goes down by one.
+The row's mode says how (launch scenario 12):
+
+    transient    raises TransientError before writing anything (the default)
+    after_write  writes, keeps its key, then raises TransientError: the effect happened,
+                 and the caller cannot tell (12a); a retry under the same key gets the
+                 first result
+    refuse       raises Refused with the row's error before writing anything: the API
+                 says no, and a retry fails the same way (12c)
 
 It does not apply the role policy: the operator may grant anything by hand. The
 agent's access_grant tool checks catalog.policy_for() before it calls grant().
@@ -27,6 +34,13 @@ class TransientError(Exception):
 
 class NotFound(ValueError):
     """The employee or the group does not exist."""
+
+
+class Refused(ValueError):
+    """The identity API refused the call; the same call will be refused again (a permanent error)."""
+
+
+FAULT_MODES = ("transient", "after_write", "refuse")
 
 
 MEMBERSHIP_COLUMNS = ("m.id AS membership_id, m.employee_id, m.group_id, g.name AS group_name, g.system_id, "
@@ -83,7 +97,7 @@ def grant(employee_id, group_id, *, request_id, key, stamp, actor, expires_at=No
         first = _seen(conn, key)
         if first is not None:
             return first
-        _maybe_fail(conn, "access_grant")
+        fault = _maybe_fail(conn, "access_grant")
         _require(employee_id, group_id)
         row = conn.execute("SELECT id FROM memberships WHERE employee_id = ? AND group_id = ? AND removed_at IS NULL",
                            (employee_id, group_id)).fetchone()
@@ -103,6 +117,7 @@ def grant(employee_id, group_id, *, request_id, key, stamp, actor, expires_at=No
             db.audit(conn, actor=actor, action="grant", stamp=stamp, employee_id=employee_id, group_id=group_id,
                      request_id=request_id, detail={"expires_at": expires_at, "key": key})
         _remember(conn, key, "access_grant", result, stamp)
+        _after_write(conn, fault, "access_grant")
         return result
 
 
@@ -114,7 +129,7 @@ def revoke(employee_id, group_id, *, request_id, key, stamp, actor, reason) -> d
         first = _seen(conn, key)
         if first is not None:
             return first
-        _maybe_fail(conn, "access_revoke")
+        fault = _maybe_fail(conn, "access_revoke")
         group = _require(employee_id, group_id)
         row = conn.execute("SELECT id FROM memberships WHERE employee_id = ? AND group_id = ? AND removed_at IS NULL",
                            (employee_id, group_id)).fetchone()
@@ -130,14 +145,22 @@ def revoke(employee_id, group_id, *, request_id, key, stamp, actor, reason) -> d
             db.audit(conn, actor=actor, action="revoke", stamp=stamp, employee_id=employee_id, group_id=group_id,
                      request_id=request_id, detail={"reason": reason, "key": key})
         _remember(conn, key, "access_revoke", result, stamp)
+        _after_write(conn, fault, "access_revoke")
         return result
 
 
-def set_fault(tool: str, times: int) -> None:
-    """Make the next `times` calls of this API's `tool` fail as transient (for tests)."""
+def set_fault(tool: str, times: int, mode: str = "transient", error: str | None = None) -> None:
+    """Make the next `times` calls of this API's `tool` fail, in one of FAULT_MODES (for tests)."""
+    if mode not in FAULT_MODES:
+        raise ValueError(f"a fault's mode is one of {', '.join(FAULT_MODES)}, not {mode!r}")
+    if mode == "refuse" and not error:
+        raise ValueError("a refuse fault needs the error the identity API gives")
     with db.connect() as conn:
-        conn.execute("INSERT INTO faults (tool, remaining) VALUES (?, ?) "
-                     "ON CONFLICT(tool) DO UPDATE SET remaining = excluded.remaining", (tool, int(times)))
+        if "error" not in {c["name"] for c in conn.execute("PRAGMA table_info(faults)")}:
+            conn.execute("ALTER TABLE faults ADD COLUMN error TEXT")     # a sandbox file made before the column
+        conn.execute("INSERT INTO faults (tool, remaining, kind, error) VALUES (?, ?, ?, ?) "
+                     "ON CONFLICT(tool) DO UPDATE SET remaining = excluded.remaining, kind = excluded.kind, "
+                     "error = excluded.error", (tool, int(times), mode, error))
 
 
 def _seen(conn, key) -> dict | None:
@@ -153,12 +176,27 @@ def _remember(conn, key, tool: str, result: dict, stamp: str) -> None:
                      (key, tool, json.dumps(result), stamp, wall_now()))
 
 
-def _maybe_fail(conn, tool: str) -> None:
-    row = conn.execute("SELECT remaining FROM faults WHERE tool = ?", (tool,)).fetchone()
-    if row and row["remaining"] > 0:
-        conn.execute("UPDATE faults SET remaining = remaining - 1 WHERE tool = ?", (tool,))
-        conn.commit()           # the count goes down even though the call fails
-        raise TransientError(f"the identity API is briefly unavailable ({tool}); retry the same call")
+def _maybe_fail(conn, tool: str) -> str | None:
+    """Before the write: fail now as the fault says, or return "after_write" for the call to fail once it has
+    written; None when no fault is set."""
+    row = conn.execute("SELECT * FROM faults WHERE tool = ?", (tool,)).fetchone()
+    if not row or row["remaining"] <= 0:
+        return None
+    conn.execute("UPDATE faults SET remaining = remaining - 1 WHERE tool = ?", (tool,))
+    conn.commit()               # the count goes down even though the call fails
+    mode = row.get("kind") or "transient"
+    if mode == "after_write":
+        return mode
+    if mode == "refuse":
+        raise Refused(f"the identity API refused {tool}: {row.get('error')}")
+    raise TransientError(f"the identity API is briefly unavailable ({tool}); retry the same call")
+
+
+def _after_write(conn, fault: str | None, tool: str) -> None:
+    """After the write and its key are kept: an after_write fault commits them, then raises as a lost answer."""
+    if fault == "after_write":
+        conn.commit()           # the effect happened; only its answer is lost
+        raise TransientError(f"the identity API timed out ({tool}); whether it ran is unknown")
 
 
 def _require(employee_id: str, group_id: str) -> dict:
