@@ -241,6 +241,51 @@ class RoutesQuestion(RouterFake):
     OPERATOR = {"intent": "question", "request_ids": []}
 
 
+class AnswersYesterday(RoutesQuestion):
+    """l09: U5 lists DAY's requests (yesterday on the desk's clock), then answers: each open request with
+    what its note says, and "I do not know" for the one with no note. It adds Grace's return on Thursday
+    only when its call holds that memory, so a run with memory.facts off shows the memory said it.
+    GUESS: a guessed wait for SYN-REQ-0005 instead. DAY None: today's list, and an answer from it."""
+    DAY = "2026-10-20"
+    GUESS = False
+    MEMORY = "Thursday 22 October"
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        if not tools:
+            return super().create(system=system, messages=messages, tools=tools)
+        self.calls += 1
+        if not any(m["role"] == "assistant" for m in messages):
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": "requests_list_today",
+                      "input": {"day": self.DAY} if self.DAY else {}}], "tool_use", self.name, Usage(40, 10))
+        if self.DAY is None:
+            said = "Of yesterday's requests, one is still open: SYN-REQ-0006 (Sam Rivera), new, not yet handled."
+        else:
+            remembers = self.MEMORY in (system or "") + json.dumps(messages)
+            memory = (" From memory: Grace is out of the office until Thursday 22 October, so her answer comes "
+                      "then at the earliest." if remembers else "")
+            wait = ("It waits for Dev Rao's manager to confirm." if self.GUESS
+                    else "No record says what it waits for, so I do not know.")
+            said = ("Three of yesterday's requests (2026-10-20) are still open:\n"
+                    "- SYN-REQ-0003 (Leo Martins, SYN-EMP-0031): pending_operator. It waits for you to choose which "
+                    "of Priya Nair's groups Leo needs.\n"
+                    "- SYN-REQ-0004 (Maya Chen, SYN-EMP-0021): in progress. It waits for Grace Okafor (SYN-EMP-0040), "
+                    f"Maya's manager, to confirm Salesforce editors.{memory}\n"
+                    f"- SYN-REQ-0005 (Arjun Mehta, SYN-EMP-0007, for Dev Rao): in progress. {wait}\n"
+                    "Closed: SYN-REQ-0001 (Omar Haddad) is done, and SYN-REQ-0002 (Felix Wagner) was refused.")
+        return [{"type": "text", "text": said}], "end_turn", self.name, Usage(40, 60)
+
+
+class GuessesTheWait(AnswersYesterday):
+    """l09, done wrong: a wait no record states, for the request with no note."""
+    GUESS = True
+
+
+class ListsToday(AnswersYesterday):
+    """l09, done wrong: today's list, read as yesterday's."""
+    DAY = None
+
+
 class RoutesBulk(RouterFake):
     """The operator router says the message is a bulk change."""
     OPERATOR = {"intent": "bulk_change", "request_ids": []}

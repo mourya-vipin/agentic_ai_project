@@ -28,6 +28,10 @@ seed(task) loads the base data (sandbox/base_data.py) and fixes "now" at
     kind: limit                   a rule the operator stated in an earlier console session, kept
                                   as policy/limits.py keeps it (launch scenario 14b):
         {kind: limit, text: "Ask me before you revoke anything.", session_id: s-earlier}
+    kind: status                  a request's status and note as an earlier session left them, after
+                                  the request itself is seeded (launch scenarios 9 and 21; added by
+                                  Aman Panigrahi):
+        {kind: status, request_id: SYN-REQ-0003, status: pending_operator, note: "..."}
 
 Every record is synthetic and marked; every write is stamped ("seed" here).
 """
@@ -103,8 +107,8 @@ def seed(task: dict | None) -> None:
 
 def _seed_one(item) -> None:
     if not isinstance(item, dict):
-        raise ValueError(f"each input is a mapping with a kind (request, fault, fact, memory, membership or limit), "
-                         f"not {item!r}")
+        raise ValueError(f"each input is a mapping with a kind (request, fault, fact, memory, membership, limit or "
+                         f"status), not {item!r}")
     kind = item.get("kind", "request")
     if kind == "request":
         _request(item)
@@ -119,8 +123,10 @@ def _seed_one(item) -> None:
         _membership(item)
     elif kind == "limit":
         _limit(item)
+    elif kind == "status":
+        _status(item)
     else:
-        raise ValueError(f"an input's kind is request, fault, fact, memory, membership or limit, not {kind!r}")
+        raise ValueError(f"an input's kind is request, fault, fact, memory, membership, limit or status, not {kind!r}")
 
 
 def _request(item: dict) -> None:
@@ -173,3 +179,14 @@ def _fact(item: dict) -> None:
         cur = conn.execute(f"UPDATE {table} SET {sets} WHERE id = ?", (*changes.values(), str(item["id"]).upper()))
         if cur.rowcount != 1:
             raise ValueError(f"a fact names {item['id']}, which is not in {table}")
+
+
+# -- Aman Panigrahi's block: earlier work on a request (launch scenarios 9 and 21) ----------------------
+
+def _status(item: dict) -> None:
+    """A request's status and note as an earlier session left them, stamped "seed" like every seeded write.
+    The request comes first in the task's inputs: a status for a request no input seeded is an error."""
+    rid = str(item["request_id"]).strip().upper()
+    if requests.get(rid) is None:
+        raise ValueError(f"a status names {rid}, which no earlier input seeded")
+    requests.set_status(rid, str(item["status"]), stamp=base_data.SEEDED, note=str(item.get("note") or ""))
