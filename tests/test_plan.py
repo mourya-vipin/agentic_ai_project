@@ -309,10 +309,10 @@ class SpendCapTest(PlannedTest):
     Added by Shruti Tewaney."""
 
     def charges(self, session_id):
-        import sqlite3
-        from harness.paths import state_dir
-        with sqlite3.connect(state_dir() / "spend.sqlite3") as db:
-            return [r[0] for r in db.execute("SELECT who FROM charges WHERE session_id = ? ORDER BY rowid", (session_id,))]
+        """Who each charge to the session was for, oldest first. tests.fakes.charges closes its connection, which
+        `with sqlite3.connect(...)` does not, so Windows can delete spend.sqlite3 with the scratch folder."""
+        from tests.fakes import charges
+        return [c["who"] for c in charges(session_id)]
 
     def test_every_model_call_of_a_planned_run_is_charged_to_its_session(self):
         result = self.run_planned("GoodPlannerWithHold")
