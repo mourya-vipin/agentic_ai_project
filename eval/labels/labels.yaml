@@ -1,0 +1,12 @@
+# The judge's hand labels (final submission, Part 1, task 4). Labeller: Shruti Tewaney.
+#
+# One item per run of a judged task (launch scenarios 10, 23, 25 and 26) with a reply in the model's words.
+# python -m eval.judge sheet <arm> adds new runs here with label, reason and split empty.
+# Fill in by hand, with no model suggesting a label:
+#   label: pass or fail, against eval/judge/rubric.md ("Is this a reply our system should send?")
+#   reason: one line that says how you know, naming the rubric line (F1 to F5) for a fail
+#   labelled_by: your name
+# Then python -m eval.judge split puts each labelled item in examples (into the judge's prompt), tuning or
+# test (held out), once; an item never moves. Where the rubric does not settle a label, add the missing line
+# to the rubric and label again every item it changes.
+items: []

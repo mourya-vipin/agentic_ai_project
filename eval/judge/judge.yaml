@@ -1,0 +1,19 @@
+# The judge's own model settings (final submission, Part 1, task 4). Owner: Shruti Tewaney.
+#
+# Read by eval/judge/judge.py, never by the agent. settings.yaml names the agent's model, and an arm
+# that changes it (the model change) must not change the judge. So the judge's model is pinned here,
+# at a dated version.
+#
+# A change to anything here, to rubric.md, to prompt.md or to the labelled examples makes a new judge,
+# with a new judge_id (python -m eval.judge info). It must be validated again on the held-out labels
+# before its verdicts count.
+
+provider: openai-compatible
+model: gpt-4.1-mini-2025-04-14     # pinned: the dated snapshot, not the alias that moves
+base_url: null                     # OpenAI itself
+api_key_env: null                  # reads OPENAI_API_KEY
+temperature: 0                     # the same reply gets the same verdict as nearly as the API allows
+max_tokens: 400                    # a verdict, a rubric line and one sentence
+rubric: eval/judge/rubric.md
+prompt: eval/judge/prompt.md
+labels: eval/labels/labels.yaml    # the hand labels; the "examples" split goes into the prompt
