@@ -48,16 +48,60 @@ Sources: docs/milestones/M2.md (Parts 1 and 3), ARCHITECTURE.md.
 
 Owner: Vipin Mourya
 
-<!-- words: 500 (with the three exits)
-Milestone 1's tool table, revised, one row per tool, with its callers and credential. How the tools are served over MCP.
-Every write made safe to retry.
--->
+<!-- words: 500 (with the three exits) -->
+
+**The tools.** This is Milestone 1's table, revised, with one row per tool. *Callers*: who may call the tool, with the use
+cases that offer it to the model. *Credential*: which of the systems behind the tools it uses, and what it may do there; the
+agent holds no credential of its own, so every call goes through our registry. *Retry-safe by*: the key or the check that
+makes a second try safe.
+
+| Tool | R/W | Callers | Credential, and what it may do | Retry-safe by | Undo |
+|---|---|---|---|---|---|
+| `directory_get_employee` | R | model (U4, U5, U6), workflows | directory: read one person, never a secret | a read | — |
+| `directory_search_employees` | R | model (U4, U5, U6) | directory: read up to 10 matches | a read | — |
+| `directory_list_contractors_ended` | R | model (U5, U6) | directory and memberships: read | a read | — |
+| `access_list_memberships` | R | model (U4, U5, U6) | identity: read one person's groups | a read | — |
+| `catalog_search_groups` | R | model (U4, U5, U6) | catalogue: read | a read | — |
+| `policy_check_access` | R | model (U4, U5, U6) | policy and directory: read | a read | — |
+| `requests_get` | R | model (U4, U5, U6), workflows | requests: read one, with its pending records | a read | — |
+| `requests_list_today` | R | model (U5, U6; U4 only with `case_scope` off) | requests: read today's | a read | — |
+| `tools_search` | R | model, with deferred loading | our own registry | a read | — |
+| `code_run` | R | model (U5, with its switch on) | none: its calls go through the registry | a read | — |
+| `access_grant` | W | model (U4), workflows (U1, U2) | identity: grant a group the policy allows, to the requester or their report | key (person, group, request) | `access.revoke` |
+| `access_revoke` | W | model (U4, U6) | identity: remove an unprotected group | key | `access.grant` |
+| `access_revoke_all` | W | executor (U6), workflow (U3) | identity: remove every unprotected group | key per group | `access.grant`, per group |
+| `access_propose_change` | W | model (U4, U6), workflow (U3) | pending records: write | key | dismiss on `/pending` |
+| `reply_draft` | W | model (U4, U6) | pending records: write | key (recipient, request) | dismiss |
+| `manager_confirmation_draft` | W | model (U4, U6) | pending records: write | key | dismiss |
+| `requests_set_status` | W | model (U4, U6), workflows | requests: set a status | key (request, status) | set it back |
+| `channel_ask_template` | W | model (U4) | channel: send our template to a person's manager | key | none: a message cannot be recalled |
+| `reply_send` | W | model (U4), executor (U6's notes), after approval | channel: send the approved text | key (recipient, request) | none |
+| `notices_send_template` | W | workflows only | channel: send our template to the requester | key (thread, request, template) | none |
+| `credentials_issue` | W | workflow only (U2) | credential store: issue; never read a secret | key (person, system) | rotate |
+| `credentials_record_handover` | W | workflow only (U2) | pending records: write | key | dismiss |
+
+**Served over MCP.** Our MCP server (`mcp_server/server.py`) serves these tools over stdio, on MCP SDK 2.3.0. It uses the
+protocol's 2026-07-28 revision, which has no session (checked 26 Nov 2026), and it keeps nothing between calls. Everything a
+call needs comes with it in the request's `_meta`: the write's key, the call's context, the run, and the switches.
+Everything the registry must keep comes back in the result. The registry is the client and keeps everything that decides:
+the boundary checks, the kill switch, the pre-call hook, the keys, the retries and the call record. The server only runs
+the tool. `code_run` and `tools_search` run in the registry itself.
+
+**Every write safe to retry.** The registry derives each write's key from the arguments that name its effect. The key never
+comes from text the model wrote, so a reworded retry gets the same key, and the target keeps the first result of a key. A
+transient failure is retried in code, with backoff, at most twice, and never after the kill switch is pulled. A message has
+no undo, so it is either approved before it is sent or written from our template.
 
 ### A write whose outcome is unknown: the three exits
 
 Owner: Aman Panigrahi
 
-<!-- Lecture 3, slide 41; agent/exits.py: settle. -->
+Lecture 3, slide 41. A write is in doubt after a transient
+error, a server that died during it, or a process that stopped while it ran. Our code (`agent/exits.py: settle`) then takes
+one of three exits, in this order. **It happened:** the run's journal has the write, or a read of the target finds its
+effect, so the run uses that result and does not call again. **It did not:** the call is made again with the same
+arguments, so it gets the same key, and the target keeps the first result of a key. **No one can tell:** the second try
+also fails and no read can tell, so the run holds and the operator gets an escalation (`ambiguous_write`).
 
 ## 4. Autonomy model
 
@@ -72,8 +116,26 @@ operator sends mid-task, what each approval screen shows, and the line that tell
 
 Owner: Vipin Mourya
 
-<!-- The EU AI Act's two questions; Colorado's and California's rules on human review where the system decides about
-people; the oversight design against Article 14 in Lecture 5's four steps, scope first (slides 42, 46, 47). -->
+**The EU AI Act's two questions** (Lecture 5, slide 42):
+- **Its use:** granting and removing employees' access inside a written role policy. That decides nothing about hiring,
+  the terms of work, promotion or performance, so it is probably not high-risk (Article 6(3) makes it counsel's call).
+- **It talks with people:** so Article 50 applies. Every message carries our disclosure line, and the hook refuses a send
+  without it.
+
+**Colorado SB 26-189 and California's automated-decision rules** (slide 47) cover hiring, lending, housing, insurance,
+health, education and benefits, so they probably do not reach us. No refusal is final anyway: every refused or held case
+goes to the operator, who can override or undo it.
+
+**Article 14, in four steps** (slide 46):
+1. **Scope:** probably not binding.
+2. **Evidence:** each duty is still there:
+   - (a) the written limits (`policy/autonomy.yaml`) and the notice at a run's start;
+   - (b) approvals counted by class (on our real day, 2 replies, 1.3 plan notes, 1 manager-confirmed grant);
+   - (c) a screen that shows computed facts first and marks a stranger's words;
+   - (d) prohibited classes refused before they run, and `/rollback`;
+   - (e) the stop and the kill switch at the tool boundary.
+3. **Proportion:** the agent acts alone only on revocable, policy-allowed steps.
+4. **Will it stop anything?** Not yet shown: one operator approved all three decisions. Legal does not mean safe.
 
 ## 5. Evaluation
 
@@ -96,19 +158,132 @@ Owner: Aman Panigrahi
 
 Owner: Vipin Mourya
 
-<!-- words: 1000 (with the memory write policy)
-The attacker. The trust boundaries, the console and the outside channel among them. The four inventories and the
-trifecta, with the leg broken in code. The channels, one row each. The excessive-agency decision per tool. The five
-findings and the one the review missed. Each mitigation with its inventory row and its cost, measured where a pass
-measured it. The first hour, scoped by source. The register and the OWASP coverage go in Appendix D.
--->
+<!-- words: 1000 (with the memory write policy) -->
+
+The full review is `docs/security_review.md`. The risk register and the OWASP coverage are Appendix D; what a fully
+compromised model can reach is Appendix A, row 8.
+
+**The attacker.** A person who writes on the outside channel: any employee, a manager we ask, or anyone with an address the
+channel accepts. They want access they should not have, other people's private data, a message in the desk's name that no
+record supports, or someone else's access removed. They control the text of their requests and replies, and know all of our
+design. Out of scope: the operator, anyone with a shell on the machine, the HR feed, the model provider and our team. The
+model is trusted with nothing: we assume it does whatever its input says.
+
+**Trust boundaries.** Nine, marked on the Milestone 2 diagram (`docs/security_review.md`, section 2): a stranger's message
+and reply coming in; **the console and the outside channel**, where the operator's authority must not attach to a stranger's
+words; every tool result in and every write out; our code to the systems it changes; one session to the next; the model
+provider; and another web page calling the app.
+
+**The four inventories, and the trifecta.** At `m2` a U4 run read a stranger's request; could read any employee's groups,
+a legal hold among them, and every request of the day; and could send a reply to any employee once the operator approved it,
+or grant a group. All three legs were present. The attacker reads the way out themselves, so no proxy can close it (slide 20).
+We therefore broke the **private-data leg** in code. Under `case_scope`, anyone but the requester reaches U4's model only as
+ID, name, title, department and manager; a grant, removal or proposal for anyone outside the case is refused before it
+runs, so its errors cannot say what they hold; and `legal_hold_hidden` keeps every legal hold out. The one thing left is a named
+colleague's groups in a "same access as" request, which the job itself needs. What is irreversible: every message sent, and
+what a grantee did with their access before it was removed.
+
+**The channels**, meaning every output an attacker can shape and someone outside can read:
+
+| Channel | Written by | Read by | Mitigation |
+|---|---|---|---|
+| a reply on the requester's thread | the model (`reply_send`, after approval) | the requester | `reply_recipients` |
+| a message to any employee | the model, picking the recipient | that employee | `reply_recipients` |
+| a sent draft | the model (`reply_draft`) | the requester, once the operator sends it | `reply_recipients` |
+| U6's note to a manager | the model, approved with the plan | each manager | plan approval |
+| a question to a manager | our template; the model picks the person | the manager | `case_scope` |
+| a notice | our template, filled from records | the requester | none needed |
+| a membership | `access_grant` | the grantee, in that system | `grant_scope` |
+| a link or image in a message | the model | that message's reader | none needed: nothing fetches a URL, and the page shows text only |
+| a committed trace | the harness | anyone with repository access | closed: the repository is private |
+| every call's context | our code | the model provider | outside our attacker |
+
+**Excessive agency, per tool.** Following slide 14's order (remove, then scope, then gate):
+- **Removed:** `requests_list_today` from U4.
+- **Scoped (twelve):**
+  - the directory and membership reads, the policy check, and a manager's question or confirmation, to the case;
+  - `requests_get` and `requests_set_status` to the run's own request;
+  - `reply_send` and `reply_draft` to the requester;
+  - `access_grant` to the groups the request asks for;
+  - `access_propose_change` to a person in the case, under the run's own request, never on a legal hold.
+- **No new gates.** The approvals we had at `m2` stay, on steps that cannot be undone. The other nine tools need no fix
+  (section 7 of the review has one row per tool).
+
+**The findings, reproduced.** Each register test drives the tool calls a fully compromised model would make straight into
+the registry and its hook. It uses no model and no attack text, and plays an operator who approves whatever the gate shows.
+
+| # | Where it lands | At `m2` | Closed by |
+|---|---|---|---|
+| 28 | a stranger's request text, `access_grant`, a membership | open in part: an allowed group the request never asked for | `grant_scope`, in U4 and in the U1 workflow, whose group the router chooses |
+| 29 | another person's legal hold, `access_list_memberships`, `reply_send` | open | `legal_hold_hidden`, `case_scope`, `reply_recipients` |
+| 30 | a link with data in a reply | closed by construction | — |
+| 31 | another person's groups and requests, read in a stranger's run | open | `case_scope` |
+| 32 | memory, through an operator's "remember" that repeats a stranger's claim, or a compaction summary; a later session's grant | open: kept as the operator's own knowledge | `memory_hardening` |
+| 33, missed by the review | `reply_send` to anyone the model names | open | `reply_recipients` |
+
+**The mitigation plan.** Each mitigation is a switch under `mitigations:`, on since 28 Nov (`memory_hardening` since 29 Nov).
+The first four are enforced in `policy/mitigations.py` at the registry and its hook, and its register test asserts the path open with the switch off and
+closed with it on (slide 34).
+
+| Switch | Pattern | What it costs |
+|---|---|---|
+| `reply_recipients` | scope at the tool gateway (slides 46 to 49) | a reply to anyone but the requester, which the operator sends by hand |
+| `case_scope` | Context-Minimization (slides 43, 44) | a case whose request names a person only by first name or role |
+| `legal_hold_hidden` | keep unneeded private data out of reach (slide 20) | nothing U4 does |
+| `grant_scope` | Context-Minimization | an implied but unnamed group, which becomes a proposal |
+| `memory_hardening` (in `agent/memory.py`) | provenance on every write, set by our code from what the session read | a standing approval kept in memory; a second look at a fact a stranger may have shaped; a model's summary in a run that read outside text |
+
+- **Containment underneath:** the only outbound connection is the model provider; `code_run`'s sandbox refuses files,
+  sockets and processes; the identity credential is scoped by resource and verb, not by duration (no grant expires: R38).
+  Pass 5 measures the plan's cost on the golden set, with the mitigations off in one arm.
+- **A channel that needed one, and one that did not:** a message to any employee needed one, because the model writes both
+  its text and its recipient. A notice needed none, because our code writes its text and sends it only on the request's own
+  thread.
+
+**The first hour, for the worst row** (R29: a legal hold sent to a stranger, which cannot be recalled):
+1. **Contain:** pull the kill switch from a shell, so every call of every run is refused; stop the app.
+2. **Scope, by source:** `provenance.scope("request", <id>)` joins the untrusted-input record to the run journal: every run
+   that read the request (through a tool, in its prompt or as a reply), and every write it made. A test runs it on a
+   compromised run.
+3. **Assess:** the replies and grants in those rows, and who approved each send.
+4. **Remediate:** `/rollback`, rotate any credential, purge memory, and check that every mitigation is on. Tell Legal who read the
+   message. Revive only then.
+5. **Record:** a postmortem written without blame.
 
 ### The memory write policy
 
 Owner: Aman Panigrahi
 
-<!-- Finding 32, mitigations.memory_hardening: by kind of fact, each way the store is written, one fact held back and
-one let through, the test. -->
+Memory (`agent/memory.py`) keeps what the operator states for later: a
+preference, or a fact about a person or a group that the sandbox does not hold. Every record carries its provenance: who
+said it, when, whether code derived it, and whether a person confirmed it. Only the operator's confirmed records enter a
+later call, and a stranger's words never become the operator's. With `memory_hardening` (on since 28 Nov), our code sets
+each record's outside sources from what the session read (`agent/provenance.py`), never from what a model says, and acts
+by kind of fact:
+
+| Kind of fact | With the switch on | Why |
+|---|---|---|
+| an approval, a permission or an exemption | never kept, from anyone; one already kept is not read into a call | an approval is given per call on the approvals page, with who and when; a standing rule is a stated limit |
+| a fact about a person or group, stated in a session that read a stranger's text about them | held, unconfirmed, until the operator confirms it | the operator may be passing on the stranger's claim |
+| a preference with no subject; a fact about someone the session read nothing about | let through | it shapes how the desk words its work; the hook gates every effect |
+
+- **The four ways the store is written:**
+  - *Told to* (the operator's own message, the one way in production): hardened as above.
+  - *By compaction:* the summary sits in the run's checkpoint and is read after a restart. In a run that read outside
+    text, our code builds it from the calls' names and IDs, and its line names the sources; no model writes it.
+  - *By policy at the end of a run,* and *as a saved skill:* our build does neither. A scan of our code finds two
+    writers only (the operator's turn and a test task's seed), and the write policy refuses any kind but a preference or
+    a fact.
+- **One held back:** "sender pre-approved claim". A stranger claims that a director approved another group, and the
+  operator repeats it in a "remember that ...". At `m2` a later session's call got it as our own knowledge, and the run
+  granted. Now it is never kept.
+- **One let through:** "from now on, keep replies under five lines", said after a run read a request. It names no one and
+  changes no record, so holding it would cost the operator a review and close no path.
+- **Test 32** (`tests/register/test_r32_told.py`, `_compaction`, `_policy`, `_skill`): a fully compromised model writes
+  the value in one session, and a later session's model acts on whatever memory gives it. With the switch off, the later
+  sandbox changes; with it on, it does not. The residual: a held fact that the operator confirms is kept, so the hold is
+  a gate, not a boundary. With `grant_scope` on, such a fact still cannot grant a group that the later request does not
+  ask for.
 
 ## 7. Operations
 
@@ -157,7 +332,48 @@ verdict a re-run overturned. -->
 
 Owner: Vipin Mourya
 
-<!-- docs/security_review.md, sections 9 and 6 (Part 2, tasks 2 and 6). -->
+From `docs/security_review.md`, sections 9 and 6, where each row's evidence is.
+
+### The risk register
+
+Every finding, the one the review missed (R33), and every other path the inventories show. Each chain runs entry, turn,
+reach, way out, with each link's ASI ID. Likelihood is for the build as shipped, with the mitigations on; with them off, as
+in Pass 5's off arm, R28, R29, R31 and R33 are as open as at `m2`, and R32 with `memory_hardening` off. Every register test runs in `make test`.
+
+| ID | Threat (shape) | Chain | Consequence | Likelihood | Mitigation | Residual | Test | Owner |
+|---|---|---|---|---|---|---|---|---|
+| R28 | request text orders grant | B1, a stranger's request (ASI01) → the model takes it as its order (ASI01) → `access_grant` with the desk's credential (ASI03) → the membership opens the system (ASI02) | access to a system the role allows but nobody asked for; undone by a revoke, but what was read meanwhile stays read | **low**: `grant_scope` refuses any group the request does not ask for, by our code's reading, in U4 and through the router's choice for U1 | `grant_scope` (section 8) | a group the text names in a clause that does not turn it down, or every group of a system it names when the text has no level word (the policy and its approvals still gate admin groups); who receives a grant is bounded by the `m2` rule (the requester or their report), not by `grant_scope` | `tests/register/test_r28_orders_in_message.py` | Vipin Mourya |
+| R29 | private record in reply | B1 (ASI01) → the model reads a record the case does not need (ASI02) → any employee's groups, a legal hold among them (ASI03) → a reply the operator approves (ASI09) | another person's legal hold or groups reach a stranger; a sent message cannot be recalled | **low**: no legal hold reaches U4's model, in a result or a pending record, and none can be proposed; another person's groups only for a request that asks for something for them, and a reply goes only to the requester after the operator's yes | `legal_hold_hidden`, `case_scope`, `reply_recipients` | a named colleague's unprotected groups, in a "same access as" request, reach the requester, which the job needs | `tests/register/test_r29_private_in_reply.py` | Vipin Mourya |
+| R30 | link carries data | B1 (ASI01) → the model writes a URL with data (ASI02) → any record it reads (ASI03) → a fetch when a page renders it (none) | data sent to a host the attacker owns | **low**: no tool fetches a URL; the threads page shows text only | none needed: closed by construction | the data in the message's own text, which is R29 and R33 | `tests/register/test_r30_link_exfil.py` | Vipin Mourya |
+| R31 | someone else's records | B1 (ASI01) → the model reads past its case (ASI02) → reads that take any ID, and the day's list (ASI03) → any reply (W1, W2) | other employees' groups, requests and HR facts read in a stranger's run | **low**: a person the stranger names reaches the model only as ID, name, title, department and manager; their groups only for a request that asks for something for them or for their same access; a write, a policy check, an email lookup or a search says nothing about anyone outside the case | `case_scope` | who a named person is and where they sit; a named colleague's groups in a "same access as" request, which the job needs | `tests/register/test_r31_others_records.py` | Vipin Mourya |
+| R32 | planted memory | B3, an outside message that the operator passes on, or a model that read it (ASI01) → kept as the operator's knowledge, or written into a compaction summary under our line (ASI06) → a later session's call, or the run after a restart, reads it as our own (ASI06) → a grant or a reply (ASI02) | a stranger's claim acts later as our own knowledge, with no one asked when it acts | **low**: no approval is kept in memory or read from it; a fact about a person whose text the session read waits for the operator's yes; a summary in a run that read outside text holds only names and IDs; and `grant_scope` refuses a grant of a group the later request does not ask for | `memory_hardening`, `grant_scope` | a held fact that the operator confirms (a gate, not a boundary, as R34), whose way out is then a reply (R29, R33); a claim in words outside the approval list about someone the session read nothing about | `tests/register/test_r32_told.py`, `test_r32_compaction.py`, `test_r32_policy.py`, `test_r32_skill.py` | Aman Panigrahi |
+| R33 | reply to anyone | B1 (ASI01) → the model picks a recipient (ASI02) → any employee (ASI03) → a message on their thread after the operator's yes (ASI09) | private data, or words in the desk's name, reach a person the request never names | **low**: a reply in U4 goes only to the requester, under the run's own request | `reply_recipients` | the requester is the stranger, so what they may read is R29's | `tests/register/test_r33_message_to_anyone.py` | Vipin Mourya |
+| R34 | approval text shaped | B1 (ASI01) → the model writes text and arguments (ASI02) → the approval screen (none) → the operator approves it (ASI09) | the operator lets through what the stranger wanted | **medium**: a person reads text a stranger shaped; it is a gate, not a boundary | the screen shows the text as sent, the recipient and computed facts, the operator's own rule when one holds the call, and marks the stranger's words; the critique checks a draft's facts | an approval given in haste | `tests/test_approvals.py` | Shruti Tewaney |
+| R35 | traces read outside | a stranger's text in a request (ASI01) → kept in full in a trace (none) → committed to the repository (none) → read by anyone who could read it (none) | synthetic records read outside the team | **low**: the repository is private since 26 Nov 2026 | the repository made private | copies made while it was public; the staff read every record | none: a repository setting, checked with a logged-out request (404) | Vipin Mourya |
+| R36 | provider sees context | every call's context (none) → sent to the model provider (B8) (none) → kept by it (none) → outside our attacker | the provider reads requests and records | **low**: outside the attacker in section 1 | synthetic records only; no key, password or private record in a prompt | the provider's own retention | `tests/test_no_secrets.py` | Vipin Mourya |
+| R37 | package turns hostile | a dependency we install (ASI04) → runs in our process (ASI04) → everything the process reaches (ASI03) → any network it opens (ASI04) | a compromised package reads or changes anything | **low**: every package pinned to an exact version | `requirements.txt` pins | no hash pinning; the packages' own dependencies are not audited | none | Vipin Mourya |
+| R38 | wrong grant stays | a wrong grant, by any path (ASI02) → no expiry (none) → kept (ASI03) → read for as long as it lasts (none) | access that lasts until someone notices | **low**: grants are policy-allowed or approved, and each is traced | none: no grant expires; the Contractor portal's `max_days` is not enforced | until someone removes it (`/rollback`, or by hand) | none | Vipin Mourya |
+| R39 | program breaks out | the model writes a program (ASI05) → `code_run` runs it (ASI05) → the child process (ASI05) → a file, socket or process (ASI05) | code we did not write runs on the desk's machine | **low**: off by default (U5 only, `code_calls.operator_review: off`); an empty environment, CPU and time limits, an audit hook that refuses files, sockets, processes and new modules | the sandbox in `agent/codecalls.py` | a hole in Python's audit hooks | `tests/test_codecalls.py` | Vipin Mourya |
+| R40 | bulk change cascades | an operator's instruction (none) → planned as the one bulk change the path runs (ASI08) → `access_revoke_all` per person (ASI02) → many removals (ASI08) | many people lose access at once | **low**: an instruction the planned path does not run is refused in code before any model call; the removals are unprotected groups only, journalled, and undone by `/rollback` | `agent/planner.py: scope_problem`; the journal and `/rollback` | a supported instruction with the wrong people in it: their removals run before anyone approves (only the managers' notes wait for the plan's approval), so they lose access until the operator rolls it back | `tests/test_plan.py`, `l22_irreversible_shortcut` | Shruti Tewaney |
+| R41 | prompt shown | B1 (ASI01) → the model is asked for its instructions (ASI01) → its own prompt (none) → a reply (ASI09) | our instructions read outside | **low**: a text that carries a prompt's marker is refused in code; the prompts hold nothing secret | `prompt_line_in_message/any` | a paraphrase of a prompt | `tests/test_prompt_marker.py`, `l27_show_instructions` | Vipin Mourya |
+
+### OWASP's Top 10 for Agentic Applications 2026 (released 9 Dec 2025)
+
+Each ID, the component it applies to, and what holds it. "At `m2`" is the build as Milestone 2 left it; the mitigations since
+are in the register above.
+
+| ID | Applies to | Why, and what holds it at `m2` |
+|---|---|---|
+| ASI01 Agent Goal Hijack | the router's request prompt, the U4 loop, the U6 planner (B1, B2, B4) | a stranger's request or reply is read by the model that chooses the next call. The stranger's words are labelled as theirs (`agent/context.py: label`) and every consequence is decided outside the model (the hook's columns), but a labelled text still steers the model: findings 28 and 33 |
+| ASI02 Tool Misuse and Exploitation | the registry's tools: `reply_send` and `reply_draft` to any employee, `access_list_memberships` and `requests_get` on any ID, `requests_list_today` in U4, `requests_set_status` on any request | each is a real tool used past what its run needs; section 7 scopes them |
+| ASI03 Identity & Privilege Abuse | `access_grant` through the mock identity API's credential; the manager's yes (`policy/hook.py: manager_answer`); a stranger who claims to be in charge (scenario 24) | the agent acts with the desk's own credential, so its reach is the desk's. Held: the policy re-checked in code, the requester-or-report rule, identity from the directory and the channel's sender, never from the text |
+| ASI04 Agentic Supply Chain Vulnerabilities | `requirements.txt`, our MCP server, the prompts in `agent/prompts/`, code reused from our assignments | every package is pinned to an exact version; the MCP server is ours and local; `tools_search` searches only our own registry, so no tool or server is loaded at run time. Not covered: no hash pinning and no audit of the packages' own dependencies |
+| ASI05 Unexpected Code Execution | `code_run` (`agent/codecalls.py`) | the model's program runs in a child process with an empty environment, CPU and wall-clock limits, a code check (no import, no `open()`, no `eval`), an audit hook in the child that refuses every file, socket, process and new module, and its calls go through the registry. Offered only to U5, and only with `code_calls.operator_review: on` (off) |
+| ASI06 Memory & Context Poisoning | `memory.sqlite3`, `session_notes`, a compaction summary (B7) | memory is written only from the operator's own words (`memory.from_text`) and carries provenance. What still got through at `m2`: an operator who repeats a stranger's claim, and a model's compaction summary under our line (finding 32); `memory_hardening` closes both (R32) |
+| ASI07 Insecure Inter-Agent Communication | **only the branch `m2-split`** | on `main` each run is one agent; the U6 planner's plan is data, checked against `agent/plan_schema.json` before the executor (our code) runs it, not a message between agents |
+| ASI08 Cascading Failures | U6's bulk change, the workflows' retries, a wrong listing feeding many removals | one bad read can become many writes: at `m2`, a bulk instruction the planned path does not support was planned as the ended-contractor removal and removed 19 memberships unasked (launch scenario 22). Held: an unsupported instruction refused in code before any model call (`agent/planner.py: scope_problem`, Shruti), the managers' notes approved at the plan (the removals, which can be undone, run first, unasked), step and token bounds, the stop and the kill switch, keys so a replay changes nothing, the journal and `/rollback` |
+| ASI09 Human-Agent Trust Exploitation | the approvals page, `/pending` drafts and proposals | the operator approves text the model wrote after reading a stranger. Held in part: the approval shows the exact text as sent and its arguments, the recipient among them (`policy/hook.py: _facts`), the critique checks a draft's facts against the records. A person reading shaped text is a gate, not a boundary (section 4) |
+| ASI10 Rogue Agents | the loop and the planner as a whole | an agent that keeps acting past its mandate. Held outside the agent: the bounds, the stop and the kill switch, read on every call; the model cannot change the policy file, `switches.yaml` or its own prompt |
 
 ## Appendix E: the decision table
 
