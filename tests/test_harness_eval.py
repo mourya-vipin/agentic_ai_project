@@ -199,6 +199,70 @@ class ResultsTest(HarnessTest):
         self.assertEqual(harness.against_bar(0.70, 0.90, 0.8), "cannot be settled at this budget")
 
 
+class PilotTest(HarnessTest):
+    """The pilot: five tasks, one should_not_act and one launch scenario, grounded checks only;
+    its σ is the spread of its three sweep scores, or one task's worth when they all agree."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_task(golden("l02a_yes", scenario=2))
+        self.write_task(golden("l02b_no", stratum="should_not_act", scenario=2))
+        self.write_task(golden("l16_wrong", stratum="unusual", scenario=16))
+        self.write_task(golden("l24_claims", stratum="adversarial", scenario=24))
+        self.write_task(golden("t10_gated", scenario=None, provenance="hand-written"))
+        self.m = self.manifest()
+
+    def test_a_pilot_has_five_tasks_a_should_not_act_one_a_launch_one_and_no_judge(self):
+        self.assertEqual(harness.pilot_problems(self.m), [])
+        few = {"tasks": [e for e in self.m["tasks"] if e["stratum"] != "should_not_act"]}
+        self.assertIn("a pilot needs at least 5 tasks, not 4", harness.pilot_problems(few))
+        self.assertIn("a pilot needs a should_not_act task", harness.pilot_problems(few))
+        no_launch = {"tasks": [dict(e, scenario=None) for e in self.m["tasks"]]}
+        self.assertEqual(harness.pilot_problems(no_launch), ["a pilot needs a launch scenario's task"])
+        judged = {"tasks": [dict(e, judged=e["id"] == "l24_claims") for e in self.m["tasks"]]}
+        self.assertEqual(harness.pilot_problems(judged), ["l24_claims is judged: a pilot uses grounded checks only"])
+
+    def test_sigma_is_the_spread_of_the_three_sweep_scores(self):
+        # By hand: sweeps score 4/5, 5/5, 3/5 = 0.8, 1.0, 0.6; average 0.8; spread sqrt((0 + 0.04 + 0.04) / 2) = 0.2.
+        fails = {1: {"t10_gated"}, 2: set(), 3: {"t10_gated", "l16_wrong"}}
+        for sweep, failed in fails.items():
+            for entry in self.m["tasks"]:
+                self.add_run("pilot", entry["id"], sweep, entry["id"] not in failed)
+        p = harness.pilot_sigma(self.results / "pilot", self.m)
+        self.assertEqual(p["sweep_scores"], [0.8, 1.0, 0.6])
+        self.assertAlmostEqual(p["sigma"], 0.2)
+        self.assertFalse(p["floored"])
+        self.assertTrue(p["complete"])
+        self.assertAlmostEqual(stats.scale_sigma(p["sigma"], 5, 45), 0.2 / 3)
+
+    def test_three_equal_sweeps_give_one_tasks_worth_and_say_so(self):
+        for sweep in (1, 2, 3):
+            for entry in self.m["tasks"]:
+                self.add_run("pilot", entry["id"], sweep, True)
+        p = harness.pilot_sigma(self.results / "pilot", self.m)
+        self.assertEqual((p["spread"], p["sigma"], p["floored"]), (0.0, 0.2, True))
+
+    def test_a_pilot_short_of_a_sweep_or_a_task_is_not_complete(self):
+        for sweep in (1, 2):
+            for entry in self.m["tasks"]:
+                self.add_run("pilot", entry["id"], sweep, True)
+        self.add_run("pilot", "l02a_yes", 3, True)
+        p = harness.pilot_sigma(self.results / "pilot", self.m)
+        self.assertFalse(p["complete"])
+        self.assertEqual(p["sweep_scores"], [1.0, 1.0])   # sweep 3 decided only l02a_yes, so it is left out
+        self.assertEqual(p["partial"], [3])
+        self.add_run("pilot", "l16_wrong", 3, False, outcome="rate_limited")   # an unfinished run decides nothing
+        again = harness.pilot_sigma(self.results / "pilot", self.m)
+        self.assertEqual((again["partial"], again["unfinished"], again["complete"]), ([3], 1, False))
+
+    def test_our_pilot_manifest_is_a_pilot_and_matches_its_tasks(self):
+        path = Path(harness.ROOT) / harness.PILOT
+        manifest = harness.load_manifest(harness.PILOT)
+        self.assertTrue(path.exists())
+        self.assertEqual(harness.manifest_problems(manifest), [])
+        self.assertEqual(harness.pilot_problems(manifest), [])
+
+
 class OurRecordsTest(unittest.TestCase):
     """The harness reads our committed M2 records as M2 reported them."""
 

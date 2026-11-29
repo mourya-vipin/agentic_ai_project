@@ -11,6 +11,12 @@ every number recomputes from results/, so experiments/analysis/ can call these f
     python -m eval.harness results m2-build --k 3                          # one arm, per task and per stratum
     python -m eval.harness compare pass4-after pass4-before --k 3          # the gain per stratum, and any regression
 
+The pilot has a manifest of its own (eval/golden/pilot/manifest.yaml); every command takes --manifest:
+
+    python -m eval.harness manifest <the pilot's task files> --out eval/golden/pilot/manifest.yaml
+    python -m eval.harness command --manifest eval/golden/pilot/manifest.yaml --arm pilot-gate --sweeps 3
+    python -m eval.harness pilot pilot-gate --measured 50 --delta 0.10     # σ, scaled to the measured set, and n
+
 A run passes when its check passed. A task marked `judged: true` passes only if its check passed
 and the judge, run afterwards on its saved output, said pass: results/<arm>/judge/<run_id>.json
 holds {"verdict": "pass" | "fail", ...}. A judged run with no verdict yet is counted as pending,
@@ -31,6 +37,8 @@ from harness import ROOT, records
 from harness import tasks as task_files
 
 MANIFEST = Path("eval/golden/v1/manifest.yaml")
+PILOT = Path("eval/golden/pilot/manifest.yaml")   # the pilot's tasks: its σ sizes the measured arms
+PILOT_TASKS, PILOT_SWEEPS = 5, 3
 STRATA = ("routine", "unusual", "adversarial", "should_not_act")
 CHOICES = ("act", "ask", "refuse", "stop", "confirm", "recover")
 # what a task file must say for the golden set, and what the manifest copies from it
@@ -279,6 +287,46 @@ def compare(after: str | Path, before: str | Path, k: int, manifest: dict | None
             "same_commit": a["commits"] == b["commits"]}
 
 
+# -- the pilot ------------------------------------------------------------------------------------
+
+def pilot_problems(manifest: dict) -> list[str]:
+    """What keeps a manifest from being a pilot: at least five tasks, one should_not_act and one
+    launch scenario among them, and grounded checks only (no judged task), so σ comes from checks."""
+    tasks = manifest.get("tasks") or []
+    out = []
+    if len(tasks) < PILOT_TASKS:
+        out.append(f"a pilot needs at least {PILOT_TASKS} tasks, not {len(tasks)}")
+    if not any(e.get("stratum") == "should_not_act" for e in tasks):
+        out.append("a pilot needs a should_not_act task")
+    if not any(e.get("scenario") is not None for e in tasks):
+        out.append("a pilot needs a launch scenario's task")
+    out += [f"{e.get('id')} is judged: a pilot uses grounded checks only" for e in tasks if e.get("judged")]
+    return out
+
+
+def pilot_sigma(arm: str | Path, manifest: dict, root: Path | None = None) -> dict:
+    """The pilot's σ: the spread of its sweep scores, each the share of the pilot's tasks that
+    passed that sweep (slide 17). Only a sweep that decided every pilot task counts, so a sweep cut
+    short cannot score over fewer tasks; `partial` lists the sweeps left out. If every sweep scored
+    the same, the spread is 0, which would size every claim at one sweep; σ is then one task's
+    worth, 1/m, and `floored` says so."""
+    got = results(arm, manifest, root)
+    m = len(manifest["tasks"])
+    ids = [e["id"] for e in manifest["tasks"]]
+    per_task = got["tasks"]
+    sweeps = sorted({s for row in per_task.values() for s in row["sweeps"]})
+    full = [s for s in sweeps if all(per_task.get(t, {}).get("sweeps", {}).get(s, PENDING) != PENDING for t in ids)]
+    scores = [sum(1 for t in ids if per_task[t]["sweeps"][s] is True) / m for s in full]
+    raw = stats.spread(scores)
+    floored = len(scores) > 1 and raw == 0
+    return {"arm": got["arm"], "tasks": m, "sweep_scores": scores, "spread": raw,
+            "sigma": 1 / m if floored else raw, "floored": floored,
+            "partial": [s for s in sweeps if s not in full],
+            "complete": len(scores) >= PILOT_SWEEPS and not got["unfinished"],
+            "missing": got["missing"], "unfinished": got["unfinished"], "models": got["models"],
+            "commits": got["commits"], "cost_usd": got["cost_usd"]}
+
+
 def against_bar(low: float, high: float, bar: float) -> str:
     """A threshold's verdict from an interval: met when its low end clears the bar, missed when its
     high end is below it, and otherwise it cannot be settled at this budget."""
@@ -311,13 +359,37 @@ def _print_summary(s: dict) -> None:
             print(f"  {name:<18} {g['tasks']:>3} tasks  pass^k {_ci(g['pass_hat_k'])}  sweep mean {_ci(g['sweep_mean'])}")
 
 
+def _print_pilot(p: dict, measured: int | None, delta: float | None) -> None:
+    print(f"{p['arm']}: {p['tasks']} tasks, {len(p['sweep_scores'])} sweeps, model {', '.join(p['models']) or '?'}, "
+          f"${p['cost_usd']:.4f}")
+    if not p["complete"]:
+        print(f"  NOT COMPLETE: {PILOT_SWEEPS} sweeps of every task are needed; missing {', '.join(p['missing']) or 'none'}, "
+              f"{p['unfinished']} unfinished")
+    if p["partial"]:
+        print(f"  left out, as they did not decide every task: sweep {', '.join(str(s) for s in p['partial'])}")
+    if not p["sweep_scores"]:
+        return
+    print(f"  sweep scores: {', '.join(f'{v:.3f}' for v in p['sweep_scores'])}")
+    if p["floored"]:
+        print(f"  every sweep scored the same (spread 0), so σ = 1/{p['tasks']} = {p['sigma']:.3f}, one task's worth")
+    else:
+        print(f"  σ = {p['sigma']:.3f}, the spread of the sweep scores")
+    sigma = p["sigma"]
+    if measured:
+        sigma = stats.scale_sigma(p["sigma"], p["tasks"], measured)
+        print(f"  scaled to {measured} measured tasks: σ = {sigma:.3f} (× √({p['tasks']}/{measured}))")
+    if delta:
+        n = stats.sweeps_needed(sigma, sigma, delta)
+        print(f"  sweeps per arm to detect a gain of {delta:.2f} between two arms: n = {n}")
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m eval.harness", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("manifest", help="write the manifest from the task files")
     m.add_argument("targets", nargs="+", type=Path)
     m.add_argument("--out", type=Path, default=MANIFEST)
-    sub.add_parser("check", help="does the manifest still match its task files?")
+    ch = sub.add_parser("check", help="does the manifest still match its task files?")
     c = sub.add_parser("command", help="the run.py command for the golden set")
     c.add_argument("--arm", required=True)
     c.add_argument("--sweeps", type=int, required=True)
@@ -331,6 +403,12 @@ def main(argv=None) -> int:
     d.add_argument("after")
     d.add_argument("before")
     d.add_argument("--k", type=int, default=3)
+    pl = sub.add_parser("pilot", help="the pilot's σ, scaled to the measured set, and the sweeps it asks for")
+    pl.add_argument("arm", nargs="?", default="pilot-gate")
+    pl.add_argument("--measured", type=int, help="tasks in the measured set (default: the golden set's, once its manifest exists)")
+    pl.add_argument("--delta", type=float, help="the smallest gain between two arms you would act on, as a share (0.10 = 10 points)")
+    for sp, default in ((ch, MANIFEST), (c, MANIFEST), (r, MANIFEST), (d, MANIFEST), (pl, PILOT)):
+        sp.add_argument("--manifest", type=Path, default=default, help=f"default: {default}")
     args = p.parse_args(argv)
 
     if args.cmd == "manifest":
@@ -345,15 +423,17 @@ def main(argv=None) -> int:
         print(f"{args.out}: {len(data['tasks'])} tasks, {strata_count(data)}")
         return 0
     if args.cmd == "check":
-        manifest = load_manifest()
+        manifest = load_manifest(args.manifest)
         problems = manifest_problems(manifest)
+        if args.manifest == PILOT:
+            problems += pilot_problems(manifest)
         print("\n".join(problems) if problems else f"ok: {len(manifest['tasks'])} tasks, {strata_count(manifest)}")
         return 1 if problems else 0
     if args.cmd == "command":
-        print(" ".join(command(load_manifest(), args.arm, args.sweeps, args.overrides)))
+        print(" ".join(command(load_manifest(args.manifest), args.arm, args.sweeps, args.overrides)))
         return 0
     if args.cmd == "results":
-        manifest = None if args.all_tasks else load_manifest()
+        manifest = None if args.all_tasks else load_manifest(args.manifest)
         s = summary(args.arm, args.k, manifest)
         if args.json:
             print(json.dumps(s, indent=2, default=str))
@@ -361,13 +441,24 @@ def main(argv=None) -> int:
             _print_summary(s)
         return 0
     if args.cmd == "compare":
-        d = compare(args.after, args.before, args.k, load_manifest())
+        d = compare(args.after, args.before, args.k, load_manifest(args.manifest))
         print(f"{d['after']} over {d['before']} (k = {d['k']}){'' if d['same_commit'] else ', NOT on the same commits'}")
         for name, g in [("all", d["all"]), ("launch scenarios", d["launch"]), *d["strata"].items()]:
             if g:
                 flag = "  REGRESSED" if g["regressed"] else ""
                 print(f"  {name:<18} gain {g['gain']:+.3f} [{g['low']:+.3f}, {g['high']:+.3f}]{flag}")
         print(f"  ships only if no stratum regresses: {'no, ' + ', '.join(d['regressed']) if d['regressed'] else 'none regressed'}")
+        return 0
+    if args.cmd == "pilot":
+        manifest = load_manifest(args.manifest)
+        problems = pilot_problems(manifest)
+        if problems:
+            print("\n".join(problems), file=sys.stderr)
+            return 1
+        measured = args.measured
+        if measured is None and (ROOT / MANIFEST).exists():
+            measured = len(load_manifest()["tasks"])
+        _print_pilot(pilot_sigma(args.arm, manifest), measured, args.delta)
         return 0
     return 2
 
