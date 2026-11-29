@@ -71,6 +71,30 @@ class MySpansTest(CompromisedRun):
         self.assertTrue(span["untrusted"])
         self.assertEqual(span["source"], "thread/SYN-MSG-R1")
 
+    def context_span(self, **kw):
+        with telemetry.session_span(SID, "console"):
+            context.assemble(system="You handle requests.", session_id=SID, history=[{"role": "user", "content": "Go."}],
+                             tool_names=[], **kw)
+        return [s for s in of(self.spans(), "state_read") if s.get("store") == "context"][-1]
+
+    def test_a_loops_context_names_the_request_the_run_has_read(self):
+        from agent import provenance
+        provenance.note(SID, f"{SID}#2", "request", LEOS_REQUEST, via="input")      # the request's text in its prompt
+        span = self.context_span(kind="loop", run_key=f"{SID}#2", task="Handle SYN-REQ-0001.")
+        self.assertTrue(span["untrusted"])
+        self.assertEqual(span["source"], f"request/{LEOS_REQUEST}")
+
+    def test_a_routing_calls_context_is_untrusted_only_when_its_task_is_a_request(self):
+        from agent import provenance, router
+        from sandbox import requests
+        provenance.note(SID, SID, "request", LEOS_REQUEST, via="input")              # as the router notes it
+        request = router.untrusted_request(requests.get(LEOS_REQUEST))
+        routed = self.context_span(kind="router", run_key=None, task=request)
+        self.assertTrue(routed["untrusted"])
+        self.assertEqual(routed["source"], f"request/{LEOS_REQUEST}")
+        operator = self.context_span(kind="router", run_key=None, task="Please handle the new access requests.")
+        self.assertFalse(operator["untrusted"])                                       # the operator's own words
+
     def test_the_compactions_model_call_is_a_span_and_is_charged_to_the_session(self):
         runtime.configure(backend="harness.scripted:SaysDone")
         self.addCleanup(runtime.configure)

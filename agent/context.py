@@ -393,14 +393,40 @@ def assemble(kind: str, *, system: str, session_id: str, run_key: str | None, ta
     trace.event("context", call_kind=kind, run_key=run_key, tokens=count, budget=budget(),
                 over_budget=unfit, compacted=compacted, left_out=left_out,
                 tools_offered=len(tools), definition_tokens=tokens(tools) if tools else 0)
-    # the context, by reference (the trace's line just written), with which of its parts are a stranger's words
-    strangers = [ref for what, _, ref in outside if what == "stranger_text"]
+    # the context, by reference (the trace's line just written), with what in it is a stranger's: a reply in this
+    # call, and every untrusted source the run has read before it (agent/provenance.py), the request's own text in
+    # the prompt and a tool result that carried one included, since the conversation carries them all
+    sources = [f"thread/{ref}" for what, _, ref in outside if what == "stranger_text" and ref]
+    sources += [f"{r['source']}/{r['id']}" for r in _untrusted_read(run_key)]
+    # a routing call has no run: its task is the request itself, in our code's untrusted tag (router.untrusted_request),
+    # which the router notes under the session just before this call
+    request_in_task = isinstance(task, str) and UNTRUSTED_TAG in task
+    if request_in_task and not run_key:
+        sources += [f"request/{r['id']}" for r in _untrusted_read(session_id) if r["source"] == "request"][-1:]
+    sources = list(dict.fromkeys(sources))
     with telemetry.step("state_read", store="context", call_kind=kind, run_key=run_key, context_ref=_trace_ref(trace),
                         tokens=count, budget=budget(), compacted=compacted, over_budget=unfit,
                         parts=sorted({what for what, _, _ in outside}), left_out=[x["what"] for x in left_out],
-                        untrusted=bool(strangers), source=",".join(f"thread/{r}" for r in strangers if r) or None):
+                        untrusted=bool(sources) or request_in_task
+                        or any(what == "stranger_text" for what, _, _ in outside),
+                        source=",".join(sources) or None):
         pass
     return out
+
+
+UNTRUSTED_TAG = 'trust="untrusted"'      # router.untrusted_request's tag; the request's text is escaped inside it
+
+
+def _untrusted_read(run_key: str | None) -> list[dict]:
+    """The untrusted sources the run has read so far; none when there is no run or its store cannot be read
+    (a span never fails the call it describes)."""
+    if not run_key:
+        return []
+    try:
+        from agent import provenance
+        return provenance.read(run_key)
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def _trace_ref(trace) -> str | None:
