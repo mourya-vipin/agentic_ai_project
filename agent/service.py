@@ -414,6 +414,14 @@ def decide_approval(approval_id: str, approved: bool, note: str = "") -> Reply |
         return reply
 
 
+def desk_switch() -> dict:
+    """The kill switch as the app's banner shows it, on every page: killed, who, why, since when, and
+    the words. Read on each page, so a pull from the console or the shell shows on the next one.
+    (Shruti Tewaney)"""
+    state = control.kill_state()
+    return {**state, "words": control.kill_words(state)}
+
+
 def held_memory() -> list[dict]:
     """The memory records the hardening holds for the operator's review, one dict each, in the approval
     screen's reading order. Written by Shruti Tewaney: the review is agent/approvals.py, over Aman

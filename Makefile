@@ -5,7 +5,7 @@ PORT ?= 8000
 TASK ?=
 BACKEND ?=
 
-.PHONY: help setup test ping seed app serve check
+.PHONY: help setup test ping seed app serve check kill revive desk
 
 help:            ## list the commands
 	@grep -E '^[a-z]+:.*## ' Makefile | sed 's/:.*## /\t/' | expand -t 10
@@ -33,3 +33,12 @@ serve:           ## serve the app on http://localhost:8000 as the sandbox is, wi
 
 check:           ## the project's structure checks: one path, switches recorded, tasks valid, ledger
 	$(PY) -m harness.check
+
+kill:            ## switch the desk off from a shell, even if the app is wedged: make kill WHY="..." (WHO: your login)
+	@$(PY) -m agent.control kill --who "$(or $(WHO),$(USER))" --why "$(WHY)"
+
+revive:          ## switch the desk back on (WHO: your login); runs refused while it was off stay ended
+	@$(PY) -m agent.control revive --who "$(or $(WHO),$(USER))"
+
+desk:            ## say whether the desk is switched off, by whom, why and since when
+	@$(PY) -m agent.control status

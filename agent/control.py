@@ -22,9 +22,17 @@ The kill switch (final submission, Part 3 task 5) is one flag for the whole desk
     killed()                        the hook's first question, before stopped()
     revive(who)                     switches it back on
 
-It is read on every call, so pulling it needs no restart, and it is pulled from outside the agent
-(a console command or a shell command), never by a model or a tool. policy/hook.py checks it first;
-the registry ends the run with end reason "killed" and does not retry (Vipin Mourya's side).
+It is read on every call, so pulling it needs no restart, and it is pulled from outside the agent,
+never by a model or a tool. policy/hook.py checks it first; the registry ends the run with end
+reason "killed" and does not retry (Vipin Mourya's side). Two ways to pull it:
+
+    /kill <why>, /revive            console commands, read by code before any model (agent/commands.py)
+    make kill WHY="...", make revive, make desk
+                                    the shell (python -m agent.control), for when the app is wedged: it
+                                    writes the same file, and the running app reads it on its next call
+
+A sandbox reset (make app, run.py) deletes this file, the switch with it. A reset that switches the
+desk back on says so on stderr; to restart a wedged app and keep the desk off, use make serve.
 
 stop() without a run number flags every live run of the session (agent/checkpoints.py:
 live), or the whole session (run key "<session_id>#*") when none is saved yet. resume()
@@ -39,6 +47,7 @@ import contextlib
 import re
 import importlib
 import sqlite3
+import sys
 
 from harness import runtime
 from harness.paths import state_dir
@@ -85,8 +94,16 @@ def _connect():
 
 
 def reset() -> None:
-    """Delete the control file, when the sandbox is reset (make app, run.py)."""
+    """Delete the control file, when the sandbox is reset (make app, run.py). If the kill switch
+    was on, the reset switches the desk back on, and says so on stderr."""
     from pathlib import Path
+    if (state_dir() / DB_FILE).exists():
+        with contextlib.suppress(sqlite3.Error):
+            was = kill_state()
+            if was["killed"]:
+                print(f"The kill switch was on (since {was['at']}, by {was['who']}: {was['why']}). This reset of "
+                      "the sandbox switches the desk back on. To restart the app and keep it off, use make serve.",
+                      file=sys.stderr)
     for suffix in ("", "-journal", "-wal", "-shm"):
         Path(str(state_dir() / DB_FILE) + suffix).unlink(missing_ok=True)
 
@@ -424,3 +441,48 @@ def rollback(key: str, only: list[int] | None = None) -> Reply:
     runtime.trace(session_id).end(END_ROLLED_BACK, key)
     head = f"Rolled back run {run_no}" + (f", only {', '.join(map(str, only))}" if only else "") + ", newest first:"
     return Reply(head + "\n" + ("\n".join(lines) or "nothing to undo"), actions=lines)
+
+
+# -- the shell: make kill, make revive, make desk ------------------------------------------------
+
+def kill_words(state: dict | None = None) -> str:
+    """The switch in words, as the console, the shell and the app's banner say it."""
+    state = state if state is not None else kill_state()
+    if not state["killed"]:
+        return "The desk is on." + (f" It was switched back on at {state['at']} by {state['who']}." if state["at"] else "")
+    return (f"The desk is switched off, since {state['at']}, by {state['who']}: {state['why']}. Every tool call of "
+            "every run is refused and not retried.")
+
+
+def main(argv=None) -> int:
+    """python -m agent.control kill --who W --why Y | revive --who W | status. It writes the same file
+    the running app reads on every call, so it works while the app is wedged."""
+    import argparse
+    p = argparse.ArgumentParser(prog="python -m agent.control", description="The desk's kill switch, from the shell.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    k = sub.add_parser("kill", help="switch the desk off: every tool call of every run is refused")
+    k.add_argument("--who", required=True)
+    k.add_argument("--why", required=True)
+    r = sub.add_parser("revive", help="switch the desk back on")
+    r.add_argument("--who", required=True)
+    sub.add_parser("status", help="say whether the desk is switched off, by whom, why and since when")
+    args = p.parse_args(argv)
+    try:
+        if args.cmd == "kill":
+            was_on = killed()
+            kill(args.who, args.why)
+            print(("It was already switched off. " if was_on else "") + kill_words())
+        elif args.cmd == "revive":
+            at = revive(args.who)
+            print(kill_words() if at else "The desk was not switched off; nothing changed.")
+        else:
+            print(kill_words())
+    except ValueError as exc:
+        print(f"Nothing changed: {exc}. From make: make kill WHY=\"...\" (WHO=\"...\" names you; it defaults to "
+              "your login).", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

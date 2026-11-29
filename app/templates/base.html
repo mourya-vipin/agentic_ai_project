@@ -212,6 +212,7 @@
   .inbox-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .inbox-messages { padding: 4px 16px 8px; max-height: calc(100vh - 380px); min-height: 160px; overflow-y: auto; }
   .inbox-notice { margin: 12px 16px 0; }
+  .desk-off { margin: 12px 16px 0; background: #fef2f2; border-color: #fca5a5; color: #7f1d1d; }
   .inbox-empty { padding: 60px 20px; text-align: center; }
   .inbox-empty p { margin: 4px 0; }
   .inbox-empty-mark { display: inline-grid; place-items: center; width: 64px; height: 64px; margin-bottom: 10px; border-radius: 20px;
@@ -491,6 +492,10 @@
   <div class="foot">Every record here is synthetic.</div>
 </nav>
 <main class="{% block wide %}{% endblock %}">
+{% set desk = desk_switch() if desk_switch is defined else none %}
+{% if desk and desk.killed %}
+<div class="notice desk-off" role="alert"><strong>Kill switch on.</strong> {{ desk.words }} To switch it back on: <code>/revive</code> in the console, or <code>make revive</code> in a shell.</div>
+{% endif %}
 {% block content %}{% endblock %}
 </main>
 </div>
