@@ -13,9 +13,9 @@ sys.path.insert(0, str(ROOT / "experiments" / "analysis"))
 import plot  # noqa: E402
 
 
-def config(name, accuracy, cost):
-    return {"name": name, "accuracy": accuracy, "cost_per_run": cost, "runs": 30, "passed": 20, "k": 3,
-            "tokens_per_run": 1000}
+def config(name, accuracy, cost, p99=None):
+    return {"name": name, "accuracy": accuracy, "cost_per_run": cost, "cost_p50": cost,
+            "cost_p99": cost if p99 is None else p99, "runs": 30, "passed": 20, "k": 3, "tokens_per_run": 1000}
 
 
 class FrontierTest(unittest.TestCase):
@@ -70,3 +70,31 @@ class RefusedArmsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different tasks"):
             plot.same_tasks([a, b])
         plot.same_tasks([a, dict(a, name="a again")])                      # the same tasks compare
+
+
+class PercentilesTest(unittest.TestCase):
+    def test_a_percentile_lies_within_the_runs_measured(self):
+        costs = [0.01] * 30 + [0.05, 0.20]
+        self.assertEqual(plot.percentile(costs, 50), 0.01)
+        self.assertGreater(plot.percentile(costs, 99), 0.05)
+        self.assertLessEqual(plot.percentile(costs, 99), 0.20)
+        self.assertEqual(plot.percentile([0.03], 99), 0.03)                 # one run is its own percentile
+
+    def test_each_arm_carries_its_p50_and_p99_beside_the_mean(self):
+        with mock.patch.object(plot, "runs_of", return_value=[record("t01", cost=0.01), record("t02", cost=0.01),
+                                                             record("t03", cost=0.10)]):
+            c = plot.configuration(Path("arm"), 1)
+        self.assertEqual(c["cost_p50"], 0.01)
+        self.assertLess(c["cost_p50"], c["cost_per_run"])
+        self.assertLessEqual(c["cost_p99"], 0.10)
+
+    def test_the_frontier_can_compare_the_dear_tail_instead_of_the_mean(self):
+        cheap_on_average = config("steady-mean", 0.90, 0.004, p99=0.030)
+        steady = config("steady", 0.90, 0.005, p99=0.006)
+        by_mean = plot.mark_frontier([dict(cheap_on_average), dict(steady)])
+        self.assertEqual(plot.choose(by_mean, 0.8)["name"], "steady-mean")
+        by_p99 = plot.mark_frontier([dict(cheap_on_average), dict(steady)], "p99")
+        self.assertEqual(plot.choose(by_p99, 0.8, "p99")["name"], "steady")
+        svg = plot.svg(by_p99, plot.choose(by_p99, 0.8, "p99"), 0.8, "t", "p99")
+        self.assertIn("cost of a run, P99 (USD)", svg)
+        self.assertIn("P99", plot.table(by_p99, None, 0.8, "p99"))
