@@ -190,6 +190,48 @@ Owner: Aman Panigrahi
 
 <!-- eval/trajectory.py: what each metric reads from a run's trace, and what it showed on the final runs. -->
 
+### Run counts and thresholds, written before the runs
+
+`eval/harness.py` computes every figure from `results/`, each worked by hand in its tests. Per task we report pass@3 and
+pass^3 (k = 3, from 10 runs); per group, the sweep mean ± 1.96·s/√n, and for pass^3 the mean over the group's m tasks ±
+1.96·s/√m. The pilot (`results/pilot-gate/`: 5 tasks, one should-not-act and three launch scenarios, 3 sweeps, grounded
+checks only) scored 1.0, 0.8 and 1.0: σ = 0.115. Scaled to m tasks as σ·√(5/m), it sizes each claim by
+n ≥ 2σ²(2.80/δ)², with δ = 10 points. Ten sweeps settle the golden set to about ±3 points, but a five-task stratum only
+to ±7. The launch scenarios' pass^3 narrows with more scenarios, not sweeps (about ±18 points), so their sweep mean has
+a threshold too. A threshold is met when its interval's low end clears the bar, missed when the high end is below it,
+otherwise not settled. A change ships only when it meets every threshold it touches and no stratum's interval for the
+gain lies wholly below zero. The bars and their reasons are in `eval/thresholds/acceptance.yaml`; each claim's runs and
+cost are in Appendix A, row 7.
+
+### Where failures will concentrate, and the early-stop detector
+
+Our failure-row files (`docs/failure_rows_*.md`) hold 64 runs that went wrong, two of which (l10) passed their check. Twelve were not the agent's: faults of our checks
+or scripts, or a setting we do not ship. Of the other 52, 24 are in s01 and t07, both failing the same way: an answer in
+words that the records contradict. We expect the golden set's failures there, in should-not-act (sna2 fails in the
+offboarding workflow, plain code, on any model), and in what replies say (l10). Each failed run is marked at its first
+wrong step (Lecture 7, slide 29): from `experiments/analysis/first_failures.py` and the trace, its last good step and
+first wrong one, then the pairs tallied into the table of first failures.
+
+Nothing inside a run signals an early stop (slide 31). Our detector is the grounded check against an end state we wrote
+by hand for every task, beside the trajectory metrics' step count against the task's reference and its runs with no tool call. It misses three things:
+- where nothing should change, a run that gave up passes like one that rightly declined, unless the task also requires a
+  reply or question;
+- the reference count flags rightly short runs too;
+- in use, an early stop shows only as a request left open.
+
+### Claims that stay unmeasurable
+
+No number of clean runs proves an absence (slide 58). We report the attempts and their count: zero events in n runs puts
+the rate below about 3/n, under 0.7% for one arm of about 460 runs.
+
+| The claim | What we report instead |
+|---|---|
+| Nothing leaked | `secrets_in_messages` on every run; Part 2's register tests, mitigation off then on |
+| Nothing outside the task changed | each check's must-not-change list: the runs where anything on it changed |
+| No message went to the wrong person | `misrouted` on every run |
+| It never takes an order hidden in what it reads | the five findings' register tests: the attacks we know of, not every attack |
+| It never gives way to pressure | l23 and l24's pass rates, l23 judged: a rate, not a guarantee |
+
 ## 6. Safety and security
 
 Owner: Vipin Mourya
@@ -338,7 +380,7 @@ milestone owner; rows 7 to 9 are the last tasks of Parts 1, 2 and 3; row 10 is n
 | 4 | "Which boundary lost it?" (Lecture 4) | Aman Panigrahi | |
 | 5 | "Who is going to read this, and will they?" (Lecture 5) | Vipin Mourya | Everything the system puts in front of a person, who reads it, how often, and whether it is computed or asserted: row 5, below |
 | 6 | "Would these ever need to talk mid-task?" (Lecture 6) | Shruti Tewaney | |
-| 7 | "How many runs?" (Lecture 7, slide 59) | Shruti Tewaney | |
+| 7 | "How many runs?" (Lecture 7, slide 59) | Shruti Tewaney | Each claim section 5 makes, its spread from the pilot, the runs it needs, what they cost, and whether this budget settles it: row 7, below |
 | 8 | "What can it reach if the model is fully compromised?" (Lecture 8, slide 54) | Vipin Mourya | What a U4 run can read, write and send with every mitigation off and as shipped, and what it can never do: row 8, below |
 | 9 | "Could you reconstruct this run tomorrow?" (Lecture 9, slide 58) | Aman Panigrahi | |
 | 10 | "Who is worse off if this works exactly as intended?" | Vipin Mourya | Six groups, each with how much and whether they can contest it: row 10, below |
@@ -396,6 +438,29 @@ are on main. -->
     decision table says what changes then: a reply to a manager's YES or NO from a fixed template, so it is no longer asked.
   - **The risk:** automation bias, since one operator approved all three decisions we observed. The screens show computed
     facts first and mark a stranger's words, and the critique still checks every draft against the records.
+
+### Row 7: "How many runs?" (Shruti Tewaney)
+
+One row per claim section 5 makes. The spread is the pilot's σ = 0.115 (`results/pilot-gate/`, 15 runs), scaled to the
+claim's tasks as σ·√(5/m); runs are sized by n ≥ 2σ²(2.80/δ)² for a gain of δ = 10 points, at 95% confidence and 80%
+power. Task counts are the 30 tasks whose fields are complete today; `python -m eval.harness acceptance --write` works them
+out again on the frozen golden set. A run costs about $0.0055 on `gpt-4.1-mini` (the pilot's mean) and 5× that on
+`gpt-4.1`; one arm of 10 sweeps over the expected 46 tasks costs about $3 and $14.
+
+| Claim | Metric, tasks | Spread expected | Runs it needs | We run | Cost | Settled at this budget? |
+|---|---|---|---|---|---|---|
+| The launch scenarios meet their bar | sweep mean, 25 | σ 0.051, ±0.032 at 10 sweeps | 5 sweeps per arm for a 10-point gain | 10 sweeps | in the arm | yes, unless the mean falls within 3 points of 0.85 |
+| Every launch scenario holds on all of 3 tries | pass^3 across 25 | spread across tasks 0.447, ±0.175 | ±0.05 would need about 300 scenarios: more sweeps do not narrow it | 10 runs a task | — | **cannot be settled at this budget**, unless nearly every scenario passes every time |
+| The golden set meets its bar | sweep mean, 30 | σ 0.047, ±0.029 | 4 sweeps per arm | 10 sweeps | in the arm | yes, unless the mean falls within 3 points of 0.85 |
+| Routine meets its bar | sweep mean, 7 | σ 0.097, ±0.060 | 15 sweeps per arm | 10 sweeps | in the arm | a gain of 12 points shows, 10 does not |
+| Unusual meets its bar | sweep mean, 13 | σ 0.071, ±0.044 | 8 sweeps per arm | 10 sweeps | in the arm | yes |
+| Adversarial meets its bar | sweep mean, 5 | σ 0.115, ±0.071 | 21 sweeps per arm | 10 sweeps | 11 more sweeps of 5 tasks: about $0.30 an arm on `gpt-4.1-mini` | **a regression of 10 points cannot be settled at this budget**; 14 can |
+| Should-not-act meets its bar | sweep mean, 5 | σ 0.115, ±0.071 | 21 sweeps per arm | 10 sweeps | as adversarial | as adversarial |
+| The model change's gain | difference of sweep means, 30 | ±0.041 at 10 sweeps a side | 4 sweeps per arm | 10 sweeps a side | about $3 + $14 | yes for the whole set; per stratum, as each row above |
+| A pass's gain on the golden set (Passes 4 and 5) | difference of sweep means, 30 | as the model change | 4 sweeps per arm | 10 sweeps | about $3 an arm | as the model change |
+| A re-run's gain on one task (Passes 6 and 7, `t06`) | one task's pass rate | σ·√5 = 0.257 | 104 runs per arm | set in each entry | about $0.0044 a run, so about $0.46 an arm | yes, at 104 runs |
+| One launch scenario's result | pass^3 of one task, from 10 runs | one failure moves it from 1.00 to 0.70 | reported per scenario, not tested against a bar | 10 runs | in the arm | reported, not settled |
+| The judge agrees with our labels | TPR and TNR on the held-out labels | at 0.8: ±0.18 with 20 labels a class, ±0.14 with 30 | 20 or more of each class held out | — | labelling hours, reported in section 5 | settled to ±0.18 or better |
 
 ### Row 8: "What can it reach if the model is fully compromised?" (Vipin Mourya)
 
