@@ -284,6 +284,9 @@ def screen(tool: str, args: dict, action_class: str, facts: dict, ctx=None) -> d
     from sandbox import directory
 
     out: dict = {"action": f"{action_class} ({tool})"}
+    if facts.get("operator_rule"):
+        # why it waits, when a rule the operator stated holds it (policy/hook.py puts it in the facts)
+        out["the operator's rule (computed)"] = f"{facts['operator_rule']}; this call waits because of it"
     if tool == "access_grant":
         person = directory.get_employee(str(args.get("employee_id"))) or {}
         group = _group(str(args.get("group_id")))
