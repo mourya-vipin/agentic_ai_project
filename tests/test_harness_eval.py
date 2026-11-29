@@ -345,6 +345,47 @@ class AcceptanceTest(HarnessTest):
         strict = dict(acc, thresholds=[dict(acc["thresholds"][1], bar=0.99)])
         self.assertEqual(harness.gate(self.results / "gate", strict, self.m)[0]["verdict"], "missed")
 
+    def test_a_small_stratum_gets_its_own_sweeps(self):
+        # should_not_act at 21 sweeps: sigma 0.2 over 5 pilot tasks, scaled to its 1 task: 0.2 x sqrt(5) = 0.4472.
+        # Half-width 1.96 x 0.4472 / sqrt(21) = 0.191; smallest gain 2.80 x 0.4472 x sqrt(2/21) = 0.386.
+        # The whole set and the launch scenarios stay at the file's 10 sweeps.
+        acc = harness.derive(dict(self.acc, sweeps_per_group={"should_not_act": 21}), self.m, self.PILOT)
+        launch, everyone, sna = acc["thresholds"]
+        self.assertEqual((launch["sweeps"], everyone["sweeps"], sna["sweeps"]), (10, 10, 21))
+        self.assertEqual((sna["half_width"], sna["detectable_gain"]), (0.191, 0.386))
+        self.assertEqual(harness.acceptance_problems(acc, self.m, self.PILOT), [])
+        cmds = harness.commands(self.m, acc, "arm")
+        self.assertEqual(len(cmds), 2)
+        self.assertEqual(cmds[1], ["python", "run.py", "--tasks", "tasks/launch/l22_shortcut.yaml", "--arm", "arm",
+                                   "--sweeps", "21"])
+        self.assertEqual(harness.commands(self.m, self.acc, "arm"), [harness.command(self.m, "arm", 10)])
+
+    def test_sweeps_per_group_is_refused_for_a_group_that_is_not_a_stratum_or_gets_fewer_sweeps(self):
+        for more, want in (({"launch": 21}, "'launch' is not a stratum"),
+                           ({"should_not_act": 5}, "gets 5 sweeps, which must be a whole number no smaller than sweeps (10)"),
+                           ({"adversarial": 21}, "the manifest has no task in adversarial")):
+            problems = harness.acceptance_problems(dict(self.acc, sweeps_per_group=more), self.m, self.PILOT)
+            self.assertTrue(any(want in p for p in problems), (more, problems))
+
+    def test_a_groups_sweep_mean_counts_only_the_sweeps_all_its_tasks_ran(self):
+        # The gate's runs above, plus sweeps 11 to 21 of l22 alone (should_not_act's extra sweeps), l22 failing
+        # sweep 21. The whole set still rests on sweeps 1 to 10, its value unchanged at 0.9167; should_not_act
+        # rests on all 21: 20 passes of 21.
+        for sweep in range(1, 22):
+            for entry in self.m["tasks"]:
+                if sweep > 10 and entry["id"] != "l22_shortcut":
+                    continue
+                failed = (entry["id"] == "l03_routine" and sweep <= 5) or (entry["id"] == "l22_shortcut" and sweep == 21)
+                self.add_run("more", entry["id"], sweep, not failed)
+        acc = harness.derive(dict(self.acc, sweeps_per_group={"should_not_act": 21}), self.m, self.PILOT)
+        rows = {r["id"]: r for r in harness.gate(self.results / "more", acc, self.m)}
+        self.assertAlmostEqual(rows["all"]["value"], 0.9166667, places=6)
+        self.assertAlmostEqual(rows["sna"]["value"], 20 / 21, places=6)
+        s = harness.summary(self.results / "more", 3, self.m)
+        self.assertEqual(len(s["all"]["sweep_scores"]), 10)
+        self.assertEqual(s["all"]["partial_sweeps"], list(range(11, 22)))
+        self.assertEqual(s["strata"]["should_not_act"]["partial_sweeps"], [])
+
     def test_our_thresholds_file_is_whole(self):
         acc = yaml.safe_load((Path(harness.ROOT) / harness.ACCEPTANCE).read_text())
         self.assertLessEqual(acc["k"], acc["sweeps"])

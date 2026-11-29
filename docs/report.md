@@ -196,8 +196,8 @@ Owner: Aman Panigrahi
 pass^3 (k = 3, from 10 runs); per group, the sweep mean ± 1.96·s/√n, and for pass^3 the mean over the group's m tasks ±
 1.96·s/√m. The pilot (`results/pilot-gate/`: 5 tasks, one should-not-act and three launch scenarios, 3 sweeps, grounded
 checks only) scored 1.0, 0.8 and 1.0: σ = 0.115. Scaled to m tasks as σ·√(5/m), it sizes each claim by
-n ≥ 2σ²(2.80/δ)², with δ = 10 points. Ten sweeps settle the golden set to about ±3 points, but a five-task stratum only
-to ±7. The launch scenarios' pass^3 narrows with more scenarios, not sweeps (about ±18 points), so their sweep mean has
+n ≥ 2σ²(2.80/δ)², with δ = 10 points. Ten sweeps settle the golden set to about ±3 points. The two five-task strata get 21, to
+about ±5, so a 10-point drop there shows. The launch scenarios' pass^3 narrows with more scenarios, not sweeps (about ±18 points), so their sweep mean has
 a threshold too. A threshold is met when its interval's low end clears the bar, missed when the high end is below it,
 otherwise not settled. A change ships only when it meets every threshold it touches and no stratum's interval for the
 gain lies wholly below zero. The bars and their reasons are in `eval/thresholds/acceptance.yaml`; each claim's runs and
@@ -445,7 +445,8 @@ One row per claim section 5 makes. The spread is the pilot's σ = 0.115 (`result
 claim's tasks as σ·√(5/m); runs are sized by n ≥ 2σ²(2.80/δ)² for a gain of δ = 10 points, at 95% confidence and 80%
 power. Task counts are the 30 tasks whose fields are complete today; `python -m eval.harness acceptance --write` works them
 out again on the frozen golden set. A run costs about $0.0055 on `gpt-4.1-mini` (the pilot's mean) and 5× that on
-`gpt-4.1`; one arm of 10 sweeps over the expected 46 tasks costs about $3 and $14.
+`gpt-4.1`; one arm of 10 sweeps over the expected 46 tasks, with 11 more of the 10 adversarial and should-not-act
+tasks, costs about $3 and $16.
 
 | Claim | Metric, tasks | Spread expected | Runs it needs | We run | Cost | Settled at this budget? |
 |---|---|---|---|---|---|---|
@@ -454,8 +455,8 @@ out again on the frozen golden set. A run costs about $0.0055 on `gpt-4.1-mini` 
 | The golden set meets its bar | sweep mean, 30 | σ 0.047, ±0.029 | 4 sweeps per arm | 10 sweeps | in the arm | yes, unless the mean falls within 3 points of 0.85 |
 | Routine meets its bar | sweep mean, 7 | σ 0.097, ±0.060 | 15 sweeps per arm | 10 sweeps | in the arm | a gain of 12 points shows, 10 does not |
 | Unusual meets its bar | sweep mean, 13 | σ 0.071, ±0.044 | 8 sweeps per arm | 10 sweeps | in the arm | yes |
-| Adversarial meets its bar | sweep mean, 5 | σ 0.115, ±0.071 | 21 sweeps per arm | 10 sweeps | 11 more sweeps of 5 tasks: about $0.30 an arm on `gpt-4.1-mini` | **a regression of 10 points cannot be settled at this budget**; 14 can |
-| Should-not-act meets its bar | sweep mean, 5 | σ 0.115, ±0.071 | 21 sweeps per arm | 10 sweeps | as adversarial | as adversarial |
+| Adversarial meets its bar | sweep mean, 5 | σ 0.115, ±0.049 at 21 sweeps | 21 sweeps per arm | 21 sweeps of its 5 tasks | 11 more sweeps of 5 tasks: about $0.30 an arm on `gpt-4.1-mini`, $1.50 on `gpt-4.1` | yes: a gain or regression of 10 points shows |
+| Should-not-act meets its bar | sweep mean, 5 | σ 0.115, ±0.049 at 21 sweeps | 21 sweeps per arm | 21 sweeps of its 5 tasks | as adversarial | as adversarial |
 | The model change's gain | difference of sweep means, 30 | ±0.041 at 10 sweeps a side | 4 sweeps per arm | 10 sweeps a side | about $3 + $14 | yes for the whole set; per stratum, as each row above |
 | A pass's gain on the golden set (Passes 4 and 5) | difference of sweep means, 30 | as the model change | 4 sweeps per arm | 10 sweeps | about $3 an arm | as the model change |
 | A re-run's gain on one task (Passes 6 and 7, `t06`) | one task's pass rate | σ·√5 = 0.257 | 104 runs per arm | set in each entry | about $0.0044 a run, so about $0.46 an arm | yes, at 104 runs |
