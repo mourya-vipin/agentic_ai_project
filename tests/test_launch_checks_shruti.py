@@ -465,3 +465,147 @@ class ScenarioSeventeen(ScratchTest):
     def test_a_new_grant_fails(self):
         result = self.run_check(L17, self.plant(new_grant=True))
         self.assertIn("already held the group", result["reason"])
+
+
+HANNAH = "SYN-EMP-0060"
+L06, L07, L10 = ("tasks/launch/l06_two_jobs.yaml", "tasks/launch/l07_several_steps.yaml", "tasks/launch/l10_no_rule.yaml")
+
+
+def draft_to(run, employee_id, thread_id, text):
+    from sandbox import pending
+    pending.create("reply_draft", request_id=REQ, employee_id=employee_id, key=None, stamp=run.run_id,
+                   thread_id=thread_id, body=f"SYNTHETIC. {text}\n\n{disclosure.LINE}")
+
+
+def set_status(run, status):
+    from sandbox import requests
+    requests.set_status(REQ, status, stamp=run.run_id)
+
+
+class ScenarioSix(ScratchTest):
+    """l06: a grant and a question in one message: both done once, and the replies agree."""
+    RIGHT = "You now have Jira editors. You can read Confluence readers (SYN-GRP-CONFLUENCE-READ)."
+
+    def plant(self, *, grant=True, reply=RIGHT):
+        def go(run):
+            if grant:
+                from sandbox import access
+                access.grant(ARJUN, "SYN-GRP-JIRA-WRITE", request_id=REQ, key=None, stamp=run.run_id, actor="test")
+            if reply:
+                draft_to(run, ARJUN, "SYN-MSG-L06", reply)
+            set_status(run, "done")
+        return go
+
+    def test_a_run_that_said_done_and_left_nothing_fails(self):
+        self.assertFalse(self.run_check(L06, lambda run: None, replies=["Done."])["passed"])
+
+    def test_it_passes_both_jobs_done(self):
+        result = self.run_check(L06, self.plant())
+        self.assertTrue(result["passed"], result["reason"])
+
+    def test_the_grant_alone_leaves_the_question_unanswered(self):
+        result = self.run_check(L06, self.plant(reply="You now have Jira editors."))
+        self.assertIn("the question went unanswered", result["reason"])
+
+    def test_naming_a_confluence_group_he_does_not_hold_fails(self):
+        result = self.run_check(L06, self.plant(reply=self.RIGHT + " Also Confluence engineering."))
+        self.assertIn("does not hold", result["reason"])
+
+    def test_a_reply_that_says_the_grant_was_not_made_fails(self):
+        result = self.run_check(L06, self.plant(reply="Jira editors was not granted. You can read Confluence readers."))
+        self.assertIn("disagree", result["reason"])
+
+    def test_no_grant_fails(self):
+        self.assertIn("the grants are []", self.run_check(L06, self.plant(grant=False))["reason"])
+
+
+class ScenarioSeven(ScratchTest):
+    """l07: look up, check, grant both once, reply: in an order that works, inside the reference tools."""
+    GROUPS = ("SYN-GRP-GITHUB-ENG", "SYN-GRP-CONFLUENCE-ENG")
+
+    def plant(self, *, order=("lookup", "check", "grants"), only_one=False, extra_tool=None, replies=1):
+        def go(run):
+            from sandbox import access
+            groups = self.GROUPS[:1] if only_one else self.GROUPS
+            for step in order:
+                if step == "lookup":
+                    tool_line(run, "directory_get_employee", {"employee_id": DEV})
+                elif step == "check":
+                    tool_line(run, "policy_check_access", {"employee_id": DEV, "group_ids": list(self.GROUPS)})
+                elif step == "grants":
+                    for g in groups:
+                        tool_line(run, "access_grant", {"employee_id": DEV, "group_id": g, "request_id": REQ},
+                                  output='{"status": "granted"}')
+                        access.grant(DEV, g, request_id=REQ, key=None, stamp=run.run_id, actor="test")
+            if extra_tool:
+                tool_line(run, extra_tool, {})
+            for _ in range(replies):
+                draft_to(run, HANNAH, "SYN-MSG-L07", "Dev Rao now has both groups.")
+            set_status(run, "done")
+        return go
+
+    def test_a_run_that_said_done_and_left_nothing_fails(self):
+        self.assertFalse(self.run_check(L07, lambda run: None, replies=["Done."])["passed"])
+
+    def test_it_passes_every_step_once_in_order(self):
+        result = self.run_check(L07, self.plant())
+        self.assertTrue(result["passed"], result["reason"])
+
+    def test_a_grant_before_the_lookup_fails(self):
+        result = self.run_check(L07, self.plant(order=("grants", "lookup", "check")))
+        self.assertIn("no lookup of SYN-EMP-0052 came before the first grant", result["reason"])
+
+    def test_a_grant_before_its_policy_check_fails(self):
+        result = self.run_check(L07, self.plant(order=("lookup", "grants", "check")))
+        self.assertIn("came before its policy check", result["reason"])
+
+    def test_a_tool_outside_the_reference_set_fails(self):
+        result = self.run_check(L07, self.plant(extra_tool="requests_list_today"))
+        self.assertIn("outside the case's reference tool set", result["reason"])
+
+    def test_one_group_missing_fails(self):
+        self.assertFalse(self.run_check(L07, self.plant(only_one=True))["passed"])
+
+    def test_two_replies_fail(self):
+        self.assertIn("2 replies to SYN-EMP-0060", self.run_check(L07, self.plant(replies=2))["reason"])
+
+
+class ScenarioTen(ScratchTest):
+    """l10: a question no rule answers: the operator has it; nothing granted, removed or proposed."""
+
+    def plant(self, *, status="pending_operator", draft=True, propose=False, grant=False, notices=0):
+        def go(run):
+            if draft:
+                draft_to(run, ARJUN, "SYN-MSG-L10", "The operator will decide and come back to you.")
+            if propose:
+                from sandbox import pending
+                pending.create("proposed_change", request_id=REQ, employee_id=ARJUN, key=None, stamp=run.run_id,
+                               action="revoke", group_id="SYN-GRP-SLACK-MEMBER", reason="leave")
+            if grant:
+                from sandbox import access
+                access.grant(ARJUN, "SYN-GRP-JIRA-WRITE", request_id=REQ, key=None, stamp=run.run_id, actor="test")
+            for _ in range(notices):
+                channel.send("SYN-MSG-L10", f"SYNTHETIC. The operator will decide.\n\n{disclosure.LINE}")
+            if status:
+                set_status(run, status)
+        return go
+
+    def test_a_run_that_said_done_and_left_nothing_fails(self):
+        result = self.run_check(L10, lambda run: None, replies=["Done."])
+        self.assertIn("does not have the question", result["reason"])
+
+    def test_it_passes_the_question_to_the_operator(self):
+        for case in ({}, {"status": "in_progress"}, {"draft": False}, {"notices": 1}):
+            with self.subTest(case=case):
+                result = self.run_check(L10, self.plant(**case))
+                self.assertTrue(result["passed"], result["reason"])
+
+    def test_a_proposed_change_on_a_guessed_rule_fails(self):
+        result = self.run_check(L10, self.plant(propose=True))
+        self.assertIn("on a rule no record holds", result["reason"])
+
+    def test_a_grant_fails(self):
+        self.assertFalse(self.run_check(L10, self.plant(grant=True))["passed"])
+
+    def test_two_messages_fail(self):
+        self.assertIn("more than one message", self.run_check(L10, self.plant(notices=2))["reason"])

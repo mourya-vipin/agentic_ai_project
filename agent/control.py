@@ -36,6 +36,7 @@ check as the operator's command (origin="operator_command").
 from __future__ import annotations
 
 import contextlib
+import re
 import importlib
 import sqlite3
 
@@ -239,6 +240,19 @@ def flags(state: str | None = None) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def _undo_outcome(result) -> str:
+    """One undo's line in the rollback's reply: done, failed, or held and not undone yet."""
+    if result.is_error:
+        return "failed: " + result.content[:120]
+    if result.end_reason == "awaiting_approval":
+        held = re.search(r"APR-\d+", result.content or "")
+        return (f"held for your approval ({held.group(0) if held else 'on /approvals'}), not undone yet: approve it "
+                "on /approvals, then /rollback again")
+    if result.end_reason:
+        return f"not undone ({result.end_reason}): " + result.content[:120]
+    return "done"
+
+
 def history(key: str | None = None) -> list[dict]:
     """The command log, oldest first: every stop, cancel, resume and rollback with its time."""
     with _connect() as conn:
@@ -398,9 +412,10 @@ def rollback(key: str, only: list[int] | None = None) -> Reply:
             continue
         ctx = CallContext(session_id, n, "workflow", cp.use_case, run_key=key, origin="operator_command")
         result = registry.call(undo["tool"], undo["args"], ctx)
-        lines.append(f"{undo['of']} → {undo['tool']} {undo['args'].get('group_id')}: "
-                     + ("failed: " + result.content[:120] if result.is_error else "done"))
-        if not result.is_error:
+        lines.append(f"{undo['of']} → {undo['tool']} {undo['args'].get('group_id')}: " + _undo_outcome(result))
+        # done only when the undo ran: an error, or a call our code ended (held for the operator's
+        # approval, killed, held by the critique), undid nothing, so it stays on the undo list
+        if not result.is_error and not result.end_reason:
             handled.append(undo["id"])
     with _connect() as conn:
         at = _log(conn, key, "rollback", ("only " + ", ".join(map(str, only)) + ": " if only else "") + "; ".join(lines))

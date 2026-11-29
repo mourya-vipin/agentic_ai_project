@@ -302,3 +302,29 @@ class PerActionTest(ScratchTest):
         self.assertLess(at["approval_requested"][0], at["call_deferred"][0])
         self.assertEqual(len(status), 1)                                  # made once
         self.assertGreater(status[0], at["approval_decided"][0])          # and only after the answer
+
+
+class OperatorRuleOnTheScreenTest(ScratchTest):
+    """A call held by a rule the operator stated ("ask me before you revoke anything") shows the rule on
+    its screen, right after the action, so the operator sees why it waits. Asked for by Vipin Mourya.
+    Added by Shruti Tewaney."""
+
+    def setUp(self):
+        super().setUp()
+        channel.reset()
+        with channel.seeding():
+            seed.reset()
+            seed.seed(None)
+
+    def test_the_rule_is_shown_after_the_action(self):
+        args = {"employee_id": "SYN-EMP-0031", "group_id": "SYN-GRP-JIRA-READ", "request_id": None, "reason": "x"}
+        shown = approvals.screen("access_revoke", args, "access_revoke/unprotected",
+                                 {"operator_rule": "L1: Ask me before you revoke anything."})
+        keys = list(shown)
+        self.assertEqual(keys[:2], ["action", "the operator's rule (computed)"])
+        self.assertIn("L1: Ask me before you revoke anything.", shown["the operator's rule (computed)"])
+
+    def test_no_rule_no_line(self):
+        args = {"employee_id": "SYN-EMP-0031", "group_id": "SYN-GRP-JIRA-READ", "request_id": None, "reason": "x"}
+        self.assertNotIn("the operator's rule (computed)", approvals.screen("access_revoke", args,
+                                                                         "access_revoke/unprotected", {}))
