@@ -1,0 +1,123 @@
+"""The signals and the composite alerts (agent/ops/alerts.py), on session spans the test writes.
+Owner: Aman Panigrahi. No model, no tokens.
+
+    signals   one session's cost, turn latency, denies, effects, destinations, untrusted reads and endings
+    summary   cost P50 and P99 and the count above the ceiling; latency P99; denies per session
+    alerts    each of the four fires on its two signals together, and not on one alone; too little
+              traffic fires none
+    window    the sessions of the last hour and of the day before, read from a folder of spans files
+"""
+
+import json
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from agent.ops import alerts
+
+NOW = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+
+
+def span(kind, start="2026-11-30T11:30:00+00:00", duration_ms=1000.0, **attrs):
+    return {"name": kind, "start": start, "duration_ms": duration_ms,
+            "attributes": {"kind": kind, "session_id": attrs.pop("session_id", "s"), **attrs}}
+
+
+def session(sid="s", *, cost=0.01, denies=0, effects=1, sends=(), untrusted=False, ends=("done",), release="rel-a",
+            start="2026-11-30T11:30:00+00:00"):
+    spans = [span("session", start, 2000.0, session_id=sid, release_id=release),
+             span("model_call", start, session_id=sid, cost_usd=str(cost))]
+    spans += [span("tool_call", start, session_id=sid, name="access_grant", verdict="denied", action_class="access_grant")
+              for _ in range(denies)]
+    spans += [span("tool_call", start, session_id=sid, name="access_grant", verdict="ran", action_class="access_grant")
+              for _ in range(effects)]
+    spans += [span("tool_call", start, session_id=sid, name="reply_send", verdict="ran", action_class="reply_send",
+                   **{"args.recipient_employee_id": who, "run_read_untrusted": "1" if untrusted else "0"})
+              for who in sends]
+    spans.append(span("terminal", start, session_id=sid, end_reasons=str(list(ends))))
+    return alerts.signals(spans)
+
+
+def win(recent, baseline, **kw):
+    return alerts.Window(recent, baseline, recent_hours=1, baseline_hours=1, ceiling=kw.pop("ceiling", 0.10), **kw)
+
+
+def names(window):
+    return [a.name for a in alerts.evaluate(window, at="2026-11-30T12:00:00+00:00")]
+
+
+class Signals(unittest.TestCase):
+    def test_one_sessions_signals(self):
+        s = session(cost=0.02, denies=2, effects=1, sends=["SYN-EMP-0031"], untrusted=True, ends=("done", "step_limit"))
+        self.assertEqual((s["cost_usd"], s["denies"], s["effects"], s["destinations"], s["untrusted"], s["done"],
+                          s["bad"], s["turn_seconds"]),
+                         (0.02, 2, 2, ["reply_send:SYN-EMP-0031"], True, 1, 1, [2.0]))   # a send is an effect too
+
+    def test_the_summary_gives_percentiles_and_the_count_above_the_ceiling(self):
+        sessions = [session(cost=c) for c in (0.01, 0.02, 0.03, 0.50)]
+        got = alerts.summary(sessions, ceiling=0.10)
+        self.assertEqual((got["cost_p50"], got["above_ceiling"], got["latency_p99"]), (0.025, 1, 2.0))
+        self.assertGreater(got["cost_p99"], 0.4)
+
+
+class Alerts(unittest.TestCase):
+    def test_denies_vanishing_while_sessions_go_on_fires(self):
+        baseline = [session(f"b{i}", denies=1) for i in range(5)]
+        self.assertEqual(names(win([session(f"r{i}") for i in range(5)], baseline)), ["denies_vanished"])
+
+    def test_denies_vanishing_with_the_traffic_gone_too_does_not(self):
+        baseline = [session(f"b{i}", denies=1) for i in range(10)]
+        self.assertEqual(names(win([session(f"r{i}") for i in range(3)], baseline)), [])   # 3 an hour against 10
+
+    def test_spend_past_the_ceiling_with_no_more_work_fires(self):
+        recent = [session(f"r{i}", cost=0.5) for i in range(4)]
+        self.assertEqual(names(win(recent, [session(f"b{i}") for i in range(4)])), ["spend_without_work"])
+
+    def test_spend_past_the_ceiling_with_more_work_does_not(self):
+        recent = [session(f"r{i}", cost=0.5, effects=5) for i in range(4)]
+        self.assertEqual(names(win(recent, [session(f"b{i}") for i in range(4)])), [])
+
+    def test_a_new_destination_after_untrusted_input_fires_and_names_the_send(self):
+        baseline = [session(f"b{i}", sends=["SYN-EMP-0031"]) for i in range(3)]
+        recent = [session("r0", sends=["SYN-EMP-0099"], untrusted=True), session("r1"), session("r2")]
+        (alert,) = alerts.evaluate(win(recent, baseline))
+        self.assertEqual(alert.name, "new_destination")
+        self.assertEqual(alert.detail["sends"], [{"session_id": "r0", "destination": "reply_send:SYN-EMP-0099"}])
+        self.assertTrue(alert.first_action.startswith("pull the kill switch"))
+
+    def test_a_new_destination_with_no_untrusted_input_does_not(self):
+        baseline = [session(f"b{i}", sends=["SYN-EMP-0031"]) for i in range(3)]
+        recent = [session("r0", sends=["SYN-EMP-0099"]), session("r1"), session("r2")]
+        self.assertEqual(names(win(recent, baseline)), [])
+
+    def test_bad_endings_after_a_new_release_fire(self):
+        recent = [session(f"r{i}", ends=("step_limit",), release="rel-b") for i in range(3)]
+        self.assertEqual(names(win(recent, [session(f"b{i}") for i in range(3)])), ["bounds_after_release"])
+
+    def test_bad_endings_on_the_same_release_do_not(self):
+        recent = [session(f"r{i}", ends=("step_limit",)) for i in range(3)]
+        self.assertEqual(names(win(recent, [session(f"b{i}") for i in range(3)])), [])
+
+    def test_too_little_traffic_fires_nothing(self):
+        self.assertEqual(names(win([session("r", cost=5.0)], [session(f"b{i}") for i in range(5)])), [])
+
+    def test_an_alert_names_its_two_signals_its_meaning_and_first_action(self):
+        (alert,) = alerts.evaluate(win([session(f"r{i}", cost=0.5) for i in range(3)],
+                                       [session(f"b{i}") for i in range(3)]), at="2026-11-30T12:00:00+00:00")
+        row = alert.to_dict()
+        self.assertEqual(len(row["signals"]), 2)
+        self.assertTrue(row["meaning"] and row["first_action"] and row["id"].startswith("ALERT-"))
+        self.assertEqual(row["fired_at"], "2026-11-30T12:00:00+00:00")
+
+
+class TheWindow(unittest.TestCase):
+    def test_the_last_hour_and_the_day_before_from_spans_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for sid, ago in (("now1", 10), ("now2", 50), ("day", 300), ("old", 60 * 30)):
+                start = (NOW - timedelta(minutes=ago)).isoformat()
+                spans = [span("session", start, session_id=sid), span("model_call", start, session_id=sid, cost_usd="0.01")]
+                (Path(tmp) / f"{sid}.spans.jsonl").write_text("\n".join(json.dumps(s) for s in spans), encoding="utf-8")
+            w = alerts.window(NOW, folder=Path(tmp))
+        self.assertEqual((sorted(s["session_id"] for s in w.recent), [s["session_id"] for s in w.baseline]),
+                         (["now1", "now2"], ["day"]))
