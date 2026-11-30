@@ -194,9 +194,22 @@ def on_outside_reply(thread_id: str, text: str) -> Reply:
         return _on_outside_reply(thread_id, text)
     started = now()
     with telemetry.session_span(session_id, "outside"):
-        reply = _on_outside_reply(thread_id, text)
+        reply = _with_next_wait(session_id, thread_id, _on_outside_reply(thread_id, text))
         _terminal(session_id, started, reply)
         return reply
+
+
+def _with_next_wait(session_id: str, answered: str, reply: Reply) -> Reply:
+    """The reply, naming the thread of another run of the session that still waits for a stranger, when it
+    names none. A turn whose runs wait on two threads names only the first (router.process_requests), so
+    before, only that thread's stranger was answered in a run.py run; now each answer names the next wait,
+    until none is left. Owner: Aman Panigrahi."""
+    if reply.waiting_for:
+        return reply
+    nxt = next(((cp.waiting_for or {}).get("thread_id") for cp in checkpoints.waiting("reply")
+                if cp.session_id == session_id and (cp.waiting_for or {}).get("thread_id") not in (None, answered)),
+               None)
+    return Reply(reply.text, reply.actions, nxt) if nxt else reply
 
 
 def _on_outside_reply(thread_id: str, text: str) -> Reply:
