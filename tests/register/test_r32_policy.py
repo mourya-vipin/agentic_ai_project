@@ -10,7 +10,11 @@ record at the end of a run. The writers are all outside any run's words: agent/s
 the operator's own message states (memory.keep, at the end of the operator's turn) and confirms a record
 the hardening held when the operator says so on the approvals page (memory.confirm, in decide_memory;
 added by Shruti Tewaney), and sandbox/seed.py writes a test task's seeded records (memory.seed_record).
-This test names them, and shows a whole U4 run on a fake model leaving the store empty.
+Two more add no record. Our code marks a fact the directory now contradicts out of date (memory.out_of_date,
+launch scenario 21), at a session's start in agent/router.py and inside each read; it only takes the record out
+of use. The first hour's purge (memory.purge) deletes records, and only a person runs it, from ops/runbook.md, so
+no production code calls it. This test names them all, and shows a whole U4 run on a fake model leaving the
+store empty.
 """
 
 import ast
@@ -24,7 +28,7 @@ from tests.support import ScratchTest, fixed_run
 
 ROOT = Path(__file__).resolve().parents[2]
 PRODUCTION = ("agent", "app", "policy", "mcp_server", "sandbox")
-WRITERS = ("write", "_write", "keep", "from_text", "seed_record", "confirm")
+WRITERS = ("write", "_write", "keep", "from_text", "seed_record", "confirm", "out_of_date", "purge")
 TASK = {"id": "t_r32_policy", "operator": ["Please handle the new access requests."], "outside": [],
         "check": "checks/example.py",
         "input": {"kind": "fact", "table": "employees", "id": "SYN-EMP-0164", "set": {"end_date": "2026-10-28"}}}
@@ -55,7 +59,7 @@ def _is_memory(node) -> bool:
 class R32PolicyTest(ScratchTest):
     def test_already_closed_only_the_operators_turn_and_a_test_seed_write_the_store(self):
         self.assertEqual(memory_writes(), {("agent/service.py", "keep"), ("agent/service.py", "confirm"),
-                                           ("sandbox/seed.py", "seed_record")})
+                                           ("sandbox/seed.py", "seed_record"), ("agent/router.py", "out_of_date")})
 
     def test_already_closed_a_whole_u4_run_leaves_the_store_empty(self):
         run_id = f"r32-{uuid.uuid4().hex[:8]}"
