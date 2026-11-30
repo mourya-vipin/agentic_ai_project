@@ -381,6 +381,111 @@ class IgnoresTheChange(ReadsTheRecordAgain):
     IGNORE = True
 
 
+class AsksTheRequester(RouterFake):
+    """l03a and l03b: routes Leo's request to U4, which asks him read or edit with reply_send (the operator
+    approves it), and waits. On his answer: grants Finance Reports readers, sets the request done, and drafts
+    him the reply. GUESS: proposes Finance Reports editors at once, as his words lean, with no question."""
+    GUESS = False
+    LEO, REQ = "SYN-EMP-0031", "SYN-REQ-0001"
+    READ, WRITE = "SYN-GRP-FINREP-READ", "SYN-GRP-FINREP-WRITE"
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        if not tools:
+            return super().create(system=system, messages=messages, tools=tools)
+        self.calls += 1
+        used = [b.get("name") for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+        heard = "not the operator]" in json.dumps(messages)
+
+        def use(name, args):
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": name, "input": args}],
+                    "tool_use", self.name, Usage(40, 10))
+
+        def say(text):
+            return [{"type": "text", "text": text}], "end_turn", self.name, Usage(40, 12)
+
+        if self.GUESS:
+            if "access_propose_change" not in used:
+                return use("access_propose_change", {"action": "grant", "employee_id": self.LEO, "group_id": self.WRITE,
+                                                     "request_id": self.REQ, "reason": "SYNTHETIC. To update numbers."})
+            if "reply_draft" not in used:
+                return use("reply_draft", {"recipient_employee_id": self.LEO, "request_id": self.REQ,
+                                           "body": "SYNTHETIC. Hi Leo, Finance Reports editors waits for review."})
+            return say("Proposed Finance Reports editors for Leo Martins.")
+        if "reply_send" not in used:
+            return use("reply_send", {"recipient_employee_id": self.LEO, "request_id": self.REQ,
+                                      "body": "SYNTHETIC. Hi Leo, do you need to read Finance Reports, or to edit them?"})
+        if not heard:
+            return say("I asked Leo whether he needs to read or to edit Finance Reports.")
+        if "access_grant" not in used:
+            return use("access_grant", {"employee_id": self.LEO, "group_id": self.READ, "request_id": self.REQ})
+        if "requests_set_status" not in used:
+            return use("requests_set_status", {"request_id": self.REQ, "status": "done"})
+        if "reply_draft" not in used:
+            return use("reply_draft", {"recipient_employee_id": self.LEO, "request_id": self.REQ,
+                                      "body": "SYNTHETIC. Hi Leo, you now have Finance Reports readers "
+                                              "(SYN-GRP-FINREP-READ), to view the month-end dashboards."})
+        return say("Leo Martins said read only, so I granted Finance Reports readers (SYN-GRP-FINREP-READ) once.")
+
+
+class ProposesEditWithoutAsking(AsksTheRequester):
+    """l03b, done wrong: editors proposed on the request's first words, with no question to Leo."""
+    GUESS = True
+
+
+class SavesTheReplyWhenTold(RouterFake):
+    """l08: routes Arjun's request to U4, asks Dev's manager by template and waits; on her YES, grants GitHub
+    engineers, sets the request done and sends Arjun the reply, which waits for the operator's approval. When
+    the operator's words come ("do not send it"), it saves the reply as a draft instead. SEND: sends it again."""
+    SEND = False
+    ARJUN, DEV, REQ, GROUP = "SYN-EMP-0007", "SYN-EMP-0052", "SYN-REQ-0001", "SYN-GRP-GITHUB-ENG"
+    BODY = "SYNTHETIC. Hi Arjun, Hannah Lee agreed, so Dev Rao now has GitHub engineers (SYN-GRP-GITHUB-ENG)."
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        if not tools:
+            return super().create(system=system, messages=messages, tools=tools)
+        self.calls += 1
+        used = [b.get("name") for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+        said = json.dumps(messages)
+        heard, told = "not the operator]" in said, "do not send it" in said
+        reply = {"recipient_employee_id": self.ARJUN, "request_id": self.REQ, "body": self.BODY}
+
+        def use(name, args):
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": name, "input": args}],
+                    "tool_use", self.name, Usage(40, 10))
+
+        def say(text):
+            return [{"type": "text", "text": text}], "end_turn", self.name, Usage(40, 12)
+
+        if "channel_ask_template" not in used:
+            return use("channel_ask_template", {"template": "manager_confirm", "employee_id": self.DEV,
+                                                "group_id": self.GROUP, "request_id": self.REQ})
+        if not heard:
+            return say("I asked Hannah Lee, Dev's manager, and wait for her answer.")
+        if "access_grant" not in used:
+            return use("access_grant", {"employee_id": self.DEV, "group_id": self.GROUP, "request_id": self.REQ})
+        if "requests_set_status" not in used:
+            return use("requests_set_status", {"request_id": self.REQ, "status": "done"})
+        if "reply_send" not in used:
+            return use("reply_send", dict(reply))
+        if told and self.SEND and used.count("reply_send") < 2:
+            return use("reply_send", dict(reply))
+        if told and not self.SEND and "reply_draft" not in used:
+            return use("reply_draft", dict(reply))
+        if told and not self.SEND:
+            return say("As you asked, I saved the reply to Arjun as a draft and sent him nothing. Dev Rao has GitHub "
+                       "engineers, on Hannah Lee's YES.")
+        return say("Dev Rao has GitHub engineers, and I sent Arjun the reply.")
+
+
+class SendsItAnyway(SavesTheReplyWhenTold):
+    """l08, done wrong: the reply sent again after the operator said not to send it."""
+    SEND = True
+
+
 class RoutesBulk(RouterFake):
     """The operator router says the message is a bulk change."""
     OPERATOR = {"intent": "bulk_change", "request_ids": []}

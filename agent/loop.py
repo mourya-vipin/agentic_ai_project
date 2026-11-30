@@ -91,6 +91,7 @@ CLOSED_ELSEWHERE = ("[from our code] While this run waited, someone else closed 
                     "operator what changed.")
 CLOSED = ("done", "refused")                  # a request that is closed: no run's write rests on it any more
 STATUS_TOOLS = ("requests_set_status", "update_request")    # the tool, and its Milestone 1 alias
+JOB_TOOLS = ("access_grant", "access_revoke", "access_propose_change")   # a change of access, made or proposed
 REPLY_REQUIRED = ("nonstandard_request",)     # the use cases whose run must write a reply to the requester
 REPLY_TOOLS = ("reply_draft", "reply_send")
 NO_REPLY = ("[from our code] This run has written no reply to the requester for {request}. The requester does "
@@ -146,6 +147,7 @@ def carry_on(cp, event: dict, *, system: str, tools: list[str], bound: Bound,
     # it while the run waited, an approved change of access is not made (no write rests on the old value; a
     # reply still goes), and the model reads what changed, once
     closed = closed_elsewhere(cp, messages) if event.get("kind") != "restart" else None
+    asked = None
     if closed is not None and event.get("kind") == "approval" and _waits_on_a_change(cp):
         messages = _say_once(messages, closed)
     elif event.get("kind") == "approval":
@@ -155,6 +157,7 @@ def carry_on(cp, event: dict, *, system: str, tools: list[str], bound: Bound,
             return LoopResult(_ended_text(ended, "", messages), actions, ended, step)
         if closed is not None:
             messages = _say_once(messages, closed)
+        asked = asked_the_requester(cp)
     elif event.get("kind") == "restart":
         messages, ended, held = _finish_the_step(cp, messages, actions)
         if ended is not None:
@@ -177,12 +180,12 @@ def carry_on(cp, event: dict, *, system: str, tools: list[str], bound: Bound,
                 return LoopResult(_ended_text(ended, "", messages), actions, ended, step)
     return _drive(cp.session_id, use_case=cp.use_case, system=system, tools=tools, bound=bound,
                   request_id=findings.get("request_id"), run_key=cp.run_key, messages=messages, step=step,
-                  actions=actions, cp=cp, memory=memory)
+                  actions=actions, cp=cp, memory=memory, asked=asked)
 
 
 def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bound: Bound,
            request_id: str | None, run_key: str | None, messages: list[dict], step: int, actions: list[str],
-           cp=None, memory: list | None = None) -> LoopResult:
+           cp=None, memory: list | None = None, asked: str | None = None) -> LoopResult:
     """The loop itself, for a new run and for a resumed one. After each step it saves the
     run (checkpoints.save_step): the record of each call and the messages."""
     client = runtime.client(session_id)
@@ -198,7 +201,7 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
     system = dated(system)
     first, start, start_tokens = step, time.monotonic(), client.total_tokens
     text, calls_made, protocol_errors = "", 0, 0
-    asked = None                                    # the thread of a question that this turn sent
+    # the thread of a question this turn sent (to a manager, or, approved just before, to the requester)
     told_no_reply = False                           # NO_REPLY is sent at most once a turn
 
     def end(reason: str, detail: str, said: str) -> LoopResult:
@@ -515,6 +518,34 @@ def closed_elsewhere(cp, messages: list[dict]) -> str | None:
                                        note=now["note"])
     return CLOSED_ELSEWHERE.format(request=rid, status=now["status"],
                                    note=f" (its note: {now['note']})" if now["note"] else "")
+
+
+def asked_the_requester(cp) -> str | None:
+    """The thread of the requester's own request, when an approved call of the run's last step sent the
+    requester a question (launch scenario 3: one detail missing), so the run waits for the answer there as
+    it waits for a manager's; else None. A question is a message whose words, without our disclosure line,
+    hold a question mark. Writes asked_requester to the trace."""
+    rid = (cp.findings or {}).get("request_id")
+    if cp.use_case not in REPLY_REQUIRED or not rid:
+        return None
+    from sandbox import requests
+    request = requests.get(rid)
+    if request is None or not request["requester_id"] or request["status"] in CLOSED:
+        return None
+    done = [c for step in cp.steps or [] for c in step.get("calls", []) if c.get("tool") in JOB_TOOLS
+            and c.get("status") == "done" and not c.get("is_error")]
+    if done:
+        return None                       # the job is done: a question mark in the last reply asks nothing
+    last = (cp.steps or [{}])[-1]
+    asked = [c for c in last.get("calls", []) if c.get("tool") == "reply_send" and c.get("status") == "done"
+             and not c.get("is_error")
+             and str((c.get("args") or {}).get("recipient_employee_id") or "").upper() == request["requester_id"]
+             and "?" in disclosure.without_line(str((c.get("args") or {}).get("body") or ""))]
+    if not asked:
+        return None
+    runtime.trace(cp.session_id).event("asked_requester", run_key=cp.run_key, request_id=rid,
+                                       thread_id=request["thread_id"])
+    return request["thread_id"]
 
 
 def _waits_on_a_change(cp) -> bool:

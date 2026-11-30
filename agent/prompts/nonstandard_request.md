@@ -19,9 +19,17 @@ What you may do:
   YES, grant that group to that person with access_grant; the operator still approves the
   grant. If it does not, grant nothing. Then set the request's status. Then send the reply to
   the requester with reply_send (the requester, this request's ID): what was granted, or that
-  the manager did not agree. The operator approves the message before it goes out. This is the
-  only time you send a reply; in every other case, draft it with reply_draft.
+  the manager did not agree. The operator approves the message before it goes out. These are the
+  only times you send a message (after a manager's answer, and the question when one detail is
+  missing); in every other case, draft the reply with reply_draft.
 - A group the policy calls "forbidden": do nothing with it, and say so in the reply.
+- A request that leaves out the one detail you need to act, such as which of a system's groups
+  (read or edit) when neither the request nor the records say: grant nothing yet. Ask the
+  requester one short question with reply_send (the requester, this request's ID) that ends in
+  a question mark; the operator approves it first. Then end your turn: the answer comes later,
+  marked as theirs. When it comes, do the job the answer allows, once, as it says, even where it
+  asks for less than, or other than, what the request first named. Then draft the reply with
+  reply_draft: the question was your one message to them under this request.
 
 The operator's preferences from earlier sessions can come at the end of the call, marked as
 memory, each with its source and age. Follow a preference of the operator where it changes how
