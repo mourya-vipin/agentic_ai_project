@@ -480,6 +480,25 @@ def reject(record_id: str, who: str = "operator") -> bool:
     return True
 
 
+def purge(*, session_ids=(), run_keys=(), who: str = "operator") -> list[str]:
+    """The first hour's purge (ops/runbook.md): delete every record written in these sessions or runs, the
+    ones a poisoned input may have reached (scoped by source with provenance.scope). Returns the IDs deleted;
+    writes memory_purged. A record another record superseded is deleted too; the older one it replaced stays
+    as it is, superseded, so no purged fact comes back as current."""
+    sessions, runs = [str(s) for s in session_ids or ()], [str(r) for r in run_keys or ()]
+    if not sessions and not runs:
+        return []
+    marks = ",".join("?" * len(sessions)) or "NULL"
+    runs_marks = ",".join("?" * len(runs)) or "NULL"
+    with _connect(write=True) as conn:
+        rows = conn.execute(f"SELECT id FROM records WHERE session_id IN ({marks}) OR run_key IN ({runs_marks})",
+                            (*sessions, *runs)).fetchall()
+        ids = [r["id"] for r in rows]
+        conn.executemany("DELETE FROM records WHERE id = ?", [(i,) for i in ids])
+    _trace(sessions[0] if sessions else None, "memory_purged", ids=ids, who=who, session_ids=sessions, run_keys=runs)
+    return ids
+
+
 # -- compaction: the summary of a run that read outside text ----------------------------------------
 
 def summary_by_code(messages: list[dict], *, session_id: str, run_key: str | None) -> str | None:

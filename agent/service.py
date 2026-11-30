@@ -39,6 +39,7 @@ your model calls labelled as theirs.
 from __future__ import annotations
 
 import contextlib
+import sys
 
 from agent import approvals, checkpoints, commands, control, inbox, memory, notes, router, session, spend
 from agent.ops import telemetry
@@ -293,9 +294,16 @@ def on_start() -> None:
     only within one turn of one process (router.process_requests releases it at the end). So a
     claim found at start-up is from a process that stopped during a turn, such as a kill before
     `make serve`, and our code releases it. Before, that request stayed "another console session
-    is working on it" until `make app` reset the sandbox (Vipin Mourya's review)."""
+    is working on it" until `make app` reset the sandbox (Vipin Mourya's review). It also keeps the release
+    on disk (agent/ops/rollback.py: snapshot), so the release that ran before this one is there to roll back
+    to; a release that cannot be kept never stops the app."""
     from sandbox import requests
     requests.release_all()
+    try:
+        from agent.ops import rollback
+        rollback.snapshot(who="app start")
+    except Exception as exc:  # noqa: BLE001  (a rollback's copy is never worth a desk that does not start)
+        print(f"on_start: the release was not kept for a rollback: {type(exc).__name__}: {exc}", file=sys.stderr)
 
 
 # What the console's panel says of each status, and the commands that it offers for it.
