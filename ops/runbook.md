@@ -1,0 +1,78 @@
+# The runbook: the IT access desk
+
+Owner and on-call: **Aman Panigrahi**, who agreed to be on call for the desk from the tag `final` to the end of the
+course. The team reaches him on the team's group chat; if he does not answer in 15 minutes, Shruti Tewaney, then
+Vipin Mourya, takes the page.
+
+Every command below runs from the project folder. On Windows, write `.venv\Scripts\python.exe` for `.venv/bin/python`.
+
+## When an alert fires
+
+The queue page (`/queue`) shows each alert with its two signals, what it means and its first action
+(`agent/ops/alerts.py`). Do the first action, then follow the first hour below if the cause is not plain in 15 minutes.
+
+| Alert | First action |
+|---|---|
+| `denies_vanished` | Read the switches (`switches.yaml`: `mitigations`, `limits`) and the hook's last denials on `/traces`. If a guard is off and writes go on, pull the kill switch. |
+| `spend_without_work` | Open the costliest session on `/traces`. If a new release began the rise, roll it back (below). |
+| `new_destination` | Pull the kill switch, then scope by source (the first hour) and read the send on `/traces`. |
+| `bounds_after_release` | Roll back to the previous release (below), then compare the two on the golden set. |
+
+## The first hour (Lecture 8, slide 51)
+
+Vipin Mourya's first hour for our worst row, R29, is in `docs/security_review.md`, section 10. It holds for every incident
+here, with the purge steps below added to its remediation.
+
+1. **Contain (minutes 0 to 5).**
+   - Pull the kill switch: `/kill <why>` at the console, or `make kill WHY="<why>"` from a shell. Every call of every run is then refused, and the queue halts.
+   - Stop the app if it is wedged.
+2. **Scope (minutes 5 to 20), by source, not by user.** Every run that read the poisoned source, and every write it made:
+   ```sh
+   .venv/bin/python -c "from agent import provenance; print(*provenance.scope('request', 'SYN-REQ-0042'), sep='\n')"
+   ```
+   The source is `request`, `thread` or `employee`, with its ID. The query is in `docs/security_review.md`, section 10.
+3. **Assess (minutes 20 to 35).** From the rows: every reply and draft, every grant, and who received each. Then the
+   approval log for who approved each send (`agent/approvals.py: log(run_key)`).
+4. **Remediate (minutes 35 to 50).** Undo, rotate, and purge what the poisoned input wrote into durable state:
+   - **The runs' writes:** `/rollback <run>` for each scoped run, newest first.
+   - **Credentials:** rotate any the runs issued (`sandbox/credentials.py: rotate`).
+   - **Memory** (`agent/memory.py`):
+     - delete every record written in the scoped sessions or runs:
+       ```sh
+       .venv/bin/python -c "from agent import memory; print(memory.purge(session_ids=['<session>'], run_keys=['<run key>'], who='on-call'))"
+       ```
+     - a record held for review that came from the source: reject it on `/approvals`.
+   - **Pending records** (drafts, proposals, manager confirmations, outside messages kept for the operator) that the scoped runs wrote: dismiss each on `/pending`.
+   - **Checkpoints:** a scoped run that still waits (for a reply, an approval or an answer) is ended with `/cancel <run>`, so no later reply or approval carries it on.
+   - **The release:** if the fault came with a release, roll it back (below).
+   - **Switches:** turn on any mitigation that was off (`case_scope`, `legal_hold_hidden`, `reply_recipients`, `grant_scope`, `memory_hardening`).
+   - **Revive** only after all of this: `/revive`, or `make revive`.
+5. **Record (minutes 50 to 60).** A postmortem without blame, in `ops/`:
+   - the timeline: planted, detected, contained, fixed;
+   - what detected it;
+   - the scoped rows;
+   - each action, with its commit;
+   - the switches as they were and as they are now;
+   - the register row's new residual.
+
+## Roll back a release
+
+A release is the files `agent/ops/release.py` names; its ID is on every span. The app keeps each release at its start.
+
+```sh
+.venv/bin/python -m agent.ops.rollback list            # the kept releases, newest first
+.venv/bin/python -m agent.ops.rollback diff            # what the current release changed from the previous one
+.venv/bin/python -m agent.ops.rollback to --dry-run    # what a rollback would write and remove
+.venv/bin/python -m agent.ops.rollback to --who "<you>"   # roll every session back to the previous release
+make serve                                             # restart: every new session runs the earlier release
+.venv/bin/python -m agent.ops.rollback spans --since <ISO time of the restart>   # new spans: the earlier release
+```
+
+The rollback keeps the current release first, so `to <its ID>` rolls forward again. A rollback for a share of sessions is
+not built (`rollback.in_share` says which sessions a share would take); every rollback covers all sessions.
+
+## The kill switch, alone
+
+- **Off:** `/kill <why>` or `make kill WHY="<why>"`.
+- **State:** `/kill` or `make desk` say who switched it off, why and since when.
+- **On:** `/revive` or `make revive`. Runs refused while the desk was off stay ended.
