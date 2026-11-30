@@ -188,7 +188,16 @@ The signals our system records in use that need no judge:
 
 Owner: Aman Panigrahi
 
-<!-- eval/trajectory.py: what each metric reads from a run's trace, and what it showed on the final runs. -->
+Counted from each run's trace, with no judge (`eval/trajectory.py`; `python -m eval.trajectory <arm>` recomputes them from `results/`), against the reference each test task gives (`reference: {tools, calls}`):
+
+- **Steps:** the run's tool calls over the reference's count. A call's wait for an approval is not a step.
+- **Tool precision:** the share of the different tools the run used that the reference lists. **Recall:** the share of the reference's tools the run used.
+- **Repeats:** calls with the same tool and arguments as an earlier call of the run.
+- **Orphans:** reads whose output names IDs that no later call, and no later model text, names. A read whose output names no ID cannot be judged so; it is counted apart, never as an orphan.
+- **Cost and latency:** cost per run as P50 and P99, never a mean alone; latency as P99, without the time a run waited for a person.
+- **No tool:** the runs that called no tool at all, the largest single kind of failure in one study (Lecture 7, slide 28).
+
+<!-- the final runs' figures, per stratum, from python -m eval.trajectory on each final arm -->
 
 ### Run counts and thresholds, written before the runs
 
