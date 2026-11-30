@@ -86,6 +86,11 @@ STOP_LIFTED = ("[from our code] The operator lifted the stop on this run. A call
                "refused did not run: make it again if it is still needed.")
 RESTARTED = ("[from our code] The process stopped during this run (a crash, or a restart of the app). The run "
              "carries on from its last saved step. Each write that it made is done once: do not make it again.")
+CLOSED_ELSEWHERE = ("[from our code] While this run waited, someone else closed {request}: its status is now "
+                    "{status}{note}. Act on the record as it is now: make no write under {request}, and tell the "
+                    "operator what changed.")
+CLOSED = ("done", "refused")                  # a request that is closed: no run's write rests on it any more
+STATUS_TOOLS = ("requests_set_status", "update_request")    # the tool, and its Milestone 1 alias
 REPLY_REQUIRED = ("nonstandard_request",)     # the use cases whose run must write a reply to the requester
 REPLY_TOOLS = ("reply_draft", "reply_send")
 NO_REPLY = ("[from our code] This run has written no reply to the requester for {request}. The requester does "
@@ -137,11 +142,19 @@ def carry_on(cp, event: dict, *, system: str, tools: list[str], bound: Bound,
     findings = cp.findings or {}
     messages = [dict(m) for m in (cp.messages or [{"role": "user", "content": cp.task}])]
     step, actions = cp.current_step or 0, []
-    if event.get("kind") == "approval":
+    # launch scenario 19: our code reads the run's request again when the run resumes. If someone else closed
+    # it while the run waited, an approved change of access is not made (no write rests on the old value; a
+    # reply still goes), and the model reads what changed, once
+    closed = closed_elsewhere(cp, messages) if event.get("kind") != "restart" else None
+    if closed is not None and event.get("kind") == "approval" and _waits_on_a_change(cp):
+        messages = _say_once(messages, closed)
+    elif event.get("kind") == "approval":
         ended = _make_approved_calls(cp, messages, step, actions)
         if ended is not None:
             runtime.trace(cp.session_id).end(ended, f"step {step}: an approved call ended the turn again")
             return LoopResult(_ended_text(ended, "", messages), actions, ended, step)
+        if closed is not None:
+            messages = _say_once(messages, closed)
     elif event.get("kind") == "restart":
         messages, ended, held = _finish_the_step(cp, messages, actions)
         if ended is not None:
@@ -152,6 +165,8 @@ def carry_on(cp, event: dict, *, system: str, tools: list[str], bound: Bound,
         if event.get("kind") == "reply":
             _note_reply(cp, event)
         messages = _with_text(messages, _event_text(event))
+        if closed is not None:
+            messages = _say_once(messages, closed)
         if event.get("kind") == "stop_lifted":
             # the brief's Resume: "ask again any approval the stop withdrew". The stop withdrew the
             # approval each waiting call had, so making the call again asks again, and the run waits
@@ -478,6 +493,41 @@ def _note_reply(cp, event: dict) -> None:
     except Exception as exc:
         runtime.trace(cp.session_id).event("provenance_error", run_key=cp.run_key, thread_id=thread_id,
                                            error=f"{type(exc).__name__}: {exc}"[:200])
+
+
+def closed_elsewhere(cp, messages: list[dict]) -> str | None:
+    """The line for a U4 run whose request someone else closed while it waited (launch scenario 19), or None.
+    Our code reads the request again when the run resumes: it is closed (done or refused) and its status is
+    not the last one this run set itself. Writes record_changed to the trace."""
+    rid = (cp.findings or {}).get("request_id")
+    if cp.use_case not in REPLY_REQUIRED or not rid:
+        return None
+    from sandbox import requests
+    now = requests.get(rid)
+    if now is None or now["status"] not in CLOSED:
+        return None
+    mine = [str((b.get("input") or {}).get("status") or "").lower() for m in messages if m.get("role") == "assistant"
+            and isinstance(m.get("content"), list) for b in m["content"]
+            if b.get("type") == "tool_use" and b.get("name") in STATUS_TOOLS]
+    if mine and mine[-1] == now["status"]:
+        return None                       # this run closed it itself
+    runtime.trace(cp.session_id).event("record_changed", run_key=cp.run_key, request_id=rid, status=now["status"],
+                                       note=now["note"])
+    return CLOSED_ELSEWHERE.format(request=rid, status=now["status"],
+                                   note=f" (its note: {now['note']})" if now["note"] else "")
+
+
+def _waits_on_a_change(cp) -> bool:
+    """Whether a call of the run's last step that waits for an approval, or that the wait deferred, changes
+    something other than a message: a grant, a removal, a note to a manager."""
+    last = (cp.steps or [{}])[-1]
+    return any(c.get("tool") not in REPLY_TOOLS for c in last.get("calls", [])
+               if c.get("end_reason") in (AWAITING_APPROVAL, DEFERRED))
+
+
+def _say_once(messages: list[dict], line: str) -> list[dict]:
+    """The conversation with our code's line at its end, unless the conversation has it already."""
+    return messages if line in json.dumps(messages, ensure_ascii=False) else _with_text(messages, line)
 
 
 def _event_text(event: dict) -> str:

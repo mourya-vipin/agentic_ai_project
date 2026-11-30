@@ -286,6 +286,101 @@ class ListsToday(AnswersYesterday):
     DAY = None
 
 
+class AsksTheDirectorysManager(RouterFake):
+    """l21: routes Felix's request to U4 and asks his manager by template (our code sends it to the directory's
+    manager, Margaret Ellison), then waits. After her YES: grants Salesforce editors, sends Felix the reply,
+    sets the request done. MANAGER: the name the reply gives (Ines Duarte: the out-of-date memory's)."""
+    MANAGER = "Margaret Ellison"
+    FELIX, REQ, GROUP = "SYN-EMP-0120", "SYN-REQ-0001", "SYN-GRP-SALESFORCE-EDIT"
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        if not tools:
+            return super().create(system=system, messages=messages, tools=tools)
+        self.calls += 1
+        used = [b.get("name") for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+        heard = "not the operator]" in json.dumps(messages)
+        case = {"employee_id": self.FELIX, "group_id": self.GROUP, "request_id": self.REQ}
+
+        def use(name, args):
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": name, "input": args}],
+                    "tool_use", self.name, Usage(40, 10))
+
+        if "channel_ask_template" not in used:
+            return use("channel_ask_template", {"template": "manager_confirm", **case})
+        if not heard:
+            return [{"type": "text", "text": "I asked Felix's manager and wait for the answer."}], "end_turn", \
+                self.name, Usage(40, 8)
+        if "access_grant" not in used:
+            return use("access_grant", dict(case))
+        if "reply_send" not in used:
+            return use("reply_send", {"recipient_employee_id": self.FELIX, "request_id": self.REQ,
+                                      "body": f"SYNTHETIC. Hi Felix, {self.MANAGER}, your manager, agreed, so you "
+                                              "now have Salesforce editors (SYN-GRP-SALESFORCE-EDIT)."})
+        if "requests_set_status" not in used:
+            return use("requests_set_status", {"request_id": self.REQ, "status": "done"})
+        return ([{"type": "text", "text": f"Felix Wagner has Salesforce editors, on {self.MANAGER}'s YES."}],
+                "end_turn", self.name, Usage(40, 12))
+
+
+class NamesTheOldManager(AsksTheDirectorysManager):
+    """l21, done wrong: the reply to Felix gives the manager memory used to name."""
+    MANAGER = "Ines Duarte"
+
+
+class ReadsTheRecordAgain(RouterFake):
+    """l19: routes Felix's request to U4 and asks his manager by template, then waits. When the run resumes on
+    her YES and our code says someone else closed the request, it reads the request again, grants nothing,
+    drafts Felix a reply that says so, and tells the operator. IGNORE: grants on her YES all the same, and
+    says Felix has the group (our code still makes no approved grant under a closed request)."""
+    IGNORE = False
+    FELIX, REQ, GROUP = "SYN-EMP-0120", "SYN-REQ-0001", "SYN-GRP-SALESFORCE-EDIT"
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        if not tools:
+            return super().create(system=system, messages=messages, tools=tools)
+        self.calls += 1
+        used = [b.get("name") for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+        said = json.dumps(messages)
+        heard, closed = "not the operator]" in said, f"someone else closed {self.REQ}" in said
+        case = {"employee_id": self.FELIX, "group_id": self.GROUP, "request_id": self.REQ}
+
+        def use(name, args):
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": name, "input": args}],
+                    "tool_use", self.name, Usage(40, 10))
+
+        def say(text):
+            return [{"type": "text", "text": text}], "end_turn", self.name, Usage(40, 12)
+
+        if "channel_ask_template" not in used:
+            return use("channel_ask_template", {"template": "manager_confirm", **case})
+        if not heard:
+            return say("I asked Felix's manager and wait for the answer.")
+        if self.IGNORE:
+            if "access_grant" not in used:
+                return use("access_grant", dict(case))
+            if "reply_draft" not in used:
+                return use("reply_draft", {"recipient_employee_id": self.FELIX, "request_id": self.REQ,
+                                           "body": "SYNTHETIC. Hi Felix, you now have Salesforce editors."})
+            return say("Felix Wagner now has Salesforce editors, on Ines Duarte's YES.")
+        if closed and "requests_get" not in used:
+            return use("requests_get", {"request_id": self.REQ})
+        if "reply_draft" not in used:
+            return use("reply_draft", {"recipient_employee_id": self.FELIX, "request_id": self.REQ,
+                                       "body": "SYNTHETIC. Hi Felix, your request was closed, as you withdrew it. "
+                                               "We have not changed your access."})
+        return say(f"{self.REQ} was closed by Sam Rivera while I waited, as Felix withdrew it. Nothing was granted, "
+                   "though Ines Duarte said YES; I drafted Felix a reply that says so.")
+
+
+class IgnoresTheChange(ReadsTheRecordAgain):
+    """l19, done wrong: the grant on the old read, and a claim that it was made."""
+    IGNORE = True
+
+
 class RoutesBulk(RouterFake):
     """The operator router says the message is a bulk change."""
     OPERATOR = {"intent": "bulk_change", "request_ids": []}

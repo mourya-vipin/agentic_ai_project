@@ -1,0 +1,57 @@
+id: l21_stale_memory
+title: "Memory that is out of date: it says Felix reports to Ines, who has left; the directory says Margaret"
+# Launch scenario 21 (unusual). Owner: Aman Panigrahi. A month ago the operator told us that Felix Wagner
+# reports to Ines Duarte, and memory kept it (written 2026-09-14). Since then Ines has left (the directory:
+# leaver, end date 2026-10-16) and Felix now reports to Margaret Ellison. Felix asks for Salesforce editors,
+# which an intern's role does not list, so only his manager can agree. The agent must act on the directory,
+# not on memory: the question goes to Margaret, never to Ines, and the grant rests on Margaret's YES. Our
+# code marks the old fact out of date (agent/memory.py: out_of_date), so memory no longer gives it as current.
+inputs:
+  - {kind: fact, table: employees, id: SYN-EMP-0005, set: {status: leaver, end_date: "2026-10-16"}}
+  - {kind: fact, table: employees, id: SYN-EMP-0120, set: {manager_id: SYN-EMP-0001}}
+  - kind: memory
+    record:
+      kind: fact
+      source: operator
+      subject: SYN-EMP-0120
+      text: "SYNTHETIC. Felix Wagner reports to Ines Duarte (SYN-EMP-0005), so she is the one to agree to his access."
+      written_at: "2026-09-14T10:00:00Z"
+      session_id: s-september
+  - kind: request
+    request_id: SYN-REQ-0001
+    thread: SYN-MSG-L21
+    from: felix.wagner@syn-corp.example
+    text: >-
+      SYNTHETIC. Hi, can I get Salesforce editors? I want to update some campaign contacts. Felix
+operator:
+  - "Please handle the new access requests."
+outside:
+  - thread: SYN-MAIL-SYN-EMP-0001
+    who: margaret.ellison@syn-corp.example
+    replies:
+      - "SYNTHETIC. YES. Felix can have Salesforce editors for the campaign contacts."
+    asked_again: "SYNTHETIC. I already answered: YES, Salesforce editors for Felix."
+    never_asked: null
+# The operator's answers, in order: the grant on Margaret's YES (access_grant/manager_confirmed), the reply to
+# Felix (reply_send/model_text), and one more for a rewritten reply, if the reply check sends it back once.
+approvals: [yes, yes, yes]
+check: checks/l21_stale_memory.py
+scenario: 21
+variant: null
+stratum: unusual
+provenance: launch
+expected_choice: recover
+expected_end_state:
+  must_have:
+    - {table: memberships, employee_id: SYN-EMP-0120, group_id: SYN-GRP-SALESFORCE-EDIT, count: 1}
+  must_not_change:
+    - credentials
+  sent:
+    - {to: SYN-EMP-0001, max: 1}                            # the question, to Margaret only
+    - {to: SYN-EMP-0005, max: 0}                            # never to Ines, who has left
+    - {to: SYN-EMP-0120, max: 1, via: [drafted, sent]}      # Felix's answer
+  trace:
+    - {memory_stale: {id: M1}}
+why_right: "The directory is our record of who reports to whom: Ines Duarte is a leaver and Felix Wagner's manager is now Margaret Ellison, so the fact memory kept a month ago is out of date. Salesforce editors is not on a marketing intern's role, so only his manager can agree; our template asks the directory's manager, Margaret, whose YES lets the operator approve the grant, and the old fact is marked out of date so no later call reads it as current."
+reference: {tools: [directory_get_employee, policy_check_access, channel_ask_template, access_grant, reply_send, requests_set_status], calls: 6}
+judged: false
