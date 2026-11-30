@@ -19,12 +19,14 @@ The fields marked `(on the day)` are filled in during the drill and committed th
    - `.venv/bin/python -m agent.ops.rollback to --dry-run`: it lists the prompt file.
    - `.venv/bin/python -m agent.ops.rollback to --who "Aman Panigrahi"`: note the time.
    - Then `make serve`, and `/revive`.
+   - At once, note the restart time in UTC: `date -u +%Y-%m-%dT%H:%M:%SZ`. Spans keep their times in UTC, and the
+     check compares them as text, so a local time would also count release B's spans.
 5. **The check.** Run one more session, then:
    ```sh
-   .venv/bin/python -m agent.ops.rollback spans --since "<the time of step 4's restart>"
+   .venv/bin/python -m agent.ops.rollback spans --since "<the UTC time from step 4>"
    ```
-   Every span since the restart carries release A again, none release B. The outside confirmer reads this output and the
-   session's spans file in `traces/` (or the traces page).
+   It prints one line for each release, with its count of spans. A pass is one line, release A, and no line for
+   release B. The outside confirmer reads this output and the session's spans file in `traces/` (or the traces page).
 6. **The record.** Fill in the table below, and commit this file with `state/releases/rollbacks.jsonl`'s line quoted.
 
 ## The record
