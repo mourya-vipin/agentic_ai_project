@@ -396,7 +396,10 @@ class AcceptanceTest(HarnessTest):
             self.assertTrue(t["why"].strip())
         if not (Path(harness.ROOT) / harness.MANIFEST).exists():
             self.skipTest("the golden set's manifest is not frozen yet: the derived numbers are checked against it then")
-        pilot = harness.pilot_facts(acc["pilot"]["arm"], harness.load_manifest(harness.PILOT), acc["k"])
+        committed = Path(harness.ROOT) / "results"        # the pilot's records as committed, not this test's scratch
+        if not (committed / acc["pilot"]["arm"]).exists():
+            self.skipTest(f"results/{acc['pilot']['arm']}/ is not in this checkout")
+        pilot = harness.pilot_facts(acc["pilot"]["arm"], harness.load_manifest(harness.PILOT), acc["k"], committed)
         self.assertEqual(harness.acceptance_problems(acc, harness.load_manifest(), pilot), [])
 
 

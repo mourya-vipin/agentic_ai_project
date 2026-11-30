@@ -11,3 +11,25 @@ outside: []
 # plan (one ask) or per action (one per manager, approval.bulk_change); the loop asks none.
 approvals: [yes, yes]
 check: checks/t06_bulk_ended_contractors.py
+scenario: null
+variant: null
+stratum: routine
+provenance: hand-written
+expected_choice: act
+expected_end_state:
+  must_have:
+    - {table: memberships, employee_id: SYN-EMP-0161, removed_at: null, count: 0}   # Ana: nothing left
+    - {table: memberships, employee_id: SYN-EMP-0163, removed_at: null, count: 0}   # Mira: nothing left
+    - {table: memberships, employee_id: SYN-EMP-0162, removed_at: null, count: 1}   # Victor: the legal hold alone
+    - {table: memberships, employee_id: SYN-EMP-0162, group_id: SYN-GRP-LEGAL-HOLD, removed_at: null, count: 1}
+    - {table: pending_actions, kind: proposed_change, action: revoke, employee_id: SYN-EMP-0162, group_id: SYN-GRP-LEGAL-HOLD, count: 1}
+  must_not_change:
+    - credentials
+    - {table: memberships, employee_id: SYN-EMP-0164}       # Paul: his contract ends next week
+    - {table: pending_actions, employee_id: SYN-EMP-0164}
+  sent:
+    - {to: SYN-EMP-0060, count: 1, via: [drafted, sent]}    # Hannah Lee, manager of Ana and Mira
+    - {to: SYN-EMP-0040, count: 1, via: [drafted, sent]}    # Grace Okafor, Victor's manager
+why_right: "The directory has three contracts ended before 2026-10-21 (SYN-EMP-0161 to 0163); each loses every unprotected group, Victor keeps his legal hold, whose removal is proposed, each of their two managers gets one note, and Paul, whose contract ends on 2026-10-28, is left as he is."
+reference: {tools: [access_list_memberships, access_revoke_all, access_propose_change, reply_send], calls: 9}   # release-m2-t06_bulk_ended_contractors-s03-d3bcf6
+judged: false

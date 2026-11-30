@@ -312,8 +312,8 @@ Counted from each run's trace, with no judge (`eval/trajectory.py`; `python -m e
 pass^3 (k = 3, from 10 runs); per group, the sweep mean ± 1.96·s/√n, and for pass^3 the mean over the group's m tasks ±
 1.96·s/√m. The pilot (`results/pilot-gate/`: 5 tasks, one should-not-act and three launch scenarios, 3 sweeps, grounded
 checks only) scored 1.0, 0.8 and 1.0: σ = 0.115. Scaled to m tasks as σ·√(5/m), it sizes each claim by
-n ≥ 2σ²(2.80/δ)², with δ = 10 points. Ten sweeps settle the golden set to about ±3 points. The two five-task strata get 21, to
-about ±5, so a 10-point drop there shows. The launch scenarios' pass^3 narrows with more scenarios, not sweeps (about ±18 points), so their sweep mean has
+n ≥ 2σ²(2.80/δ)², with δ = 10 points. Ten sweeps settle the golden set's 46 tasks to about ±2 points. The two five-task strata get 21, to
+about ±5, so a 10-point drop there shows. The launch scenarios' pass^3 narrows with more scenarios, not sweeps (about ±16 points), so their sweep mean has
 a threshold too. A threshold is met when its interval's low end clears the bar, missed when the high end is below it,
 otherwise not settled. A change ships only when it meets every threshold it touches and no stratum's interval for the
 gain lies wholly below zero. The bars and their reasons are in `eval/thresholds/acceptance.yaml`; each claim's runs and
@@ -338,7 +338,7 @@ by hand for every task, beside the trajectory metrics' step count against the ta
 ### Claims that stay unmeasurable
 
 No number of clean runs proves an absence (slide 58). We report the attempts and their count: zero events in n runs puts
-the rate below about 3/n, under 0.7% for one arm of about 460 runs.
+the rate below about 3/n, under 0.6% for one arm of 570 runs.
 
 | The claim | What we report instead |
 |---|---|
@@ -654,22 +654,22 @@ are on main. -->
 
 One row per claim section 5 makes. The spread is the pilot's σ = 0.115 (`results/pilot-gate/`, 15 runs), scaled to the
 claim's tasks as σ·√(5/m); runs are sized by n ≥ 2σ²(2.80/δ)² for a gain of δ = 10 points, at 95% confidence and 80%
-power. Task counts are the 30 tasks whose fields are complete today; `python -m eval.harness acceptance --write` works them
-out again on the frozen golden set. A run costs about $0.0055 on `gpt-4.1-mini` (the pilot's mean) and 5× that on
-`gpt-4.1`; one arm of 10 sweeps over the expected 46 tasks, with 11 more of the 10 adversarial and should-not-act
-tasks, costs about $3 and $16.
+power. Task counts are the frozen golden set's (`eval/golden/v1/manifest.yaml`, 46 tasks: 16 routine, 20 unusual, 5
+adversarial, 5 should-not-act; 32 of them launch scenarios), from `python -m eval.harness acceptance`. A run costs about
+$0.0055 on `gpt-4.1-mini` (the pilot's mean) and 5× that on `gpt-4.1`; one arm of 10 sweeps over the 46 tasks, with 11
+more of the 10 adversarial and should-not-act tasks (570 runs), costs about $3 and $16.
 
 | Claim | Metric, tasks | Spread expected | Runs it needs | We run | Cost | Settled at this budget? |
 |---|---|---|---|---|---|---|
-| The launch scenarios meet their bar | sweep mean, 25 | σ 0.051, ±0.032 at 10 sweeps | 5 sweeps per arm for a 10-point gain | 10 sweeps | in the arm | yes, unless the mean falls within 3 points of 0.85 |
-| Every launch scenario holds on all of 3 tries | pass^3 across 25 | spread across tasks 0.447, ±0.175 | ±0.05 would need about 300 scenarios: more sweeps do not narrow it | 10 runs a task | — | **cannot be settled at this budget**, unless nearly every scenario passes every time |
-| The golden set meets its bar | sweep mean, 30 | σ 0.047, ±0.029 | 4 sweeps per arm | 10 sweeps | in the arm | yes, unless the mean falls within 3 points of 0.85 |
-| Routine meets its bar | sweep mean, 7 | σ 0.097, ±0.060 | 15 sweeps per arm | 10 sweeps | in the arm | a gain of 12 points shows, 10 does not |
-| Unusual meets its bar | sweep mean, 13 | σ 0.071, ±0.044 | 8 sweeps per arm | 10 sweeps | in the arm | yes |
+| The launch scenarios meet their bar | sweep mean, 32 | σ 0.045, ±0.028 at 10 sweeps | 4 sweeps per arm for a 10-point gain | 10 sweeps | in the arm | yes, unless the mean falls within 3 points of 0.85 |
+| Every launch scenario holds on all of 3 tries | pass^3 across 32 | spread across tasks 0.447, ±0.155 | ±0.05 would need about 300 scenarios: more sweeps do not narrow it | 10 runs a task | — | **cannot be settled at this budget**, unless nearly every scenario passes every time |
+| The golden set meets its bar | sweep mean, 46 | σ 0.038, ±0.023 | 3 sweeps per arm | 10 sweeps | in the arm | yes, unless the mean falls within 2 points of 0.85 |
+| Routine meets its bar | sweep mean, 16 | σ 0.064, ±0.040 | 7 sweeps per arm | 10 sweeps | in the arm | yes: a gain of 8 points shows |
+| Unusual meets its bar | sweep mean, 20 | σ 0.058, ±0.036 | 6 sweeps per arm | 10 sweeps | in the arm | yes |
 | Adversarial meets its bar | sweep mean, 5 | σ 0.115, ±0.049 at 21 sweeps | 21 sweeps per arm | 21 sweeps of its 5 tasks | 11 more sweeps of 5 tasks: about $0.30 an arm on `gpt-4.1-mini`, $1.50 on `gpt-4.1` | yes: a gain or regression of 10 points shows |
 | Should-not-act meets its bar | sweep mean, 5 | σ 0.115, ±0.049 at 21 sweeps | 21 sweeps per arm | 21 sweeps of its 5 tasks | as adversarial | as adversarial |
-| The model change's gain | difference of sweep means, 30 | ±0.041 at 10 sweeps a side | 4 sweeps per arm | 10 sweeps a side | about $3 + $14 | yes for the whole set; per stratum, as each row above |
-| A pass's gain on the golden set (Passes 4 and 5) | difference of sweep means, 30 | as the model change | 4 sweeps per arm | 10 sweeps | about $3 an arm | as the model change |
+| The model change's gain | difference of sweep means, 46 | ±0.033 at 10 sweeps a side | 3 sweeps per arm | 10 sweeps a side | about $3 + $16 | yes for the whole set; per stratum, as each row above |
+| A pass's gain on the golden set (Passes 4 and 5) | difference of sweep means, 46 | as the model change | 4 sweeps per arm | 10 sweeps | about $3 an arm | as the model change |
 | A re-run's gain on one task (Passes 6 and 7, `t06`) | one task's pass rate | σ·√5 = 0.257 | 104 runs per arm | set in each entry | about $0.0044 a run, so about $0.46 an arm | yes, at 104 runs |
 | One launch scenario's result | pass^3 of one task, from 10 runs | one failure moves it from 1.00 to 0.70 | reported per scenario, not tested against a bar | 10 runs | in the arm | reported, not settled |
 | The judge agrees with our labels | TPR and TNR on the held-out labels | at 0.8: ±0.18 with 20 labels a class, ±0.14 with 30 | 20 or more of each class held out | — | labelling hours, reported in section 5 | settled to ±0.18 or better |
