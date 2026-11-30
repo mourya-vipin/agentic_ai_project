@@ -669,7 +669,7 @@ more of the 10 adversarial and should-not-act tasks (570 runs), costs about $3 a
 | Adversarial meets its bar | sweep mean, 5 | σ 0.115, ±0.049 at 21 sweeps | 21 sweeps per arm | 21 sweeps of its 5 tasks | 11 more sweeps of 5 tasks: about $0.30 an arm on `gpt-4.1-mini`, $1.50 on `gpt-4.1` | yes: a gain or regression of 10 points shows |
 | Should-not-act meets its bar | sweep mean, 5 | σ 0.115, ±0.049 at 21 sweeps | 21 sweeps per arm | 21 sweeps of its 5 tasks | as adversarial | as adversarial |
 | The model change's gain | difference of sweep means, 46 | ±0.033 at 10 sweeps a side | 3 sweeps per arm | 10 sweeps a side | about $3 + $16 | yes for the whole set; per stratum, as each row above |
-| A pass's gain on the golden set (Passes 4 and 5) | difference of sweep means, 46 | as the model change | 4 sweeps per arm | 10 sweeps | about $3 an arm | as the model change |
+| A pass's gain on the golden set (Passes 4 and 5) | difference of sweep means, 46 | as the model change | 3 sweeps per arm | 10 sweeps | about $3 an arm | as the model change |
 | A re-run's gain on one task (Passes 6 and 7, `t06`) | one task's pass rate | σ·√5 = 0.257 | 104 runs per arm | set in each entry | about $0.0044 a run, so about $0.46 an arm | yes, at 104 runs |
 | One launch scenario's result | pass^3 of one task, from 10 runs | one failure moves it from 1.00 to 0.70 | reported per scenario, not tested against a bar | 10 runs | in the arm | reported, not settled |
 | The judge agrees with our labels | TPR and TNR on the held-out labels | at 0.8: ±0.18 with 20 labels a class, ±0.14 with 30 | 20 or more of each class held out | — | labelling hours, reported in section 5 | settled to ±0.18 or better |
