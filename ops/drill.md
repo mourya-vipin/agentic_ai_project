@@ -5,6 +5,11 @@ Aman runs the rollback; Shruti Tewaney pulls the kill switch.
 
 The fields marked `(on the day)` are filled in during the drill and committed the same day.
 
+`scripts/drill.py` runs these steps at one console: press Enter at each step. It checks each result from the system
+(the kept releases, the kill switch's state, the spans), saves the record after each step in `state/drill/`, and fills in
+the record below at the end. `--rehearse` runs it on a scripted model with its own state and traces, and changes nothing
+here. If port 8000 is taken, it uses the next free port and says which.
+
 ## The steps
 
 1. **The release on disk, kept.**
