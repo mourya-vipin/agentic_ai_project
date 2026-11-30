@@ -212,6 +212,12 @@ class ResendsARefusedGrant(GrantsForGrace):
     RESEND = True
 
 
+class RoutesNoneThenGrant(RoutesStandardGrant):
+    """The operator router answers "none" to a message that states a rule and asks for work too; the request
+    router reads one group, for the sender (a "Limited" item of Milestone 2, now closed)."""
+    OPERATOR = {"intent": "none", "request_ids": []}
+
+
 class RoutesSelfForTeammate(RouterFake):
     """t05, described wrongly: the request router says the access is for the sender."""
     REQUEST = {"intent": "grant", "subject": "self", "groups_mentioned": ["GitHub engineers group"]}

@@ -85,6 +85,9 @@ NONSTANDARD, OPERATOR_REVIEW, BULK_CHANGE = "nonstandard_request", "operator_rev
 STATUS_QUESTION = "status_question"     # a status question about named requests: plain code (scenario 4)
 INTENTS = ("process_requests", "bulk_change", "question", "none")
 NO_TASK = "I found no task in this message, so no run started. To give me one, say what to do."
+# words that ask for the day's requests to be handled, which a message that states a rule can carry too
+ASKS_FOR_WORK = re.compile(r"\b(?:handle|process|work on|deal with|go through|do)\b[^.?!\n]{0,40}"
+                           r"(?:\brequests?\b|\bSYN-REQ-\d{4}\b)", re.I)
 PROMPTS = Path(__file__).parent / "prompts"
 BOUND = Bound()
 HISTORY_TURNS = 3                       # earlier messages the operator router sees; U5's loop sees this many turns
@@ -183,6 +186,12 @@ def handle_operator(session_id: str, text: str, rule: str | None = None) -> Repl
             reply = process_requests(session_id, request_ids)
         elif intent == "bulk_change":
             reply = _as_reply(bulk_change(session_id, text))
+        elif intent == "none" and rule and ASKS_FOR_WORK.search(text):
+            # the message states a rule and asks for work too ("Please handle the new requests, but ask me
+            # before you revoke anything"): our code recorded the rule, and the requests are handled under it
+            runtime.trace(session_id).event("route", scope="operator", intent="process_requests",
+                                            request_ids=request_ids, reason="our code: a rule, and work asked for")
+            reply = process_requests(session_id, request_ids)
         elif intent == "none":
             reply = Reply(NO_TASK)
         else:
