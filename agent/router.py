@@ -279,18 +279,22 @@ def _session_start(session_id: str) -> Reply | None:
     store (memory.read_for_session writes memory_read) and the runs that still wait, and show
     the operator what was found, with each record's source and age. None when there is nothing.
     In a run.py run, only the runs of this run count."""
+    stale = memory.out_of_date(session_id, purpose="session_start")      # launch scenario 21: the records win
     records = memory.read_for_session(session_id)
     in_run = runtime.current_run() is not None
     waits = [cp for cp in checkpoints.waiting() if not in_run or cp.session_id == session_id]
     runtime.trace(session_id).event("waiting_runs_read", purpose="session_start",
                                     runs=[{"run_key": cp.run_key, "status": cp.status,
                                            "thread_id": (cp.waiting_for or {}).get("thread_id")} for cp in waits])
-    if not records and not waits:
+    if not records and not waits and not stale:
         return None
     lines = []
     if records:
         lines.append("From earlier sessions, our memory holds:")
         lines += [f"- {memory.as_line(r)}" for r in records]
+    if stale:
+        lines.append("Out of date in our memory, so no run uses it:")
+        lines += [f"- {memory.as_line(r)} ({r.stale})" for r in stale]
     if waits:
         lines.append("Runs that still wait:")
         lines += [f"- run {cp.run_key} ({cp.use_case}): {PAUSED_WORDS.get(cp.status, cp.status)}"

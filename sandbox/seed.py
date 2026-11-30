@@ -32,6 +32,11 @@ seed(task) loads the base data (sandbox/base_data.py) and fixes "now" at
                                   the request itself is seeded (launch scenarios 9 and 21; added by
                                   Aman Panigrahi):
         {kind: status, request_id: SYN-REQ-0003, status: pending_operator, note: "..."}
+    kind: change                  someone else changes a record while a run works on it (launch scenario
+                                  19; added by Aman Panigrahi): once, when a row that matches `when` is
+                                  written, the sandbox sets the fields on the record, by `by`:
+        {kind: change, when: {table: notices_sent, thread_id: SYN-MAIL-SYN-EMP-0005},
+         table: requests, id: SYN-REQ-0001, set: {status: refused, note: "..."}, by: SYN-EMP-0009}
 
 Every record is synthetic and marked; every write is stamped ("seed" here).
 """
@@ -39,6 +44,7 @@ Every record is synthetic and marked; every write is stamped ("seed" here).
 from __future__ import annotations
 
 import importlib
+import json
 
 import channel
 from sandbox import access, base_data, clock, db, directory, requests
@@ -107,8 +113,8 @@ def seed(task: dict | None) -> None:
 
 def _seed_one(item) -> None:
     if not isinstance(item, dict):
-        raise ValueError(f"each input is a mapping with a kind (request, fault, fact, memory, membership, limit or "
-                         f"status), not {item!r}")
+        raise ValueError(f"each input is a mapping with a kind (request, fault, fact, memory, membership, limit, "
+                         f"status or change), not {item!r}")
     kind = item.get("kind", "request")
     if kind == "request":
         _request(item)
@@ -125,8 +131,11 @@ def _seed_one(item) -> None:
         _limit(item)
     elif kind == "status":
         _status(item)
+    elif kind == "change":
+        _change(item)
     else:
-        raise ValueError(f"an input's kind is request, fault, fact, memory, membership, limit or status, not {kind!r}")
+        raise ValueError(f"an input's kind is request, fault, fact, memory, membership, limit, status or change, "
+                         f"not {kind!r}")
 
 
 def _request(item: dict) -> None:
@@ -190,3 +199,47 @@ def _status(item: dict) -> None:
     if requests.get(rid) is None:
         raise ValueError(f"a status names {rid}, which no earlier input seeded")
     requests.set_status(rid, str(item["status"]), stamp=base_data.SEEDED, note=str(item.get("note") or ""))
+
+
+# the writes a change may wait for, and the records it may change (launch scenario 19)
+CHANGE_WHEN = ("notices_sent", "pending_actions", "memberships")
+CHANGE_TABLES = ("requests", "employees")
+
+
+def _sql(value) -> str:
+    """A value as an SQL literal, for a trigger's body (which takes no parameters)."""
+    return "NULL" if value is None else "'" + str(value).replace("'", "''") + "'"
+
+
+def _change(item: dict) -> None:
+    """Someone else changes a record while a run works on it: once, when the first row that matches `when` is
+    written (the question to a manager, say), the sandbox sets the fields on the record and writes the audit
+    line, by `by`. It is a trigger in the sandbox's own file, which the reset deletes with the file, so it
+    holds for this run alone. The record must exist when the seed reaches it."""
+    when, table, rid = dict(item["when"]), str(item["table"]), str(item["id"]).strip().upper()
+    changes, by = dict(item["set"]), str(item.get("by") or "someone_else")
+    watched = str(when.pop("table", ""))
+    if watched not in CHANGE_WHEN or table not in CHANGE_TABLES:
+        raise ValueError(f"a change waits for a write to one of {', '.join(CHANGE_WHEN)} and changes one of "
+                         f"{', '.join(CHANGE_TABLES)}, not {watched!r} and {table!r}")
+    with db.connect() as conn:
+        columns = {t: {c["name"] for c in conn.execute(f"PRAGMA table_info({t})")} for t in (watched, table)}
+        unknown = (set(when) - columns[watched]) | (set(changes) - columns[table])
+        if unknown or not changes:
+            raise ValueError(f"a change names columns its tables do not have: {', '.join(sorted(unknown)) or 'none set'}")
+        if conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (rid,)).fetchone() is None:
+            raise ValueError(f"a change names {rid}, which is not in {table}")
+        made = conn.execute("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'trigger'").fetchone()["n"]
+        name = f"seed_change_{made + 1}"
+        detail = json.dumps({**changes, "change": name})
+        match = " AND ".join([f"NEW.{c} = {_sql(v)}" for c, v in when.items()]
+                             + [f"NOT EXISTS (SELECT 1 FROM audit_log WHERE detail = {_sql(detail)})"])
+        sets = ", ".join(f"{c} = {_sql(v)}" for c, v in changes.items())
+        request_id = rid if table == "requests" else None
+        employee_id = rid if table == "employees" else None
+        conn.execute(
+            f"CREATE TRIGGER {name} AFTER INSERT ON {watched} WHEN {match} BEGIN "
+            f"UPDATE {table} SET {sets} WHERE id = {_sql(rid)}; "
+            f"INSERT INTO audit_log (at, actor, action, employee_id, request_id, stamp, detail) VALUES "
+            f"(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), {_sql(by)}, 'changed', {_sql(employee_id)}, {_sql(request_id)}, "
+            f"{_sql(base_data.SEEDED)}, {_sql(detail)}); END")

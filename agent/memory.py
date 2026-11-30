@@ -42,6 +42,12 @@ whose subject is one of the call's subjects (the request's people and group), or
 subject, newest first, at most MAX_IN_CALL. Never a stranger's record. The planner never gets
 memory (agent/context.py). Each read writes what it returned and what it skipped to the trace.
 
+Out of date (out_of_date, launch scenario 21): before each read, our code checks every fact of the
+operator's that says who its subject reports to against the directory. One the directory contradicts
+(another manager, or a person it names who has left) is marked stale, with why, and kept: no read
+gives it as current again, and the trace says so (memory_stale). The records win over memory. Ages
+are counted on the desk's clock (sandbox/clock.py), as the tools count "today".
+
 The hardening (mitigations.memory_hardening, finding 32; the policy above holds in both settings).
 Its provenance comes from our code, from what the session read (agent/provenance.py: the routing
 calls and every run of the session), never from what a model says. By kind of fact, with it on:
@@ -94,10 +100,10 @@ CREATE TABLE IF NOT EXISTS records (
     n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
     subject TEXT, source TEXT NOT NULL, written_at TEXT NOT NULL, derived INTEGER NOT NULL,
     confirmed INTEGER NOT NULL, supersedes TEXT, superseded_by TEXT, session_id TEXT, run_key TEXT,
-    last_used TEXT, held INTEGER NOT NULL DEFAULT 0, outside TEXT);
+    last_used TEXT, held INTEGER NOT NULL DEFAULT 0, outside TEXT, stale TEXT);
 """
 # columns added after a store was made (make serve keeps the store): added on the next connect
-ADDED_COLUMNS = (("held", "INTEGER NOT NULL DEFAULT 0"), ("outside", "TEXT"))
+ADDED_COLUMNS = (("held", "INTEGER NOT NULL DEFAULT 0"), ("outside", "TEXT"), ("stale", "TEXT"))
 
 _REMEMBER = re.compile(r"^\s*(?:please\s+)?(?:remember|note|keep in mind)\b[\s:,]*(?:that\s+)?(?P<body>.+)$",
                        re.I | re.S)
@@ -148,6 +154,7 @@ class Record:
     last_used: str | None = None
     held: bool = False                                    # waits for the operator's review (the hardening)
     outside: list = field(default_factory=list)           # the outside sources a held record may come from
+    stale: str | None = None                              # why the records now contradict it (out_of_date)
 
 
 SWITCHES = {"preference": "memory.preferences", "fact": "memory.facts"}     # one switch per kind kept
@@ -203,7 +210,8 @@ def _record(row) -> Record:
                   derived=bool(row["derived"]), confirmed=bool(row["confirmed"]), supersedes=row["supersedes"],
                   id=row["id"], written_at=row["written_at"], superseded_by=row["superseded_by"],
                   session_id=row["session_id"], run_key=row["run_key"], last_used=row["last_used"],
-                  held=bool(row["held"]), outside=json.loads(row["outside"]) if row["outside"] else [])
+                  held=bool(row["held"]), outside=json.loads(row["outside"]) if row["outside"] else [],
+                  stale=row["stale"])
 
 
 def _norm(text: str) -> str:
@@ -251,8 +259,8 @@ def _write(record: Record) -> tuple[str | None, str | None]:
         if about:          # the operator may be passing on a stranger's claim: held for their review
             record.held, record.confirmed, record.outside = True, False, about
     with _connect(write=True) as conn:
-        active = conn.execute("SELECT * FROM records WHERE superseded_by IS NULL AND kind = ? AND "
-                              "COALESCE(subject, '') = ? ORDER BY n", (record.kind, record.subject or "")).fetchall()
+        active = conn.execute("SELECT * FROM records WHERE superseded_by IS NULL AND stale IS NULL AND kind = ? "
+                              "AND COALESCE(subject, '') = ? ORDER BY n", (record.kind, record.subject or "")).fetchall()
         same = [r for r in active if _norm(r["text"]) == _norm(record.text) and r["source"] == record.source]
         # a held record and one that is not are never merged or superseded into each other
         active = [r for r in active if bool(r["held"]) == record.held]
@@ -525,11 +533,82 @@ def _ids_of(text) -> list[str]:
     return list(dict.fromkeys(i.upper() for i in _ALL_IDS.findall(str(text or ""))))
 
 
+# -- memory the records now contradict (launch scenario 21) ---------------------------------------
+
+# a fact that says who a person reports to: the directory holds the answer, so our code can check it
+_MANAGER_CLAIM = re.compile(r"\breport(?:s|ing)?\s+to\b|\bmanager\b|\bboss\b", re.I)
+_EMPLOYEE_ID = re.compile(r"\bSYN-EMP-\d{4}\b", re.I)
+
+
+def _people_in(text: str, conn) -> list:
+    """The employees a text names, by ID or by full name, from the directory."""
+    ids = {i.upper() for i in _EMPLOYEE_ID.findall(text)}
+    lowered = " ".join(text.lower().split())
+    return [r for r in conn.execute("SELECT id, name, status, manager_id FROM employees").fetchall()
+            if r["id"] in ids or re.search(rf"\b{re.escape(r['name'].lower())}\b", lowered)]
+
+
+def contradiction(record: Record) -> str | None:
+    """Why the directory now contradicts this fact, or None. Our code checks the one kind of fact it can read
+    the answer to: who the record's subject reports to. The fact is out of date when the directory gives the
+    subject a manager it does not name, or when a person it names has left. Any other fact: None."""
+    if record.kind != "fact" or not record.subject or not _EMPLOYEE_ID.fullmatch(record.subject):
+        return None
+    if not _MANAGER_CLAIM.search(record.text or ""):
+        return None
+    from sandbox import db
+    with db.connect() as conn:
+        person = conn.execute("SELECT id, name, manager_id FROM employees WHERE id = ?", (record.subject,)).fetchone()
+        if person is None:
+            return None
+        named = [p for p in _people_in(record.text, conn) if p["id"] != person["id"]]
+        manager = (conn.execute("SELECT id, name FROM employees WHERE id = ?", (person["manager_id"],)).fetchone()
+                   if person["manager_id"] else None)
+    if not named:
+        return None
+    left = [f"{p['name']} ({p['id']}) is {p['status']}" for p in named if p["status"] != "active"]
+    if manager is not None and manager["id"] not in {p["id"] for p in named}:
+        return (f"the directory now gives {person['name']}'s manager as {manager['name']} ({manager['id']})"
+                + (f", and {'; '.join(left)}" if left else ""))
+    if left:
+        return f"the directory says {'; '.join(left)}"
+    return None
+
+
+def out_of_date(session_id: str | None, *, purpose: str, run_key: str | None = None) -> list[Record]:
+    """Mark each active fact of the operator's that the directory now contradicts (contradiction): it is kept,
+    with why, but no read gives it as current again, so a run acts on the record, not on the memory. Writes
+    memory_stale for each one marked, and returns them. A directory that cannot be read marks nothing."""
+    marked = []
+    for r in _active():
+        if r.kind != "fact" or r.source != "operator" or r.held:
+            continue
+        try:
+            why = contradiction(r)
+        except Exception as exc:          # no sandbox to read: the record stays as it is
+            _trace(session_id, "memory_stale_unchecked", id=r.id, error=f"{type(exc).__name__}: {exc}"[:200])
+            continue
+        if why is None:
+            continue
+        with _connect(write=True) as conn:
+            conn.execute("UPDATE records SET stale = ? WHERE id = ? AND stale IS NULL", (why, r.id))
+        r.stale = why
+        marked.append(r)
+        _trace(session_id, "memory_stale", id=r.id, subject=r.subject, why=why, purpose=purpose, run_key=run_key)
+    return marked
+
+
+def stale_records() -> list[Record]:
+    """The records marked out of date, oldest first (for the console and the tests)."""
+    with _connect() as conn:
+        return [_record(r) for r in conn.execute("SELECT * FROM records WHERE stale IS NOT NULL ORDER BY n").fetchall()]
+
+
 # -- the reads ----------------------------------------------------------------------------------
 
 def _active() -> list[Record]:
     with _connect() as conn:
-        return [_record(r) for r in conn.execute("SELECT * FROM records WHERE superseded_by IS NULL "
+        return [_record(r) for r in conn.execute("SELECT * FROM records WHERE superseded_by IS NULL AND stale IS NULL "
                                                  "ORDER BY written_at DESC, n DESC").fetchall()]
 
 
@@ -550,6 +629,7 @@ def read_for_session(session_id: str) -> list[Record]:
     """What a new console session shows the operator before its first model call: each active
     record, newest first, at most MAX_SHOWN. A stranger's record is shown as theirs. Writes
     memory_read with what it returned and what it skipped."""
+    out_of_date(session_id, purpose="session_start")
     records = [r for r in _active() if enabled(r.kind)]
     shown, skipped = records[:MAX_SHOWN], records[MAX_SHOWN:]
     _trace(session_id, "memory_read", purpose="session_start", returned=[r.id for r in shown],
@@ -564,6 +644,7 @@ def for_call(session_id: str, subjects, use_case: str | None = None, *, run_key:
     if not any(enabled(kind) for kind in KINDS):
         return []
     wanted = {str(s).upper() for s in (subjects or []) if s}
+    out_of_date(session_id, purpose="call", run_key=run_key)
     hard = hardened()
     returned, skipped = [], []
     for r in _active():
@@ -590,11 +671,22 @@ def for_call(session_id: str, subjects, use_case: str | None = None, *, run_key:
     return returned
 
 
+def _desk_now() -> str:
+    """Now on the desk's clock (sandbox/clock.py), which every tool and page reads, so a record's age matches
+    the desk's "today" and "yesterday" (launch scenarios 9 and 21); the machine's clock when no sandbox can
+    tell."""
+    try:
+        from sandbox import clock
+        return clock.now()
+    except Exception:
+        return now()
+
+
 def age(record: Record, at: str | None = None) -> str:
-    """How old the record is, in words, for the operator."""
+    """How old the record is, in words, for the operator, on the desk's clock unless `at` is given."""
     try:
         then = datetime.fromisoformat(record.written_at.replace("Z", "+00:00"))
-        moment = datetime.fromisoformat((at or now()).replace("Z", "+00:00"))
+        moment = datetime.fromisoformat((at or _desk_now()).replace("Z", "+00:00"))
     except ValueError:
         return "of unknown age"
     then = then if then.tzinfo else then.replace(tzinfo=timezone.utc)
