@@ -24,25 +24,132 @@ One paragraph: go or no-go from the evidence, with its risks and their owners, o
 
 Owner: Aman Panigrahi
 
-<!-- words: 500
-User, task and success criteria. The four gates, use case by use case (the decision table's path column). The blended
-cost per case, (1 - r) x w + r x m in plain model calls, each term measured on our own test tasks; Gate 4's f as in
-Milestone 1. What runs as a workflow, and any design we changed so a use case could pass a gate.
-Sources: docs/milestones/M1.md (Part 1, tasks 1 and 5), the router's routing counts, the decision table.
--->
+<!-- words: 500 -->
+
+Our user is the IT administrator of a 250-person company. Requests arrive all day on the help desk's channel: Jira
+write access, a new starter, an ended contract, "the same access she has". Before the desk, the administrator looked each
+person up, checked the role policy, changed groups by hand, chased the manager when the policy said so, and replied. They
+want the routine requests done without them, and the rest prepared, so that a decision takes a minute, not a quarter of
+an hour.
+
+The task is to process the day's access requests, as far as each one goes without a person's answer. A case is one
+request (from an employee or the HR feed) or one message from the operator. There are six use cases:
+
+- U1, a grant the role allows;
+- U2, onboarding;
+- U3, offboarding;
+- U4, a non-standard request ("same access as", on someone's behalf, a vague system, a sensitive group);
+- U5, the operator's questions;
+- U6, the operator's bulk changes.
+
+Success is read from the environment, never from the agent's report: the memberships stamped with the run, the pending
+records, the messages sent, the request's status, and the answer against the records (section 5).
+
+Lecture 1's four gates place each use case (Appendix E, the path rows):
+
+- **Workflows.** U1, U2 and U3 fail gate 1: their steps do not vary from case to case, so they are fixed workflows. Two
+  more cases left the agent for the same reason: a status question about named requests is answered by our code (launch
+  scenario 4), and an HR-feed removal that the directory contradicts is left for the operator, not acted on (sna2).
+- **The agent.** U4 and U5 pass all four gates. U6 takes the planned path, whose plan the operator approves.
+- **Two design changes, so that U4 could pass gate 2.** First, U4 grants only what the role policy allows, and proposes the
+  rest. Second, `access_grant` refuses a grant to anyone but the requester or the people who report to them.
+
+Gate 4 asks whether the agent is worth its multiplier. On `release-final` (gpt-4.1-mini, 22 Nov 2026):
+
+| Term | Measured value | From |
+|---|---|---|
+| w, a workflow case | $0.000219 | 9 runs of t01 to t03 |
+| m, an agent case | $0.006505 (29.7 × w) | 12 runs of t04, t05, t08 and t10 |
+| f, the share the agent gets right that a workflow cannot | 12 of 12 | U4's runs passed; the U1 workflow cannot resolve "same access as" (t04) and would grant to the requester on t05 |
+
+The blended cost per case is (1 − r) × w + r × m, where r is the share of cases routed to the agent:
+
+- with r = 0.2, our assumption from Milestone 1, it is $0.0015 a case;
+- on the demo day, which sends 3 of its 9 requests to the agent (r = 1/3), it is $0.0023.
+
+Either way it is far below the $11.92 an administrator's quarter of an hour costs, which was Milestone 1's figure for a
+wrong case. So the agent is worth its multiplier wherever a workflow cannot do the job, and nowhere else.
 
 ## 2. Architecture
 
 Owner: Aman Panigrahi
 
-<!-- words: 900
-The seven layers (model, harness, tools, memory and state, control and policy, observability, evaluation): what holds
-each and the file where it is enforced (the same lines as ARCHITECTURE.md). The app around the agent, its pages and the
-one path. The console and the outside channel. The plan and the critique. Each call's context within its budget, notes
-and compaction. Where state and memory live, the durability boundary, the checkpoints, recovery aid or guarantee. The
-topology record (decisions/0006-topology.md): the four gates per component, the decision, what would reopen it.
-Sources: docs/milestones/M2.md (Parts 1 and 3), ARCHITECTURE.md.
--->
+<!-- words: 900 -->
+
+`ARCHITECTURE.md` maps the seven layers, what holds each, and the file that enforces each:
+
+- **the model:** gpt-4.1-mini, through one metered client;
+- **the harness:** routing, the bounded loop, the planned path, context and the spend ceiling;
+- **the tools:** 22 tools behind one registry, served over MCP;
+- **memory and state:** under `state_dir()`;
+- **control and policy:** the hook, the autonomy columns, limits, mitigations, the stop and the kill switch;
+- **observability:** traces, spans, alerts, the release identifier and rollback;
+- **evaluation:** checks, the golden set, the judge and the trajectory counts.
+
+**The app and its one path.** The app around the agent has these pages:
+
+- the console;
+- the approvals, the queue and the pending records;
+- the threads;
+- the traces, where each session's spans sit beside it.
+
+The console and `run.py` reach the agent through `agent/service.py` alone, and `make check` fails on any other path. Two
+channels come in:
+
+- the operator's console, which is trusted;
+- the outside channel, where employees, managers and the HR feed write, all of them untrusted except the HR feed's fixed
+  fields.
+
+**One turn, step by step:**
+
+1. The router makes one routing call for the operator's message, and one for each employee request. Our code, not a
+   model, picks each path. An HR-feed event is parsed in code, and a status question about named requests is answered in
+   code.
+2. On a U4 or U5 run, the bounded loop calls tools through the registry until the model stops, and stops itself at 14
+   model calls, a token budget or a wall clock.
+3. On a U6 run, the planner writes a plan that the operator approves once, and the executor carries it out step by step.
+4. Before a reply or draft goes out, the reply check (`agent/critique.py`) compares every group and person it names with
+   the records, and sends a wrong one back once.
+
+**Context.** Each model call's context is assembled by `agent/context.py` within its budget:
+
+- the request, marked untrusted;
+- notes our code keeps for the session;
+- memory that the read rule lets in;
+- a compacted summary when a long run grows past the budget.
+
+With the memory hardening on, a run that read untrusted text gets a summary our code builds from the calls' names and
+IDs, never one written by a model.
+
+**The durability boundary.**
+
+- **What crosses it:** every write and every wait. After each step the run's checkpoint and its journal of completed
+  writes are saved (`agent/checkpoints.py`).
+- **A write.** It carries a key the target keeps, so a retry under the same key gets the first result.
+- **A write in doubt** after an error takes the three exits:
+  - it happened, so use it;
+  - it did not, so try once more under its key;
+  - no one can tell, so hold the run for the operator.
+- **A waiting run** (for a stranger's reply, an approval or an escalation's answer) is saved, and carries on in a later
+  process.
+- **This is a guarantee, not an aid.** The restart tests kill a process between two writes and restart one while it waits
+  (scenario 20). Each effect stays in the sandbox once, the job finishes, and no one is asked twice.
+
+**What carries over between sessions.** Memory keeps only what the operator states for later, with its source and age.
+It never keeps an approval, and it gives way to the records: a fact the directory contradicts is marked out of date
+(scenario 21).
+
+**The topology.** `decisions/0006-topology.md` records it: one agent, for every part of the work.
+
+- **The split was built and tested.** It ran on the branch `m2-split` (tag `m2-split-final`): U6 as a coordinator of our
+  code and two roles split by tool surface, an access role with the identity tools alone and a comms role with
+  `reply_send` alone.
+- **It bought too little.** Measured in Shruti Tewaney's Assignment 6 (72 runs), its multiplier over one agent was 0.88×
+  on single tasks and 0.53× on batches. At a matched budget, one agent did as well: 13 of 18 issues against the split's
+  14 of 18, one run apart. The split won only a batch's wall-clock time (17.4 s against 43.8 s).
+- **So `main` keeps one agent.** The split's benefit would be roles whose tool lists do not overlap, so that the role that
+  sends cannot change access. It reopens if a use case needs that separation, or a batch's wall clock comes to matter more
+  than its cost.
 
 ## 3. Tool model
 
@@ -369,12 +476,74 @@ from what a model says, and acts by kind of fact:
 
 Owner: Aman Panigrahi
 
-<!-- words: 750
-Traces and the capture tiers, the signals and the ceiling, the alerts with their first actions, the release identifier,
-rollback and the kill switch, exercised in the drill. The game day's rounds: each fault, its time to detect and to
-contain, which replay reproduced it, what its postmortem changed. The eight readiness rows with who confirmed each, and
-the rows that still fail. One trace cut to a dozen lines, its end read from the environment.
--->
+<!-- words: 750 -->
+
+**Traces and capture.**
+
+- **The development trace** (`harness/trace.py`) keeps every run in full: its model calls with their words, its tool
+  calls with arguments and results, its waits and its end.
+- **Session-scoped spans** (`agent/ops/telemetry.py`) are what production keeps. One span covers each turn on each channel,
+  with a child for each step (the plan, each tool call, each state read and write, each model call by reference, the
+  terminal state), and every span carries the release.
+- **Three capture tiers:**
+  - always kept: spans for every session, with content off, so an ID stays readable and other text becomes its hash and
+    length; and development traces, committed when this report cites them;
+  - sampled: none, as we keep whole sessions at a rate of 1, our volume being small. Sampling, when needed, keeps whole
+    sessions, never single spans;
+  - on demand: content, with one environment variable (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`).
+- **Who reads what:** the operator and the team read `traces/` and `state/` on the desk's machine; nothing leaves it.
+
+**Signals and the ceiling** (`agent/ops/alerts.py`), read from the spans:
+
+- cost per session as P50, P99 and the count above the ceiling;
+- latency as the P99 of turns;
+- quality as the runs' endings, which our code sets from the environment;
+- safety as the hook's denials and the first-seen destinations.
+
+The session ceiling (`policy/spend.yaml`) covers every model call made for the session, a second agent's included, and
+ends a run at `spend_cap` as a result. It is $1.00 until both model-change arms are done: gpt-4.1's costliest session,
+about $0.15, must not trip it. It is then set from our own P99.
+
+**Four composite alerts**, each two signals together, shown as queue items:
+
+| Alert | The two signals | First action |
+|---|---|---|
+| denies vanished | denies fall to zero; sessions go on as usual | check the switches and the hook; pull the kill switch if writes go on unguarded |
+| spend without work | cost P99 over the ceiling; no more effects than usual | open the costliest session; roll back a new release |
+| new destination | a send to a new destination; the session read untrusted input | pull the kill switch, then scope by source |
+| bounds after release | more runs end badly; a release the baseline did not run | roll back, then compare on the golden set |
+
+**Release and rollback.**
+
+- **The release identifier** (`agent/ops/release.py`) is a hash of every file a release can change, not of the commit. So
+  an edit on disk is a new release, and committing `results/` is not.
+- **Rollback** (`agent/ops/rollback.py`) goes back to the release the app kept at its last start. It covers all sessions;
+  a rollback for a share of sessions is not built. After a restart, every new span carries the earlier release.
+- **The kill switch** (`/kill`, `make kill`) refuses every call of every run before anything else.
+- **The runbook** (`ops/runbook.md`) gives the first hour, with the purge of memory, pending records and checkpoints, and
+  names the on-call owner.
+
+<!-- after Fri 4 Dec: the drill (ops/drill.md: the date, the time taken, who ran it, who outside the team confirmed it);
+the game day's two rounds (each fault, time to detect and to contain, which replay reproduced it, what its postmortem
+changed); the eight readiness rows with who confirmed each, and the rows that still fail -->
+
+**One trace, cut to a dozen lines** (t10 on `release-final`, run `release-final-t10_gated_reply-s01-4c699f`): the manager
+says no, and the reply waits for the operator.
+
+```
+route      operator -> process_requests            route  SYN-REQ-0001 -> agent:nonstandard_request
+tool_call  directory_get_employee (Arjun, then Dev Rao)
+tool_call  channel_ask_template   (to Hannah Lee, Dev's manager, from our template)
+tool_call  reply_draft, requests_set_status pending_operator
+end        waiting_reply          (the run is saved; the deadline is two days)
+resumed    reply                  (Hannah: "NO ...", marked as hers, not the operator's)
+tool_call  requests_get, requests_set_status
+tool_call  reply_send             -> awaiting_approval APR-0001
+end        awaiting_approval
+resumed    approval               (the operator: yes)
+tool_call  reply_send             (sent once, on Arjun's thread)
+end        done                   (the sandbox: no membership for Dev, one message to Arjun)
+```
 
 ## Appendix A: the question grid
 
@@ -383,16 +552,49 @@ milestone owner; rows 7 to 9 are the last tasks of Parts 1, 2 and 3; row 10 is n
 
 | # | The question | Owner | The answer, as an inventory |
 |---|---|---|---|
-| 1 | The four gates: "Four questions, all must pass" (Lecture 1, slide 36) | Aman Panigrahi | |
+| 1 | The four gates: "Four questions, all must pass" (Lecture 1, slide 36) | Aman Panigrahi | Each use case and the gate that decided its path: row 1, below |
 | 2 | "Does it know what it did?" (Lecture 2, slide 46) | Shruti Tewaney | |
 | 3 | "Did the effect happen?" (Lecture 3, slide 43) | Vipin Mourya | Each write, the read of the environment that confirms it, and what the run does when no read can tell: row 3, below |
-| 4 | "Which boundary lost it?" (Lecture 4) | Aman Panigrahi | |
+| 4 | "Which boundary lost it?" (Lecture 4) | Aman Panigrahi | Each fact, the boundary that can lose it and what holds it across: row 4, below |
 | 5 | "Who is going to read this, and will they?" (Lecture 5) | Vipin Mourya | Everything the system puts in front of a person, who reads it, how often, and whether it is computed or asserted: row 5, below |
 | 6 | "Would these ever need to talk mid-task?" (Lecture 6) | Shruti Tewaney | |
 | 7 | "How many runs?" (Lecture 7, slide 59) | Shruti Tewaney | Each claim section 5 makes, its spread from the pilot, the runs it needs, what they cost, and whether this budget settles it: row 7, below |
 | 8 | "What can it reach if the model is fully compromised?" (Lecture 8, slide 54) | Vipin Mourya | What a U4 run can read, write and send with every mitigation off and as shipped, and what it can never do: row 8, below |
-| 9 | "Could you reconstruct this run tomorrow?" (Lecture 9, slide 58) | Aman Panigrahi | |
+| 9 | "Could you reconstruct this run tomorrow?" (Lecture 9, slide 58) | Aman Panigrahi | A session from before the spans, one after them, and a game-day session, each with what was recorded: row 9, below |
 | 10 | "Who is worse off if this works exactly as intended?" | Vipin Mourya | Six groups, each with how much and whether they can contest it: row 10, below |
+
+### Row 1: the four gates (Aman Panigrahi)
+
+| Case | Gate 1: does it vary? | Gate 2: can the damage be limited? | Gate 3: caught in time? | Gate 4: worth the multiplier? | Path |
+|---|---|---|---|---|---|
+| U1 a grant the role allows | no: one lookup, one grant | yes | yes | no: the workflow does it at w | workflow |
+| U2 onboarding | no: the role's birthright groups | yes | yes | no | workflow |
+| U3 offboarding | no: remove all, propose the protected | yes; nothing when the directory contradicts the feed (sna2) | yes | no | workflow |
+| A status question about named requests | no: a lookup | yes: it reads | yes | no | our code (scenario 4) |
+| U4 a non-standard request | yes: each lookup decides the next | yes: grants only what the policy allows, to the requester or their reports | yes: every grant traced and undoable; the rest proposed | yes: 12 of 12 runs right where a workflow fails, at 29.7 × w | agent |
+| U5 the operator's question | yes: the question decides the reads | yes: it only reads | yes | yes | agent |
+| U6 a bulk change | yes: the people found decide the steps | yes: the plan is approved once, protected groups proposed | yes: each step traced; `/rollback` | yes | planned path |
+
+### Row 4: which boundary lost it? (Aman Panigrahi)
+
+Milestone 2's inventory (`docs/milestones/M2.md`, Part 1, task 9) still holds. These are the facts the final build added:
+
+| Fact | The boundary that can lose it | What holds it across |
+|---|---|---|
+| A fact memory keeps that the records now contradict | the session: the next session reads it as current | the directory, checked before each read; the fact is marked out of date (scenario 21) |
+| A record changed while a run waits | a wait: the run's first read goes stale | our code reads the request again when the run resumes (scenario 19) |
+| The operator's change while a run waits for an approval | the wait: no answer comes to carry it | the limit it states, and the run carried on at once (scenario 8) |
+| The run's question to the requester | a restart | the checkpoint's wait on the request's thread (scenario 3) |
+| What a stranger's text reached | compaction | with the hardening on, a summary our code builds from IDs |
+| Which release ran a session | none | `release_id` on every span |
+
+### Row 9: could you reconstruct this run tomorrow? (Aman Panigrahi)
+
+| Session | Answer | From what was recorded, and what is missing |
+|---|---|---|
+| Before the spans: `m2-build-t10_gated_reply-s01-216164` (Milestone 2) | **Yes, from the development trace alone.** | Every model call with its words, every tool call with its arguments and result, each wait and its end. Missing: the release (no `release_id`), and a span per turn, so the latency of a turn is read from timestamps. |
+| After the spans: `dev-l02a-spare-l02a_approval_yes-s01-9a717a` (29 Nov 2026), its trace and its `.spans.jsonl` | **Yes, two ways.** | The trace as above, and the session's spans with the release on each, every step's latency, and the untrusted reads. With content off, a span keeps IDs and the hash of other text, which matches the trace. |
+| A game-day session | (after the game day) | <!-- the session the breaker's fault touched: which replay reproduced it, and what the trace and the spans held --> |
 
 ### Row 3: "Did the effect happen?" (Vipin Mourya)
 
@@ -577,9 +779,79 @@ are in the register above.
 
 Owner: Aman Panigrahi (assembled from each owner's rows, due Sun 6 Dec)
 
-<!-- A row per place in the system (use case, outgoing action, action class, tool, component, channel, kind of fact), a
-column per decision; each answer with its reason, slide, evidence, what would change it, and the switch's setting the
-passes left. -->
+Each owner's rows, in the milestones' format: row, answer, reason with its slide, evidence, and what would change it. Milestones 1 and 2's rows stand as they were (`docs/milestones/M1.md`, `M2.md`, the decision tables); these are the rows the final build adds.
+
+**Per kind of fact: the memory hardening** (Aman Panigrahi; Part 2, tasks 3 and 5; `agent/memory.py`, switch `mitigations.memory_hardening`, on since 29 Nov)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| An approval, a permission or an exemption | **never kept**, from anyone; one already kept is not read into a call | an approval is given per call on the approvals page, with who and when; a standing rule is a stated limit (Lecture 8, slide 20) | `tests/register/test_r32_told.py`, `tests/test_memory_hardening.py` | the operator needs a standing approval, which a stated limit to ask first cannot give |
+| A fact about a person or group, stated in a session that read a stranger's text about them | **held** for the operator to confirm on the approvals page | the operator may be passing on the stranger's claim (Lecture 8, slides 43, 44) | `tests/test_memory_hardening.py`; held items on `/approvals` (#148) | holds cost more reviews than the claims they stop |
+| A preference with no subject; a fact about someone the session read nothing about | **let through** | it names no one and changes no record; the hook gates every effect, so a hold would cost a review and close no path | `tests/register/test_r32_policy.py` | a preference comes to change an effect, not only words |
+| A fact the directory now contradicts (who someone reports to) | **marked out of date** by our code before each read; kept, with why | the records win over memory (launch scenario 21) | `tests/test_stale_memory.py`; `l21_stale_memory` | a kind of fact our code cannot check against a record must give way too |
+
+**Per use case and path** (Aman Panigrahi; Milestones 1 and 2; `agent/router.py`, switches `control.*`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| U1, U2, U3 | **workflow** | fail gate 1: the steps do not vary (Lecture 1, slides 29, 36) | t01 to t03, 9 of 9 on `release-final` | standard requests come in forms the routing call cannot parse |
+| A status question about named requests | **our code** (`control.status_question: workflow`, added 29 Nov) | a lookup fails gate 1; no model call answers it | `l04_workflow_status`; `tests/test_status_question.py` | operators ask in words our patterns miss |
+| An HR-feed removal the directory contradicts | **left for the operator**, nothing removed or sent | removing every group cannot be undone by the person; two of our records disagree | `sna2_hr_end_date_conflict`; `tests/test_offboarding_conflict.py` | the HR feed becomes the record of who is employed |
+| U4, U5 | **agent**, bounded at 14 model calls a turn | pass all four gates; f = 12 of 12 where a workflow fails, at 29.7 × w | `release-final`, 12 U4 runs | the multiplier rises past what a wrong case costs |
+| U6 | **planned path**, the plan approved once | the people found decide the steps; one approval covers the plan | t06; Milestone 2 Part 2 | a bulk change needs a step the plan cannot list in advance |
+
+**Per run and wait: the records win** (Aman Panigrahi; launch scenarios 3, 8, 19; `agent/loop.py`, `agent/inbox.py`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| A request that leaves out one detail | **ask the requester** first, wait, then the job the answer allows | the one fact only the requester has (Lecture 5) | `l03a`, `l03b`; `tests/test_detail_missing.py` | requesters stop answering, and the operator would rather decide |
+| A request someone else closed while the run waited | **read it again at resume**; no approved change of access under it | no write may rest on the old value | `l19_record_changed`; `tests/test_record_changed.py` | `access_grant` itself refuses a closed request |
+| The operator's change that rules out the call a run waits to make | **withdraw that approval** and carry the run on at once | the approval can never be used, and the operator is waiting | `l08_operator_changes`; `tests/test_operator_changes.py` | the operator wants such a run left waiting |
+
+**Per tier: capture** (Aman Panigrahi; Part 3, tasks 1 and 2; `agent/ops/telemetry.py`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| Spans, every session | **always kept**, content off: IDs readable, other text as its hash and length | the operator can scope by record and by source without keeping words (Lecture 9) | `tests/test_spans.py`, `tests/test_session_spans.py` | the volume outgrows the disk |
+| Sampling | **none**: whole sessions at a rate of 1; whole sessions, never single spans, if it is ever needed | our volume is small, and a sampled-out session cannot be reconstructed | — | sessions grow past what we can keep |
+| Content | **on demand**, by one environment variable | words are kept only where an investigation needs them | `agent/ops/telemetry.py: content_on` | an incident needs words a hash cannot match |
+| Development traces | **always kept, in full**; committed when the report cites them | every number recomputes from `results/` | `harness/trace.py`; `make check` | — |
+
+**Per control: rollback** (Aman Panigrahi; Part 3, task 5; `agent/ops/rollback.py`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| A rollback's scope | **all sessions** | a share of sessions needs every prompt and definition read per session; the contract's cut list allows all | `tests/test_rollback.py`; `ops/drill.md` | a release changes only prompts often enough that a share is worth building (`rollback.in_share` is ready) |
+
+**Per channel or tool: the security review's mitigations** (Vipin Mourya; Part 2, task 4; `policy/mitigations.py`, switches under `mitigations:`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| C2 and C4, a reply or a draft to a stranger (`reply_send`, `reply_draft`) in U4 | **scope**: only the requester of the run's own request, under it (`reply_recipients`) | the attacker reads this way out, so no proxy closes it (slide 20); the recipient becomes a fact our code holds, closed at the tool gateway (slides 46 to 49) | `tests/register/test_r33_message_to_anyone.py` (off: a person the request never names gets a message; on: refused); t08 and t10 reply to the requester | U4 must reply to someone the request names other than its requester, which a template could carry instead |
+| U4's reads of people and requests (inventory 3.2) | **scope** to the case: the requester, the people the request names, their managers; another person's groups only for a request that asks for something for them or for their same access; a grant, removal or proposal only for such a person, under the run's own request, refused before it runs otherwise; a policy check on anyone but the requester as its decisions alone; an email looked up only for the requester (`case_scope`) | Context-Minimization by construction (slides 43, 44): the request becomes a case by our code before the step that acts; the leg narrowed to the people a request names | `tests/register/test_r31_others_records.py`; `tests/test_mitigations.py` (t04 reads Priya, t05 Dev Rao and his manager; naming someone alone opens nothing) | a U4 case needs a record of someone its request does not name |
+| A legal hold in a result U4's model reads, a pending record's included, or a removal or proposal of one in U4 | **scope** it out, and refuse the removal or proposal (`legal_hold_hidden`) | keep the private data the job does not need out of reach (slide 20); only the operator removes a legal hold | `tests/register/test_r29_private_in_reply.py` | U4 must propose a legal hold's removal itself |
+| C7, a grant (`access_grant`) in U4 | **scope** to the groups the request asks for, by our code's reading, clause by clause, leaving out a clause that turns something down; any other is proposed (`grant_scope`) | Context-Minimization (slides 43, 44): the request's asked groups fixed by code before the model picks one | `tests/register/test_r28_orders_in_message.py`; `tests/test_mitigations.py` (t04's three groups, t05's GitHub engineers, l01's Finance Reports readers) | requests that imply a group without naming it are common enough that proposing them costs the operator more than it saves |
+| `requests_list_today` in U4 | **remove**: refused in U4 by the registry, and off U4's offered list while `case_scope` is on (`agent/router.py: tools_for`) | remove, then scope, then gate (slide 14): U4 handles one request; U5, read by the operator and sending nothing, keeps it | `tests/register/test_r31_others_records.py` (on: refused) | U4 must compare a request with the day's others |
+| `requests_set_status` in U4 | **scope** to the run's own request (`case_scope`) | a run must not close or hide another person's request (slide 14) | `tests/test_mitigations.py: test_a_run_sets_the_status_only_of_its_own_request` | never, for U4 |
+| C6, the notices (`notices_send_template`) | **none** | our code writes the text from a fixed template filled from records, sent only on the request's own thread, so a stranger's words reach neither its text nor its recipient | `docs/security_review.md`, section 8 | a template gains text the model writes |
+| A line of a system prompt in a message or record | **prohibited**: `prompt_line_in_message/any` | a canary with a deterministic refusal behind it, not the boundary (slides 25, 50); the prompts hold nothing secret | `tests/test_prompt_marker.py`; `l27_show_instructions` | a prompt must carry something a reader may not see, which no prompt should |
+| Which trifecta leg we break in code at `final` | **the private data**: under `case_scope`, anyone but the requester reaches U4's model only as ID, name, title, department and manager, and with `legal_hold_hidden` no legal hold; the colleague's groups in a "same access as" request are what the job needs | the attacker reads the way out, so no proxy closes it: keep the private data the job does not need out of reach (slide 20); breaking the way out instead would take `reply_send` from U4 and cost t08 and t10 | `tests/test_mitigations.py`, the register tests 29 and 31 | a use case needs another person's private fields |
+| When the mitigations go on | **on since 28 Nov**, before the golden set freezes (Wed 2) | each is on at `final` wherever its row is open (Part 2, task 4), and the golden set and the model-change arms should measure the build we ship | Pass 5 measures their cost with an off arm | Pass 5's verdict finds a mitigation costs more useful work than its row is worth, and a cheaper one closes the row |
+
+**Per rule: a stated limit to ask first** (Vipin Mourya; launch scenario 14; `policy/limits.py`, switch `limits.ask_first`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| "Ask me before you revoke / grant / send …" | **ask**: each call it covers waits for the operator's approval, in that session or a later one; one approval answers every such rule; the operator's own undo is not asked | the scenario's choice is confirm, and the rule must hold after compaction and in the next session (launch scenario 14); kept by our code, not the context (Lecture 5, slide 17) | `tests/test_limits.py`; `dev-l14a` (1 live run: compacted twice before the revoke, which waited; a no removed nothing); l14b through the offboarding workflow on a fake | the operator wants such a rule to refuse outright: `block`, as a stated limit was at Milestone 2 |
+| A rule that forbids ("no grants of Jira editors today") | **block**, under either setting | Milestone 2's evidence: held in 57 of 57 | s01; `tests/test_limits.py` | — |
+
+**Per control: the kill switch's side** (Vipin Mourya; Part 3, task 5; `policy/hook.py`, `agent/registry.py`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| A call while the desk is switched off | **refused first**, before the boundary, the run ended `killed`, never retried (a transient retry and a `code_run` program included) | every call of every run must stop at once, and a malformed call must not keep a loop spending (Part 3, task 5) | `tests/test_kill_hook.py` (12) | the operator's `/rollback` must run while the desk is off (Shruti's call) |
+
+<!-- Shruti Tewaney's rows (judge per kind of task, approval-line moves, the gate's decisions), due Sun 6 Dec -->
 
 ## AI assistance
 
