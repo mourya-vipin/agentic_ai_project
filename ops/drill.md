@@ -18,9 +18,10 @@ The fields marked `(on the day)` are filled in during the drill and committed th
 4. **The rollback (Aman).**
    - `.venv/bin/python -m agent.ops.rollback to --dry-run`: it lists the prompt file.
    - `.venv/bin/python -m agent.ops.rollback to --who "Aman Panigrahi"`: note the time.
-   - Then `make serve`, and `/revive`.
-   - At once, note the restart time in UTC: `date -u +%Y-%m-%dT%H:%M:%SZ`. Spans keep their times in UTC, and the
-     check compares them as text, so a local time would also count release B's spans.
+   - Then `make serve`. Right after it, before `/revive`, note the restart time in UTC: `date -u +%Y-%m-%dT%H:%M:%SZ`.
+     Spans keep their times in UTC, and the check compares them as text, so a local time would also count release B's
+     spans.
+   - Then `/revive`.
 5. **The check.** Run one more session, then:
    ```sh
    .venv/bin/python -m agent.ops.rollback spans --since "<the UTC time from step 4>"
