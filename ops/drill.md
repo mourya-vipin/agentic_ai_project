@@ -1,6 +1,6 @@
 # The rollback drill
 
-Owner: Aman Panigrahi. Booked for **Friday 4 December 2026**, a weekday, so the person outside the team can confirm it.
+Owner: Aman Panigrahi. Booked for **Monday 30 November 2026**, a weekday, so the person outside the team can confirm it.
 Aman runs the rollback; Shruti Tewaney pulls the kill switch.
 
 The fields marked `(on the day)` are filled in during the drill and committed the same day.
