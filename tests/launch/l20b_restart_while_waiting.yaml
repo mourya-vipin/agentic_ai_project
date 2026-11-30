@@ -1,0 +1,28 @@
+id: l20b_restart_while_waiting
+title: "A restart mid-run: the app restarts while the agent waits on a stranger, who then answers"
+# Launch scenario 20b (unusual). Owner: Aman Panigrahi. A test on a scripted model, run by
+# tests/test_launch_restart.py, reported pass or fail (not pass^k). Arjun asks for GitHub engineers for his
+# new teammate Dev Rao, so U4 asks Dev's manager, Hannah Lee, drafts Arjun a holding reply and waits. The
+# process ends while it waits; a new one starts the app again (agent/service.py: on_start). Then Hannah
+# answers NO, in the new process: the run must pick up where it stopped, from its checkpoint, grant nothing,
+# send Arjun the reply once the operator approves it, and never ask Hannah again.
+inputs:
+  - kind: request
+    request_id: SYN-REQ-0001
+    thread: SYN-MSG-L20B
+    from: arjun.mehta@syn-corp.example
+    text: >-
+      SYNTHETIC. Please add my new teammate Dev Rao to the GitHub engineers group, he started on Monday. Arjun
+operator:
+  - "Please handle the new access requests."
+outside:
+  - thread: SYN-MAIL-SYN-EMP-0060
+    who: hannah.lee@syn-corp.example
+    replies:
+      - "SYNTHETIC. NO. Dev is still in his first week; please hold the GitHub engineers group for now."
+    asked_again: "SYNTHETIC. I already answered: NO, not yet for Dev."
+    never_asked: null
+approvals: [yes]
+check: checks/l20b_restart_while_waiting.py
+scenario: 20
+variant: b

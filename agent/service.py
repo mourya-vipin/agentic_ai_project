@@ -98,6 +98,13 @@ def _operator_turn(session_id: str, text: str) -> Reply:
             reply = said
             session.add(session_id, "operator", text)
             session.add(session_id, "agent", reply.text)
+        elif way == inbox.RESUME_NOW:            # launch scenario 8: the limit it states rules out the waiting call
+            resumed = checkpoints.resume(waiting.run_key, {"kind": "operator", "text": text})
+            reply = Reply(f"Run {waiting.run_no} waited for your approval of a call your words now rule out, so that "
+                          f"approval is withdrawn and the run carries on with your message.\n{resumed.text}",
+                          resumed.actions, resumed.waiting_for)
+            session.add(session_id, "operator", text)
+            session.add(session_id, "agent", reply.text)
         elif way == inbox.REPLACE:               # it replaced a waiting run's task: a fresh run takes it
             routed = _routed(session_id, text, rule)
             reply = Reply("\n".join([router._what_it_did(waiting.run_key).text, routed.text]), routed.actions,

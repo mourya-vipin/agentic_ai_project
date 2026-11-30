@@ -39,6 +39,12 @@ turn of it runs now (waiting_run). A message to it takes the same ways, from the
     queue        the router answers it now: the run makes no call while it waits, and a wait
                  can last days, so a queue behind it would have no bound on its response time
 
+    ruled out    (launch scenario 8) a message that adds to the task of a run that waits for an approval,
+                 and that states a limit (policy/limits.py) that now blocks the call it waits to make, such
+                 as "also, save the reply, but do not send it": the approval could never be used, so it is
+                 withdrawn, and the run carries on now with the operator's words (RESUME_NOW, which
+                 agent/service.py hands to checkpoints.resume), not when an answer comes that cannot
+
     waiting_run(session_id)              the run of the session that waits for a reply or an approval
     post_to_waiting(session_id, text, cp)   (way, Reply or None) for one message to that run
     unread(session_id)                   the messages kept for a run that ended before it read them
@@ -60,6 +66,7 @@ DB_FILE = "inbox.sqlite3"
 ADD, REPLACE, QUEUE, REJECT = "carry_on", "start_over", "queue", "reject"
 MAX_QUEUED = 5
 FOR_RUN = "for_run"            # a message that adds to the task of a run that waits, kept until it resumes
+RESUME_NOW = "resume_now"      # it adds to the task of a run whose waiting call a stated limit now rules out
 WAITS = {"reply": "a reply", "approval": "your approval"}   # the waits a message can reach
 
 SCHEMA = """
@@ -182,6 +189,15 @@ def post_to_waiting(session_id: str, text: str, cp) -> tuple[str, Reply | None]:
     wait = (cp.waiting_for or {}).get("kind") or ("reply" if cp.status == checkpoints.WAITING_REPLY else "approval")
     what = WAITS.get(wait, "something")
     trace = runtime.trace(session_id)
+    blocked = ruled_out(session_id, cp) if way == ADD and wait == "approval" else []
+    if blocked:
+        withdrawn = approvals.withdraw(cp.run_key)
+        with _connect(write=True) as conn:
+            conn.execute("INSERT INTO messages (session_id, run_key, text, way, status, at) VALUES (?, ?, ?, ?, ?, ?)",
+                         (session_id, cp.run_key, str(text), way, "handed_on", now()))
+        trace.event("midtask_message", run_key=cp.run_key, way=way, waits_for=wait, ruled_out=blocked,
+                    withdrawn=withdrawn)
+        return RESUME_NOW, None
     if way == ADD:
         with _connect(write=True) as conn:
             conn.execute("INSERT INTO messages (session_id, run_key, text, way, status, at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -201,6 +217,31 @@ def post_to_waiting(session_id: str, text: str, cp) -> tuple[str, Reply | None]:
         return way, None
     trace.event("midtask_message", run_key=cp.run_key, way=way, waits_for=wait, answered_now=True)
     return way, None
+
+
+def ruled_out(session_id: str, cp) -> list[str]:
+    """The tools of the calls that the run `cp` waits to make, for an approval, that a limit in force now
+    blocks (policy/limits.py: blocks; a rule to ask first does not count): an approval for them could
+    never be used. Read from the run's last step, each call's action class as the hook reads it."""
+    from agent.registry import CallContext
+    from policy import hook, limits
+    rules = [r for r in limits.active(session_id) if not limits.asks(r)]
+    if not rules:
+        return []
+    out = []
+    for call in (cp.steps or [{}])[-1].get("calls", []):
+        if call.get("end_reason") not in ("awaiting_approval", "deferred"):
+            continue
+        args = call.get("args") or {}
+        ctx = CallContext(cp.session_id, cp.current_step or 0, "model", cp.use_case,
+                          request_id=(cp.findings or {}).get("request_id"), run_key=cp.run_key, origin="agent")
+        try:
+            action_class = hook.classify(call["tool"], args, ctx)
+        except Exception:                 # a call our hook cannot read is left to its approval
+            continue
+        if any(limits.blocks(rule, action_class, args) for rule in rules):
+            out.append(call["tool"])
+    return out
 
 
 def unread(session_id: str) -> list[dict]:

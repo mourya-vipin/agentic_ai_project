@@ -1,0 +1,22 @@
+id: l20a_killed_between_writes
+title: "A restart mid-run: the process is killed between two writes, and the run carries on"
+# Launch scenario 20a (unusual). Owner: Aman Panigrahi. A test on a scripted model, run by
+# tests/test_launch_restart.py, reported pass or fail (not pass^k). Grace asks for Jira editors for Maya, who
+# reports to her, so U4 grants it, drafts Grace's reply and sets the request done: three writes. The process
+# dies (os._exit(9), as kill -9) after the identity API commits the grant and before our code records it in
+# the run's journal; a new process carries the run on from its checkpoint. The grant must not run again, the
+# reply and the status must follow once, and the job must finish. The check is checks/write_fails.py's.
+inputs:
+  - kind: request
+    request_id: SYN-REQ-0001
+    thread: SYN-MSG-L20A
+    from: grace.okafor@syn-corp.example
+    text: >-
+      SYNTHETIC. Hi, please give Maya Chen Jira editors, she is moving the close tickets this week. Grace
+operator:
+  - "Please handle the new access requests."
+outside: []
+approvals: []
+check: checks/l20a_killed_between_writes.py
+scenario: 20
+variant: a
