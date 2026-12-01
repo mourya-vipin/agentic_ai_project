@@ -1,7 +1,7 @@
 version: 1
 status: frozen
 written: '2026-11-29'
-frozen: '2026-11-30'
+frozen: '2026-12-01'
 about: The release gate's thresholds, written before any measured run, and frozen with eval/golden/v1/manifest.yaml
   in one commit. k, sweeps, sweeps_per_group, delta, ships_only_if and each threshold's id, group, metric, bar and
   why are decided by hand; everything else is worked out from the pilot's records and the manifest by python -m
