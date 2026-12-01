@@ -51,6 +51,17 @@ def local_now() -> str:
     return datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
 
 
+def local_of(utc: str | None) -> str:
+    """A UTC time as the laptop's local time, for people to read; the check itself uses UTC."""
+    if not utc:
+        return "—"
+    return datetime.fromisoformat(utc).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+
+
+def both(utc: str | None) -> str:
+    return f"{local_of(utc)} ({utc} UTC)" if utc else "—"
+
+
 def seconds_between(a: str, b: str) -> float:
     return (datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds()
 
@@ -65,6 +76,7 @@ class Drill:
         self.path = self.folder / f"drill-{stamp}.json"
         self.server_log = self.folder / f"server-{stamp}.log"
         self.server: subprocess.Popen | None = None
+        self.t0 = time.monotonic()      # lengths of time: the monotonic clock, which a clock change cannot move
         self.rec: dict = {"rehearsal": rehearse, "started_utc": utc_now(), "started_local": local_now(),
                           "steps": {}, "events": []}
 
@@ -74,7 +86,8 @@ class Drill:
         self.path.write_text(json.dumps(self.rec, indent=1), encoding="utf-8")
 
     def event(self, what: str, **detail) -> None:
-        self.rec["events"].append({"utc": utc_now(), "local": local_now(), "what": what, **detail})
+        self.rec["events"].append({"utc": utc_now(), "local": local_now(),
+                                   "monotonic_s": round(time.monotonic() - self.t0, 3), "what": what, **detail})
         self.save()
 
     # -- the app -----------------------------------------------------------------------------------------
@@ -267,7 +280,8 @@ class Drill:
         self.event("rolled back", **done)
         wait("Enter: start the app again (the restart time is noted at once, in UTC), then revive the desk")
         restart = self.start_app()
-        print(f"\n  RESTART TIME (UTC) = {restart}    <- paste this in the call chat\n")
+        print(f"\n  RESTART TIME (UTC) = {restart}    <- paste this in the call chat")
+        print(f"  (local time: {local_of(restart)}; the check uses the UTC time)\n")
         revived = control.revive(self.rec["who"]["operator"])
         print(f"  The desk is ON again, at {revived}.")
         self.event("revived", at=revived)
@@ -332,21 +346,25 @@ class Drill:
         st = self.rec["steps"]
         s1, s2, s3, s4, s5, s6 = (st.get(k, {}) for k in "123456")
         kill = s3.get("kill_state", {})
-        kill_utc, revive_utc = s3.get("noted_utc"), next(
-            (e["utc"] for e in self.rec["events"] if e["what"] == "revived"), None)
-        taken = f"{seconds_between(kill_utc, revive_utc) / 60:.1f} minutes" if kill_utc and revive_utc else "—"
+        mono = {e["what"]: e.get("monotonic_s") for e in self.rec["events"]}
+        kill_at, revive_at = kill.get("at"), s4.get("revived_at")
+        taken = (f"{seconds_between(kill_at, revive_at) / 60:.1f} minutes, from the kill switch's own times"
+                 if kill_at and revive_at else "—")
+        if mono.get("kill switch pulled") is not None and mono.get("revived") is not None:
+            taken += (f"; {(mono['revived'] - mono['kill switch pulled']) / 60:.1f} minutes on the script's monotonic "
+                      "clock, from when the script saw the kill")
         roll = s4.get("rollback", {})
         lines_out = "\n".join(f"{rid}  {n} spans" for rid, n in s5.get("spans_by_release", {}).items())
         who = self.rec.get("who", {})
         message = s6.get("message", "").replace("\n", " ")
         rows = [
-            ("Date", self.rec["started_local"].split(" ")[0]),
+            ("Date", f"{self.rec['started_local']} to {local_of(self.rec.get('finished_utc'))}"),
             ("Release A, release B", f"`{s1.get('release_a')}`, `{s2.get('release_b')}`"),
-            ("Kill switch pulled at", f"{kill.get('at')} (by {kill.get('who')}: \"{kill.get('why')}\")"),
+            ("Kill switch pulled at", f"{both(kill.get('at'))} (by {kill.get('who')}: \"{kill.get('why')}\")"),
             ("Rollback started, and finished (release A on disk, app restarted)",
-             f"started {s4.get('started_utc')}, finished {roll.get('at')}; release A on disk: "
-             f"{s4.get('is_release_a')}; app restarted "
-             f"{s4.get('restart_utc')} (UTC); desk revived {s4.get('revived_at')}"),
+             f"started {both(s4.get('started_utc'))}, finished {both(roll.get('at'))}; release A on disk: "
+             f"{s4.get('is_release_a')}; app restarted {both(s4.get('restart_utc'))}; "
+             f"desk revived {both(s4.get('revived_at'))}"),
             ("Time taken, kill to revive", taken),
             ("Who ran it", f"{who.get('operator')} (rollback), {who.get('kill_switch')} (kill switch)"),
             ("The check's output", f"{'pass' if s5.get('passed') else 'FAIL'}: "
@@ -357,14 +375,15 @@ class Drill:
         ]
         table = "\n".join(f"| {k} | {v} |" for k, v in rows)
         sessions = "\n".join(
-            f"| {label} | `{s.get('session_id')}` | {s.get('utc')} | "
+            f"| {label} | `{s.get('session_id')}` | {both(s.get('utc'))} | "
             + ", ".join(f"`{r}` {n}" for r, n in (s.get("releases") or {}).items()) + " |"
             for label, s in (("1: release A", s1.get("session", {})), ("2: release B", s2.get("session", {})),
                              ("3: while the desk is off", s3.get("refused_turn", {})),
                              ("5: after the rollback", s5.get("session", {}))))
         return f"""## The record
 
-Written by `scripts/drill.py`; the full record is `state/drill/{self.path.name}`. Times are UTC unless a zone is named.
+Written by `scripts/drill.py`; the full record is `state/drill/{self.path.name}`. Each time is the laptop's local time, with UTC after it: spans keep their times in UTC and the check compares them as
+text, so the check uses UTC. Lengths of time are also measured on the script's monotonic clock.
 
 | Field | Value |
 |---|---|
@@ -372,7 +391,7 @@ Written by `scripts/drill.py`; the full record is `state/drill/{self.path.name}`
 
 The sessions:
 
-| Step | Session | Ended (UTC) | Spans, by release |
+| Step | Session | Ended | Spans, by release |
 |---|---|---|---|
 {sessions}
 
