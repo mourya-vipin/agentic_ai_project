@@ -218,8 +218,10 @@ class Drill:
         for c in refused:
             print(f"    refused: {c['tool']} (run {c['run_key']}, verdict {c['verdict']})")
         shown = bool(refused) and not ran
-        runs = sorted({c["run_key"] for c in refused})
-        retried = any(sum(1 for c in refused if c["run_key"] == r) > 1 for r in runs)
+        # a retry is the same tool called again in the same run; a second, different call (the workflow marking the
+        # request "left for you") is not one
+        retried = any(sum(1 for d in calls if (d["run_key"], d["tool"]) == (c["run_key"], c["tool"])) > 1
+                      for c in refused)
         print(f"  {'SHOWN: the call was refused, nothing ran, and no run tried again' if shown and not retried else 'NOT SHOWN: read the lines above'}")
         print(f"  The confirmer can read it at {BASE}/traces/session/{turn['session_id']}\n")
         result = {"request": request, "turn": turn, "calls": calls, "refused": refused, "ran": ran,
@@ -369,7 +371,9 @@ class Drill:
         while True:
             line = input("  > ")
             if not line.strip():
-                break
+                if lines:
+                    break
+                continue                # an empty line before any text (a paste that starts with one) is skipped
             lines.append(line)
         self.rec["steps"]["6"] = {"confirmer": name, "message": "\n".join(lines), "done_utc": utc_now()}
         self.event("confirmation recorded", confirmer=name)
