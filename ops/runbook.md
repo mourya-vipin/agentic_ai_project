@@ -24,7 +24,7 @@ Vipin Mourya's first hour for our worst row, R29, is in `docs/security_review.md
 here, with the purge steps below added to its remediation.
 
 1. **Contain (minutes 0 to 5).**
-   - Pull the kill switch: `/kill <why>` at the console, or `make kill WHY="<why>"` from a shell. Every call of every run is then refused, and the queue halts.
+   - Pull the kill switch: `/kill <why>` at the console, or `make kill WHY="<why>"` from a shell. Every tool call of every run is then refused and not retried, so no record changes. A new request is still read and routed (a model call); its run then ends without a write (`workflow_refused` for a workflow, `killed` for the agent's loop) and leaves the request for the operator.
    - Stop the app if it is wedged.
 2. **Scope (minutes 5 to 20), by source, not by user.** Every run that read the poisoned source, and every write it made:
    ```sh

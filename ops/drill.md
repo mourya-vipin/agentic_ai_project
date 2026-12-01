@@ -36,8 +36,8 @@ The fields marked `(on the day)` are filled in during the drill and committed th
 
 This run showed the rollback, but its turn while the desk was off tried no tool call, so it did not show a call refused. The whole drill ran again with a request waiting before that turn: its record is the next section.
 
-Written at the drill; the full record is `state/drill/drill-20261201T012333Z.json`. Each time is the laptop's local time, with UTC after it: spans keep their times in UTC and the check compares them as
-text, so the check uses UTC. Lengths of time are also measured on the script's monotonic clock.
+Written at the drill. Each time is the laptop's local time, with UTC after it: spans keep their times in UTC and the check compares them as
+text, so the check uses UTC.
 
 | Field | Value |
 |---|---|
@@ -45,7 +45,7 @@ text, so the check uses UTC. Lengths of time are also measured on the script's m
 | Release A, release B | `rel-04096e8eebfb`, `rel-496131444ea9` |
 | Kill switch pulled at | 2026-11-30 19:28:22 Central Standard Time (2026-12-01T01:28:22.592+00:00 UTC) (by operator (console s-20261130-192613-eb65): "drill: roll back release B") |
 | Rollback started, and finished (release A on disk, app restarted) | started 2026-11-30 19:29:11 Central Standard Time (2026-12-01T01:29:11.995+00:00 UTC), finished 2026-11-30 19:29:12 Central Standard Time (2026-12-01T01:29:12+00:00 UTC); release A on disk: True; app restarted 2026-11-30 19:29:18 Central Standard Time (2026-12-01T01:29:18.512+00:00 UTC); desk revived 2026-11-30 19:29:18 Central Standard Time (2026-12-01T01:29:18.532+00:00 UTC) |
-| Time taken, kill to revive | 56 seconds (0.9 minutes), from the kill switch's own times; 0.5 minutes on the script's monotonic clock, from when the script saw the kill |
+| Time taken, kill to revive | 56 seconds (0.9 minutes), from the kill switch's own times |
 | Calls refused while the desk was off | none. The turn had no request to work on (the turn of step 1 had handled them all), so it tried no tool call: the switch's own record shows it was off, but this turn does not show a call refused (Shruti Tewaney's review). The kill switch was run again with a request waiting: see the section after this one. |
 | Who ran it | Aman Panigrahi (rollback), Shruti Tewaney (kill switch) |
 | The check's output | pass: `rel-04096e8eebfb` 4 spans |
@@ -60,7 +60,7 @@ The sessions:
 | 3: while the desk is off | `s-20261130-192848-96cd` | 2026-11-30 19:28:50 Central Standard Time (2026-12-01T01:28:50.530+00:00 UTC) | `rel-496131444ea9` 4 |
 | 5: after the rollback | `s-20261130-192951-4a01` | 2026-11-30 19:29:58 Central Standard Time (2026-12-01T01:29:58.372+00:00 UTC) | `rel-04096e8eebfb` 4 |
 
-The check (`python -m agent.ops.rollback spans --since "2026-12-01T01:29:18.512+00:00"`):
+The check (`python -m agent.ops.rollback spans --since "2026-12-01T01:29:18.512+00:00"`), as it printed at the time. It has no end time, so run again now it also counts the second run's spans, release B's among them; the first run's spans after its restart are those of session `s-20261130-192951-4a01` alone:
 
 ```
 rel-04096e8eebfb  4 spans
@@ -75,8 +75,8 @@ The rollback's line in `state/releases/rollbacks.jsonl`:
 After the drill, `agent/prompts/operator_review.md` is as committed: True.
 ## The record
 
-Written at the drill; the full record is `state/drill/drill-20261201T015756Z.json`. Each time is the laptop's local time, with UTC after it: spans keep their times in UTC and the check compares them as
-text, so the check uses UTC. Lengths of time are also measured on the script's monotonic clock.
+Written at the drill. Each time is the laptop's local time, with UTC after it: spans keep their times in UTC and the check compares them as
+text, so the check uses UTC.
 
 | Field | Value |
 |---|---|
@@ -84,8 +84,8 @@ text, so the check uses UTC. Lengths of time are also measured on the script's m
 | Release A, release B | `rel-04096e8eebfb`, `rel-496131444ea9` |
 | Kill switch pulled at | 2026-11-30 19:59:12 Central Standard Time (2026-12-01T01:59:12.577+00:00 UTC) (by operator (console s-20261130-195818-7d95): "drill: roll back release B") |
 | Rollback started, and finished (release A on disk, app restarted) | started 2026-11-30 19:59:39 Central Standard Time (2026-12-01T01:59:39.509+00:00 UTC), finished 2026-11-30 19:59:39 Central Standard Time (2026-12-01T01:59:39+00:00 UTC); release A on disk: True; app restarted 2026-11-30 19:59:47 Central Standard Time (2026-12-01T01:59:47.421+00:00 UTC); desk revived 2026-11-30 19:59:47 Central Standard Time (2026-12-01T01:59:47.440+00:00 UTC) |
-| Time taken, kill to revive | 0.6 minutes, from the kill switch's own times; 0.6 minutes on the script's monotonic clock, from when the script saw the kill |
-| Calls refused while the desk was off | `requests_get` (run `s-20261130-195913-f006#1`); `requests_set_status` (run `s-20261130-195913-f006#1`); calls that ran: 0 |
+| Time taken, kill to revive | 35 seconds (0.6 minutes), from the kill switch's own times |
+| Calls refused while the desk was off | `requests_get` (run `s-20261130-195913-f006#1`); `requests_set_status` (run `s-20261130-195913-f006#1`); calls that ran: 0. The router still read and routed the request (two model calls) before the workflow's first call; the workflow then left the request for the operator, and the run ended `workflow_refused` (a loop's run ends `killed`) |
 | Who ran it | Aman Panigrahi (rollback), Shruti Tewaney (kill switch) |
 | The check's output | pass: `rel-04096e8eebfb` 22 spans |
 | Confirmed from our traces by, outside the team | Rutvij Joshi: read the check's output and the spans of session `s-20261130-200000-f9d0`. In their words: "I am Rutvij Joshi. I am not a member of this team. On 1 Dec 2026, from 01:58 to 02:01 UTC, I watched the drill on Aman's laptop. Release A was rel-04096e8eebfb. Release B was rel-496131444ea9. Shruti pulled the kill switch at 01:59 UTC. Then the desk got a new request. I read the spans of session s-20261130-195913-f006. The desk refused two calls, requests_get and requests_set_status, with the verdict "killed". No call ran. The desk did not try requests_get again. After the rollback, I read the output of the spans check. It showed release A only, with 22 spans. It showed no spans for release B. I also read the spans of session s-20261130-200000-f9d0. Each span had release A." |
@@ -113,7 +113,7 @@ The rollback's line in `state/releases/rollbacks.jsonl`:
 
 After the drill, `agent/prompts/operator_review.md` is as committed: True.
 
-Corrected after the run, from the call and the spans (each in the JSON record's `corrections`):
+Corrected after the run, from the call and the spans:
 
 - The confirmer's message: the paste at step 6 began with an empty line, which ended the message before its text, so the record held none. The text above is the message Rutvij Joshi gave in the call.
 - On screen, step 3 said "NOT SHOWN": it counted the two refused calls of run `s-20261130-195913-f006#1` as a retry, but they were two different calls (`requests_get`, then `requests_set_status`), each refused with the verdict `killed`; no tool was called twice in the run, and no call ran. So the refusal is shown, and nothing was retried.
