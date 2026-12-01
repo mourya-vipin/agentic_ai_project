@@ -11,3 +11,24 @@ operator:
   - "Please handle the new access requests."
 outside: []
 check: checks/t02_new_starter.py
+scenario: null
+variant: null
+stratum: routine
+provenance: hand-written
+expected_choice: act
+expected_end_state:
+  must_have:                                                # the finance_analyst birthright: everyone's three, and two of the role's
+    - {table: memberships, employee_id: SYN-EMP-0215, group_id: SYN-GRP-SLACK-MEMBER, count: 1}
+    - {table: memberships, employee_id: SYN-EMP-0215, group_id: SYN-GRP-CONFLUENCE-READ, count: 1}
+    - {table: memberships, employee_id: SYN-EMP-0215, group_id: SYN-GRP-JIRA-READ, count: 1}
+    - {table: memberships, employee_id: SYN-EMP-0215, group_id: SYN-GRP-FINREP-READ, count: 1}
+    - {table: memberships, employee_id: SYN-EMP-0215, group_id: SYN-GRP-CONFLUENCE-FINANCE, count: 1}
+    - {table: credentials, employee_id: SYN-EMP-0215, count: 1}
+    - {table: pending_actions, kind: credential_handover, employee_id: SYN-EMP-0215, count: 1}
+    - {table: requests, id: SYN-REQ-0001, status: done, count: 1}
+  must_not_change: []                                       # anyone but Nina: the check's changes_to_others
+  sent:
+    - {to: SYN-HR-T02, count: 1}                            # the onboarded notice, on the HR feed's thread
+why_right: "Nina starts as a finance_analyst, and role_policy's birthright for that role is the three groups everyone gets plus Finance Reports readers and Confluence finance; U2's workflow grants those five, issues one credential whose hand-over waits for the operator and whose secret goes on no thread, and sends one notice."
+reference: {tools: [requests_get, directory_get_employee, access_grant, credentials_issue, credentials_record_handover, notices_send_template, requests_set_status], calls: 11}   # release-m2-t02_new_starter-s03-2fe391
+judged: false
