@@ -21,7 +21,7 @@
 # Then add your model's price line to pricing.yaml and run `make ping`.
 
 provider: openai-compatible
-model: gpt-4.1-mini
+model: gpt-4.1
 base_url: null          # OpenAI itself
 api_key_env: null       # reads OPENAI_API_KEY
 
