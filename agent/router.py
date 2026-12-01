@@ -672,11 +672,15 @@ def _settle(cp, end_reason: str) -> None:
 
 def _leave_for_operator(session_id: str, request_id: str, result: LoopResult, run_key: str | None = None,
                         use_case: str = NONSTANDARD) -> str:
-    """Our code, not the model, sets a request the agent did not finish to pending_operator."""
+    """Our code, not the model, sets a request the agent did not finish to pending_operator. Not when
+    the kill switch ended the run: the desk is switched off, so no call is tried after the refused one, and
+    the request stays as it was (workflows.after_kill)."""
     status = requests.get(request_id)["status"]
     if status not in ("new", "in_progress"):
         return ""
     note = f"The agent ended ({result.end_reason}) with the request still {status}."
+    if result.end_reason == control.END_KILLED:
+        return f"The agent ended (killed): the desk is switched off. {workflows.after_kill(request_id)}"
     ctx = CallContext(session_id, result.steps + 1, "workflow", use_case, request_id=request_id,
                       run_key=run_key, origin="workflow")
     done = get_registry().call("requests_set_status", {"request_id": request_id, "status": "pending_operator",

@@ -37,7 +37,7 @@ check:           ## the project's structure checks: one path, switches recorded,
 kill:            ## switch the desk off from a shell, even if the app is wedged: make kill WHY="..." (WHO: your login)
 	@$(PY) -m agent.control kill --who "$(or $(WHO),$(USER))" --why "$(WHY)"
 
-revive:          ## switch the desk back on (WHO: your login); runs refused while it was off stay ended
+revive:          ## switch the desk back on (WHO: your login); refused runs stay ended, held runs wait for /resume
 	@$(PY) -m agent.control revive --who "$(or $(WHO),$(USER))"
 
 desk:            ## say whether the desk is switched off, by whom, why and since when

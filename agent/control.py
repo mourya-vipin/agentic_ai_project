@@ -216,7 +216,8 @@ def killed() -> bool:
 
 def revive(who: str) -> str | None:
     """Switch the desk back on. Returns the time, or None if it was not switched off.
-    Runs refused while it was off stay ended; nothing resumes on its own."""
+    A run the switch refused stays ended. A run held while it was off (a stranger's reply came, so
+    agent/service.py held it as a stop holds it) waits for /resume. Nothing resumes on its own."""
     who = _named(who, "who")
     with _connect() as conn:
         row = conn.execute("SELECT killed FROM kill WHERE id = 1").fetchone()
