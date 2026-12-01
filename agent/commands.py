@@ -14,7 +14,8 @@ Owner: Shruti Tewaney.
     /packet <id>     open an escalation's packet, one held over the day's cap included
     /kill <why>      switch the whole desk off: every tool call of every run is refused, not retried
     /kill            say whether the desk is switched off, by whom, why and since when
-    /revive          switch the desk back on; runs refused while it was off stay ended
+    /revive          switch the desk back on; a run the switch refused stays ended, and a run held
+                     while it was off (a stranger's reply came) waits for /resume <run>
 
 service.operator_turn calls handle() first. A message that is a command is
 answered here and never queued, routed or shown to a model; any other message gets
@@ -125,8 +126,10 @@ def _kill_switch(session_id: str, name: str, words: str) -> Reply:
         if at is None:
             return Reply("The desk was not switched off; nothing changed.")
         trace.event("kill_switch", state="on", who=who, changed_at=at)
-        return Reply("The desk is back on: new turns and replies run as usual. Runs refused while it was off stay "
-                     "ended; nothing resumes on its own.", actions=[f"revived at {at}"])
+        return Reply("The desk is back on: new turns and replies run as usual. A run the switch refused stays "
+                     "ended. A run held while it was off, because a stranger's reply came, waits for /resume "
+                     "<run>, which carries it on with that reply. A message sent while it was off was not kept: "
+                     "send it again. Nothing resumes on its own.", actions=[f"revived at {at}"])
     trace.event("operator_command", command="kill", run_no=None, well_formed=True, status_only=not words)
     if not words:
         return Reply(control.kill_words() + ("" if control.killed() else " To switch it off: /kill <why>."))
@@ -134,8 +137,10 @@ def _kill_switch(session_id: str, name: str, words: str) -> Reply:
         return Reply("It was already switched off; the first pull stands. " + control.kill_words())
     at = control.kill(who, words)
     trace.event("kill_switch", state="off", who=who, why=words, changed_at=at)
-    return Reply(control.kill_words() + " Runs waiting for a reply or an approval end when they next try a call. "
-                 "/revive, or make revive from the shell, switches it back on.", actions=[f"killed at {at}"])
+    return Reply(control.kill_words() + " New messages are answered with this, and nothing is routed or run. A "
+                 "run waiting for an approval ends killed if you approve it now. A stranger's reply that comes now "
+                 "is kept on /pending and its run is held, for /resume after /revive. /revive, or make revive from "
+                 "the shell, switches it back on.", actions=[f"killed at {at}"])
 
 
 def _packet_command(session_id: str, name: str, packet_id: str | None, rest: str) -> Reply:
