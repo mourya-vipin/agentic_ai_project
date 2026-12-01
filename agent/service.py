@@ -57,6 +57,10 @@ def operator_turn(session_id: str, text: str) -> Reply:
     Owner: Aman Panigrahi. Our code does these steps in this order:
       1. A command of the operator (/stop, /cancel, /resume, /rollback) gets its answer
          from agent/commands.py. No model sees it, and it does not go into the conversation.
+         While the desk is switched off (/kill), every other message gets the switch's state
+         from our code and nothing else: no rule is recorded, nothing is routed or run, no
+         model is called and nothing is kept (desk_off). So the queue halts, and only
+         /revive turns it on again.
       2. A limit that the message lifts or states becomes a rule that the hook reads before
          each call (policy/limits.py). The reply starts with what our code recorded. The
          router gets the recorded rule as a fact, so the rule alone is not taken for a task.
@@ -87,6 +91,8 @@ def _operator_turn(session_id: str, text: str) -> Reply:
         command = commands.handle(session_id, text)
         if command is not None:
             return command
+        if _desk_is_off():
+            return desk_off(session_id, "operator")
         recorded, rule = _limits(session_id, text)
         live = inbox.live_run(session_id)
         waiting = inbox.waiting_run(session_id) if live is None else None
@@ -216,6 +222,18 @@ def _on_outside_reply(thread_id: str, text: str) -> Reply:
     """on_outside_reply's steps, inside its session span."""
     run = next((cp for cp in checkpoints.waiting("reply") if (cp.waiting_for or {}).get("thread_id") == thread_id),
                None)
+    if _desk_is_off():
+        # the desk is switched off: no run carries on and no model is called. The run that waits on the
+        # thread is held as a stop holds it (control.stop), and the message is kept for the operator; after
+        # /revive, /resume <run> lifts the stop, and the run reads the reply from its thread (router.resume)
+        if run is None:
+            return _for_the_operator(thread_id, text, None, "came while the desk is switched off")
+        control.stop(run.session_id, run.run_no)
+        runtime.trace(run.session_id).event("desk_off", channel="outside", thread_id=thread_id, run_key=run.run_key)
+        kept = _for_the_operator(thread_id, text, run, "came while the desk is switched off")
+        return Reply(f"{kept.text}\nThe desk is switched off, so run {run.run_no} does not read it now: it is held "
+                     f"as a stop holds it. After /revive, /resume {run.run_no} carries it on with this reply.",
+                     kept.actions)
     from policy.hook import asks_for_a_person
     if asks_for_a_person(text):
         return _for_the_operator(thread_id, text, run, "asks for a person")
@@ -234,6 +252,27 @@ def _on_outside_reply(thread_id: str, text: str) -> Reply:
         return checkpoints.resume(run.run_key, {"kind": "reply", "thread_id": thread_id, "text": text})
     finally:
         checkpoints.flush()
+
+
+def _desk_is_off() -> bool:
+    """Whether the desk is switched off (agent/control.py: killed). A flag that cannot be read counts
+    as off, as in the hook and the loop (failing closed)."""
+    try:
+        return control.killed()
+    except Exception:
+        return True
+
+
+def desk_off(session_id: str, channel: str) -> Reply:
+    """The answer to a message while the desk is switched off: the switch's state, from our code. The
+    message is not routed, run or kept, and no model is called. Owner: Aman Panigrahi."""
+    runtime.trace(session_id).event("desk_off", channel=channel)
+    try:
+        words = control.kill_words()
+    except Exception:
+        words = "The desk is switched off."
+    return Reply(f"{words} Nothing was routed or run, and this message was not kept as a task. Send it again "
+                 "after /revive.")
 
 
 def _past_its_deadline(run) -> bool:

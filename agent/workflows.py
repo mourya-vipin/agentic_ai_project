@@ -25,6 +25,12 @@ carries the run key and origin "workflow", so the hook reads the stop flag of th
 the registry derives the key of each write from the run. A step that the hook refuses
 because the run is stopped ends the workflow with "stopped", and no more steps run.
 
+The kill switch. A step that the hook refuses because the desk is switched off (end reason
+"killed") ends the workflow with "killed" at once, as the agent's loop ends: no more steps run,
+not even the step that would leave the request for the operator, so no call is tried after the
+refused one. The request stays as it was: after /revive, the next turn handles it if it is
+still new, and one already in progress is carried on when the operator names it (after_kill).
+
 After each step, the workflow saves the run (checkpoints.save_step) with a record of the
 call. A write that the run's journal holds is not made again: the workflow uses the saved
 result, so a resumed or restarted run repeats no completed write. A write that fails with a
@@ -47,6 +53,10 @@ LOGIN_SYSTEMS = ("SYN-SYS-SSO",)      # the systems a new starter gets a sign-in
 
 class Refused(Exception):
     """A fixed step found a case this workflow must not handle."""
+
+
+class Killed(Exception):
+    """The kill switch refused a step: the desk is switched off, so the workflow ends at once."""
 
 
 class Waits(Exception):
@@ -89,6 +99,8 @@ class _Steps:
                                             "is_error": result.is_error, "end_reason": result.end_reason})
         if result.end_reason == AWAITING_APPROVAL:
             raise Waits(f"step {self.step}, {tool}")
+        if result.end_reason == control.END_KILLED:
+            raise Killed(f"step {self.step}, {tool}: {result.content}")
         if result.is_error:
             raise Refused(f"step {self.step}, {tool}: {result.content}")
         if result.key is not None and tool != "requests_set_status":
@@ -114,6 +126,12 @@ def _run(session_id: str, use_case: str, request_id: str, gather, choose, post, 
         trace.end(AWAITING_APPROVAL, str(exc))       # the gate saved the run as waiting for the operator
         return LoopResult(f"{request_id} ({use_case}): waits for your approval at {exc}.", steps.actions,
                           AWAITING_APPROVAL, steps.step)
+    except Killed as exc:
+        # the desk is switched off: end now, with no more calls (the loop ends the same way)
+        trace.end(control.END_KILLED, str(exc)[:300])
+        return LoopResult(f"{request_id} ({use_case}): stopped at step {steps.step}: the desk is switched off. No "
+                          f"more calls were made. {after_kill(request_id)}", steps.actions, control.END_KILLED,
+                          steps.step)
     except Refused as exc:
         reason = str(exc)
         if control.stopped(run_key):
@@ -133,6 +151,16 @@ def _run(session_id: str, use_case: str, request_id: str, gather, choose, post, 
                           bounds.WORKFLOW_REFUSED, steps.step)
     trace.end(bounds.WORKFLOW_DONE, f"{use_case} {request_id}")
     return LoopResult(text, steps.actions, bounds.WORKFLOW_DONE, steps.step)
+
+
+def after_kill(request_id: str) -> str:
+    """What happens to a request whose run the kill switch ended, from its status (our code reads the
+    sandbox; no tool call, since the desk is off)."""
+    from sandbox import requests
+    status = (requests.get(request_id) or {}).get("status")
+    if status == "new":
+        return f"{request_id} is left as it was (new); the next turn after /revive handles it."
+    return f"{request_id} is left as it was ({status}); after /revive, name it to carry it on."
 
 
 def _first_name(person: dict) -> str:

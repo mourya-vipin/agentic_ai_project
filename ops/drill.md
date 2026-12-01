@@ -15,8 +15,8 @@ The fields marked `(on the day)` are filled in during the drill and committed th
    - The app keeps the new release at its start. Note its ID as release B (`rollback list`, newest first).
    - Run one more session. Its spans carry release B.
 3. **The kill switch (Shruti).** Run `/kill drill: roll back release B`, and note the time.
-   - Then add one new request (a standard grant) and run one session, so that the turn must try a tool call. Its spans
-     show each call refused, with the verdict `killed`; none ran, and no tool was called again in the same run.
+   - Then add one new request (a standard grant) and run one session. Our code answers with the switch's state, and
+     the queue halts: the session's spans show no model call and no tool call that ran, and the request stays new.
 4. **The rollback (Aman).**
    - `.venv/bin/python -m agent.ops.rollback to --dry-run`: it lists the prompt file.
    - `.venv/bin/python -m agent.ops.rollback to --who "Aman Panigrahi"`: note the time.
@@ -73,7 +73,9 @@ The rollback's line in `state/releases/rollbacks.jsonl`:
 ```
 
 After the drill, `agent/prompts/operator_review.md` is as committed: True.
-## The record
+## The second run's record (30 November, 19:57 to 20:10 Central time)
+
+This run showed the rollback, and the kill switch refusing a workflow's calls. But with the desk off, the router still read and routed the new request (two model calls), so the queue did not halt (Vipin Mourya's review). Our code now answers every message with the switch's state while the desk is off, and routes, runs and keeps nothing (`agent/service.py: desk_off`). The whole drill ran again on that release: its record is the next section.
 
 Written at the drill. Each time is the laptop's local time, with UTC after it: spans keep their times in UTC and the check compares them as
 text, so the check uses UTC.
