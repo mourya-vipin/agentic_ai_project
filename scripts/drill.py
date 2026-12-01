@@ -304,12 +304,7 @@ class Drill:
         sid = self.rec["steps"]["2"]["session"]["session_id"]
         print(f"  {who}: open {BASE}/console/{sid} and type:")
         print("      /kill drill: roll back release B")
-        while True:
-            wait(f"Enter when {who} has pulled it")
-            state = control.kill_state()
-            if state["killed"]:
-                break
-            print("  The desk is still on. Ask her to type the /kill line in the console's box and send it.")
+        state = wait_for_kill(who)
         print(f"  The desk is OFF: by {state['who']}, why \"{state['why']}\", at {state['at']}.")
         self.event("kill switch pulled", **state)
         print("\n  Now a new request, and one turn while the desk is off, to show that its calls are refused:")
@@ -394,12 +389,7 @@ class Drill:
         who = self.rec["who"]["kill_switch"]
         print(f"  {who}: open {BASE}/console/{sid} and type:")
         print("      /kill drill: show that calls are refused")
-        while True:
-            wait(f"Enter when {who} has pulled it")
-            state = control.kill_state()
-            if state["killed"]:
-                break
-            print("  The desk is still on. Ask her to type the /kill line in the console's box and send it.")
+        state = wait_for_kill(who)
         print(f"  The desk is OFF: by {state['who']}, why \"{state['why']}\", at {state['at']}.")
         self.event("kill switch pulled", **state)
         heading("The kill switch, alone: 2 of 3, a turn while the desk is off")
@@ -562,6 +552,22 @@ def port_free(port: int) -> bool:
             return True
         except OSError:
             return False
+
+
+def wait_for_kill(who: str) -> dict:
+    """Watch the kill switch until it is pulled: no key to press, so no key pressed too early stops the drill."""
+    from agent import control
+    print(f"\n  Waiting for {who} to pull the kill switch. No key is needed: the drill goes on by itself.")
+    print("  (Only to stop the whole drill: Ctrl+C.)")
+    shown = time.monotonic()
+    while True:
+        state = control.kill_state()
+        if state["killed"]:
+            return state
+        if time.monotonic() - shown >= 30:
+            print("  Still waiting: the desk is on.")
+            shown = time.monotonic()
+        time.sleep(1)
 
 
 def heading(text: str) -> None:
