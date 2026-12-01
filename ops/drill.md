@@ -119,3 +119,45 @@ Corrected after the run, from the call and the spans:
 
 - The confirmer's message: the paste at step 6 began with an empty line, which ended the message before its text, so the record held none. The text above is the message Rutvij Joshi gave in the call.
 - On screen, step 3 said "NOT SHOWN": it counted the two refused calls of run `s-20261130-195913-f006#1` as a retry, but they were two different calls (`requests_get`, then `requests_set_status`), each refused with the verdict `killed`; no tool was called twice in the run, and no call ran. So the refusal is shown, and nothing was retried.
+
+## The third run's record (30 November, 22:48 to 22:56 Central time)
+
+This run is on the release with the fix: while the desk is off, the queue halts.
+
+Written at the drill. Each time is the laptop's local time, with UTC after it: spans keep their times in UTC and the
+check compares them as text, so the check uses UTC.
+
+| Field | Value |
+|---|---|
+| Date | 2026-11-30 22:48:33 Central Standard Time to 2026-11-30 22:56:11 Central Standard Time |
+| Release A, release B | `rel-600e469e05b4`, `rel-6316c432a8f6` |
+| Kill switch pulled at | 2026-11-30 22:50:05 Central Standard Time (2026-12-01T04:50:05.527+00:00 UTC) (by operator (console s-20261130-224901-62f6): "drill: roll back release B") |
+| Rollback started, and finished (release A on disk, app restarted) | started 2026-11-30 22:50:30 Central Standard Time (2026-12-01T04:50:30.493+00:00 UTC), finished 2026-11-30 22:50:30 Central Standard Time (2026-12-01T04:50:30+00:00 UTC); release A on disk: True; app restarted 2026-11-30 22:50:38 Central Standard Time (2026-12-01T04:50:38.455+00:00 UTC); desk revived 2026-11-30 22:50:38 Central Standard Time (2026-12-01T04:50:38.478+00:00 UTC) |
+| Time taken, kill to revive | 33 seconds (0.5 minutes), from the kill switch's own times |
+| The turn while the desk was off | session `s-20261130-225006-cdc4`; request `SYN-REQ-0011` added first; model calls: 0; tool calls run: 0, refused: 0; the request stayed `new`; our code answered with the switch's state: True. The queue halted. |
+| Who ran it | Aman Panigrahi (rollback), Shruti Tewaney (kill switch) |
+| The check's output | pass: `rel-600e469e05b4` 22 spans |
+| Confirmed from our traces by, outside the team | Rutvij Joshi: read the check's output and the spans of session `s-20261130-225113-129b`. In their words: "I am Rutvij Joshi. I am not a member of this team. On 1 Dec 2026, from 04:48 to 04:52 UTC, I watched the drill on Aman's laptop. Release A was rel-600e469e05b4. Release B was rel-6316c432a8f6. Shruti pulled the kill switch at 04:50 UTC. Then the desk got a new request. I read the spans of session s-20261130-225006-cdc4. The desk did not call the model. It did not route or run the request. The request stayed new. After the rollback, I read the output of the spans check. It showed release A only, with 22 spans. It showed no spans for release B. I also read the spans of session s-20261130-225113-129b. Each span had release A." |
+
+The sessions:
+
+| Step | Session | Ended | Spans, by release |
+|---|---|---|---|
+| 1: release A | `s-20261130-224842-2218` | 2026-11-30 22:48:50 Central Standard Time (2026-12-01T04:48:50.488+00:00 UTC) | `rel-600e469e05b4` 4 |
+| 2: release B | `s-20261130-224901-62f6` | 2026-11-30 22:49:07 Central Standard Time (2026-12-01T04:49:07.705+00:00 UTC) | `rel-6316c432a8f6` 4, then 2 more for the `/kill` turn of step 3 |
+| 3: while the desk is off | `s-20261130-225006-cdc4` | 2026-11-30 22:50:06 Central Standard Time (2026-12-01T04:50:06.283+00:00 UTC) | `rel-6316c432a8f6` 2 |
+| 5: after the rollback | `s-20261130-225113-129b` | 2026-11-30 22:51:24 Central Standard Time (2026-12-01T04:51:24.432+00:00 UTC) | `rel-600e469e05b4` 22 |
+
+The check (`python -m agent.ops.rollback spans --since "2026-12-01T04:50:38.455+00:00"`):
+
+```
+rel-600e469e05b4  22 spans
+```
+
+The rollback's line in `state/releases/rollbacks.jsonl`:
+
+```
+{"from": "rel-6316c432a8f6", "to": "rel-600e469e05b4", "by": "Aman Panigrahi", "at": "2026-12-01T04:50:30+00:00", "scope": "all sessions", "wrote": ["agent/prompts/operator_review.md"], "removed": [], "release_now": "rel-600e469e05b4"}
+```
+
+After the drill, `agent/prompts/operator_review.md` is as committed: True.
