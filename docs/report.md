@@ -323,8 +323,9 @@ cost are in Appendix A, row 7.
 
 Our failure-row files (`docs/failure_rows_*.md`) hold 64 runs that went wrong, two of which (l10) passed their check. Twelve were not the agent's: faults of our checks
 or scripts, or a setting we do not ship. Of the other 52, 24 are in s01 and t07, both failing the same way: an answer in
-words that the records contradict. We expect the golden set's failures there, in should-not-act (sna2 fails in the
-offboarding workflow, plain code, on any model), and in what replies say (l10). Each failed run is marked at its first
+words that the records contradict. We expect the golden set's failures there, in should-not-act (sna1, where a colleague's
+removal is put to the manager as if it were a grant), and in l10, where the agent makes up a leave rule and removes access
+that needs no approval. Each failed run is marked at its first
 wrong step (Lecture 7, slide 29): from `experiments/analysis/first_failures.py` and the trace, its last good step and
 first wrong one, then the pairs tallied into the table of first failures.
 
