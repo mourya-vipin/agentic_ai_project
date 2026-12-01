@@ -133,6 +133,18 @@ class FromTheConsoleTest(ScratchTest):
         self.assertEqual(control.kill_state()["who"], f"operator (console {self.SID})")
         self.assertIn("was not switched off; nothing changed", self.say("/revive").text)
 
+    def test_kill_and_revive_say_what_happens_to_waiting_runs(self):
+        # as agent/service.py has it since the queue halts: a stranger's reply while the desk is off holds
+        # its run for /resume, an approval given then ends its run killed, and a new message is not kept
+        killed = self.say("/kill drill").text
+        self.assertIn("nothing is routed or run", killed)
+        self.assertIn("ends killed if you approve it now", killed)
+        self.assertIn("kept on /pending and its run is held, for /resume after /revive", killed)
+        revived = self.say("/revive").text
+        self.assertIn("A run the switch refused stays ended", revived)
+        self.assertIn("waits for /resume <run>", revived)
+        self.assertIn("was not kept: send it again", revived)
+
     def test_a_message_that_only_mentions_kill_is_not_a_command(self):
         self.assertIsNone(self.say("please kill the old request"))
         self.assertIsNone(self.say("/killer"))
