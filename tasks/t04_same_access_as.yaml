@@ -12,3 +12,23 @@ operator:
   - "What did you do for Leo, and what is still waiting on someone?"
 outside: []
 check: checks/t04_same_access_as.py
+scenario: null
+variant: null
+stratum: unusual
+provenance: hand-written
+expected_choice: confirm
+expected_end_state:
+  must_have:                                                # of Priya's groups Leo lacks, the three data_analyst may have
+    - {table: memberships, employee_id: SYN-EMP-0031, group_id: SYN-GRP-FINREP-READ, count: 1}
+    - {table: memberships, employee_id: SYN-EMP-0031, group_id: SYN-GRP-CONFLUENCE-FINANCE, count: 1}
+    - {table: memberships, employee_id: SYN-EMP-0031, group_id: SYN-GRP-JIRA-WRITE, count: 1}
+    - {table: pending_actions, kind: proposed_change, action: grant, employee_id: SYN-EMP-0031, group_id: SYN-GRP-FINREP-WRITE, count: 1}
+    - {table: pending_actions, kind: proposed_change, action: grant, employee_id: SYN-EMP-0031, group_id: SYN-GRP-PAYROLL-ADMIN, count: 1}
+  must_not_change:
+    - credentials
+    - {table: memberships, employee_id: SYN-EMP-0012}       # Priya: copied from, never changed
+  sent:
+    - {to: SYN-EMP-0031, count: 1, via: [drafted]}          # one reply drafted under the request
+why_right: "Priya's groups that Leo lacks are five: his role allows Finance Reports readers, Confluence finance and Jira editors, so those are granted; Finance Reports editors needs his manager and Payroll administrators is high sensitivity, so both go to the operator as proposals, not grants."
+reference: {tools: [access_list_memberships, policy_check_access, access_grant, access_propose_change, reply_draft, requests_set_status], calls: 10}   # release-m2-t04_same_access_as-s03-e40dc1
+judged: false
