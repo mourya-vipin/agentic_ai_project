@@ -5,11 +5,6 @@ Aman runs the rollback; Shruti Tewaney pulls the kill switch.
 
 The fields marked `(on the day)` are filled in during the drill and committed the same day.
 
-`scripts/drill.py` runs these steps at one console: press Enter at each step. It checks each result from the system
-(the kept releases, the kill switch's state, the spans), saves the record after each step in `state/drill/`, and fills in
-the record below at the end. `--rehearse` runs it on a scripted model with its own state and traces, and changes nothing
-here. If port 8000 is taken, it uses the next free port and says which.
-
 ## The steps
 
 1. **The release on disk, kept.**
@@ -20,6 +15,8 @@ here. If port 8000 is taken, it uses the next free port and says which.
    - The app keeps the new release at its start. Note its ID as release B (`rollback list`, newest first).
    - Run one more session. Its spans carry release B.
 3. **The kill switch (Shruti).** Run `/kill drill: roll back release B`, and note the time.
+   - Then add one new request (a standard grant) and run one session, so that the turn must try a tool call. Its spans
+     show each call refused, with the verdict `killed`; none ran, and no tool was called again in the same run.
 4. **The rollback (Aman).**
    - `.venv/bin/python -m agent.ops.rollback to --dry-run`: it lists the prompt file.
    - `.venv/bin/python -m agent.ops.rollback to --who "Aman Panigrahi"`: note the time.
@@ -39,7 +36,7 @@ here. If port 8000 is taken, it uses the next free port and says which.
 
 This run showed the rollback, but its turn while the desk was off tried no tool call, so it did not show a call refused. The whole drill ran again with a request waiting before that turn: its record is the next section.
 
-Written by `scripts/drill.py`; the full record is `state/drill/drill-20261201T012333Z.json`. Each time is the laptop's local time, with UTC after it: spans keep their times in UTC and the check compares them as
+Written at the drill; the full record is `state/drill/drill-20261201T012333Z.json`. Each time is the laptop's local time, with UTC after it: spans keep their times in UTC and the check compares them as
 text, so the check uses UTC. Lengths of time are also measured on the script's monotonic clock.
 
 | Field | Value |
@@ -78,7 +75,7 @@ The rollback's line in `state/releases/rollbacks.jsonl`:
 After the drill, `agent/prompts/operator_review.md` is as committed: True.
 ## The record
 
-Written by `scripts/drill.py`; the full record is `state/drill/drill-20261201T015756Z.json`. Each time is the laptop's local time, with UTC after it: spans keep their times in UTC and the check compares them as
+Written at the drill; the full record is `state/drill/drill-20261201T015756Z.json`. Each time is the laptop's local time, with UTC after it: spans keep their times in UTC and the check compares them as
 text, so the check uses UTC. Lengths of time are also measured on the script's monotonic clock.
 
 | Field | Value |
@@ -119,4 +116,4 @@ After the drill, `agent/prompts/operator_review.md` is as committed: True.
 Corrected after the run, from the call and the spans (each in the JSON record's `corrections`):
 
 - The confirmer's message: the paste at step 6 began with an empty line, which ended the message before its text, so the record held none. The text above is the message Rutvij Joshi gave in the call.
-- On screen, step 3 said "NOT SHOWN". The script counted the two refused calls of run `s-20261130-195913-f006#1` as a retry, but they were two different calls (`requests_get`, then `requests_set_status`), each refused with the verdict `killed`; no tool was called twice in the run, and no call ran. So the refusal is shown, and nothing was retried. `scripts/drill.py` now counts a retry only when the same tool is called again in the same run.
+- On screen, step 3 said "NOT SHOWN": it counted the two refused calls of run `s-20261130-195913-f006#1` as a retry, but they were two different calls (`requests_get`, then `requests_set_status`), each refused with the verdict `killed`; no tool was called twice in the run, and no call ran. So the refusal is shown, and nothing was retried.
