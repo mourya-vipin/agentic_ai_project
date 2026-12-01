@@ -1,9 +1,14 @@
 # The rollback drill
 
-Owner: Aman Panigrahi. Booked for **Friday 4 December 2026**, a weekday, so the person outside the team can confirm it.
+Owner: Aman Panigrahi. Booked for **Monday 30 November 2026**, a weekday, so the person outside the team can confirm it.
 Aman runs the rollback; Shruti Tewaney pulls the kill switch.
 
 The fields marked `(on the day)` are filled in during the drill and committed the same day.
+
+`scripts/drill.py` runs these steps at one console: press Enter at each step. It checks each result from the system
+(the kept releases, the kill switch's state, the spans), saves the record after each step in `state/drill/`, and fills in
+the record below at the end. `--rehearse` runs it on a scripted model with its own state and traces, and changes nothing
+here. If port 8000 is taken, it uses the next free port and says which.
 
 ## The steps
 
@@ -18,13 +23,16 @@ The fields marked `(on the day)` are filled in during the drill and committed th
 4. **The rollback (Aman).**
    - `.venv/bin/python -m agent.ops.rollback to --dry-run`: it lists the prompt file.
    - `.venv/bin/python -m agent.ops.rollback to --who "Aman Panigrahi"`: note the time.
-   - Then `make serve`, and `/revive`.
+   - Then `make serve`. Right after it, before `/revive`, note the restart time in UTC: `date -u +%Y-%m-%dT%H:%M:%SZ`.
+     Spans keep their times in UTC, and the check compares them as text, so a local time would also count release B's
+     spans.
+   - Then `/revive`.
 5. **The check.** Run one more session, then:
    ```sh
-   .venv/bin/python -m agent.ops.rollback spans --since "<the time of step 4's restart>"
+   .venv/bin/python -m agent.ops.rollback spans --since "<the UTC time from step 4>"
    ```
-   Every span since the restart carries release A again, none release B. The outside confirmer reads this output and the
-   session's spans file in `traces/` (or the traces page).
+   It prints one line for each release, with its count of spans. A pass is one line, release A, and no line for
+   release B. The outside confirmer reads this output and the session's spans file in `traces/` (or the traces page).
 6. **The record.** Fill in the table below, and commit this file with `state/releases/rollbacks.jsonl`'s line quoted.
 
 ## The record
