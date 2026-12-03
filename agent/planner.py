@@ -66,8 +66,16 @@ def scope_problem(operator_text: str, context: dict) -> str | None:
     contractors whose contract ended), decided by our code before any model call; None if it may be.
     The planner is told to write no steps for anything else, but one run planned "remove everyone from
     the Contractor portal group" as the ended-contractor removal and removed all of three people's
-    access (launch scenario 22), so code decides this first, from the operator's words and the records."""
+    access (launch scenario 22), so code decides this first, from the operator's words and the records.
+    An employee ID the operator names that the directory does not hold comes first: the reply says it
+    matches no one, so the operator checks it, and nothing is guessed (launch scenario 11a)."""
     text = operator_text or ""
+    known = context.get("known_ids")
+    if known is not None:          # build_context's: every ID it read from the directory
+        unknown = [i for i in context.get("named_by_operator") or [] if i not in known]
+        if unknown:
+            return (f"it names {', '.join(unknown)}, which {'matches' if len(unknown) == 1 else 'match'} no one in "
+                    f"the directory: please check the ID")
     groups = sorted({g.upper() for g in GROUP_ID.findall(text)})
     if groups:
         return f"it names a group ({', '.join(groups)}) to change, not the contractors whose contract ended"
