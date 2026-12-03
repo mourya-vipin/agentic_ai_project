@@ -83,6 +83,9 @@ from sandbox import catalog, clock, db, directory, requests
 STANDARD_GRANT, ONBOARDING, OFFBOARDING = "standard_grant", "onboarding", "offboarding"
 NONSTANDARD, OPERATOR_REVIEW, BULK_CHANGE = "nonstandard_request", "operator_review", "bulk_change"
 STATUS_QUESTION = "status_question"     # a status question about named requests: plain code (scenario 4)
+SECOND_QUESTION = "second_question"     # a grant with a question besides it goes to U4 (Pass 4, scenario 6)
+# a question word in a sentence that ends with "?": the shape of a question besides the grant (Pass 4)
+QUESTION_WORDS = re.compile(r"\b(?:which|what|how|when|who|whom|whose|whether|why|where)\b", re.I)
 INTENTS = ("process_requests", "bulk_change", "question", "none")
 NO_TASK = "I found no task in this message, so no run started. To give me one, say what to do."
 # words that ask for the day's requests to be handled, which a message that states a rule can carry too
@@ -763,10 +766,33 @@ def decide(request: dict, requester: dict, answer: dict) -> Route:
                 why.append(f"{group_id} is {decision['decision']} for {requester['id']}: {decision['reason']}")
             elif group["needs_manager"] or group["sensitivity"] == "high":
                 why.append(f"{group_id} needs the manager")
+    if group_id and runtime.switch(f"control.{SECOND_QUESTION}", "off") == "on" \
+            and second_question(request["text"], group_id):
+        why.append("the text asks a question besides the grant")
     if why:
         return Route(NONSTANDARD, why, group_id=group_id)
     return Route(STANDARD_GRANT, [f"{group_id} is allowed for {requester['id']}, asked for themself"],
                  group_id=group_id)
+
+
+def second_question(text: str, group_id: str) -> str | None:
+    """A sentence of the request that asks a question besides the grant, read by our code (Pass 4, launch
+    scenario 6): it ends with "?", holds a question word (which, what, how, when, who, whether, why,
+    where), and names neither the group the grant is for nor its system. Such a message has two jobs,
+    and U1 does only the grant, so the question was never answered (l06: "which Confluence groups can I
+    read at the moment?"). A question about the grant itself ("when can I get Jira editors?") names its
+    group or system, so it is the grant. None if there is no such sentence."""
+    group = catalog.get_group(group_id)
+    if group is None:
+        return None
+    with db.connect() as conn:
+        system = conn.execute("SELECT name FROM systems WHERE id = ?", (group["system_id"],)).fetchone()
+    names = [n.casefold() for n in (group["id"], group["name"], system["name"] if system else "") if n]
+    for sentence in re.split(r"(?<=[?.!])\s+", " ".join(str(text or "").split())):
+        if sentence.endswith("?") and QUESTION_WORDS.search(sentence) \
+                and not any(n in sentence.casefold() for n in names):
+            return sentence
+    return None
 
 
 def _is_requester(subject: str, requester: dict) -> bool:
