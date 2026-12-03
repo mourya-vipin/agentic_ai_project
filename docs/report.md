@@ -630,11 +630,11 @@ milestone owner; rows 7 to 9 are the last tasks of Parts 1, 2 and 3; row 10 is n
 | # | The question | Owner | The answer, as an inventory |
 |---|---|---|---|
 | 1 | The four gates: "Four questions, all must pass" (Lecture 1, slide 36) | Aman Panigrahi | Each use case and the gate that decided its path: row 1, below |
-| 2 | "Does it know what it did?" (Lecture 2, slide 46) | Shruti Tewaney | |
+| 2 | "Does it know what it did?" (Lecture 2, slide 46) | Shruti Tewaney | Each path, where what it did is recorded, whether its next step reads it, and whether it outlives a crash: row 2, below |
 | 3 | "Did the effect happen?" (Lecture 3, slide 43) | Vipin Mourya | Each write, the read of the environment that confirms it, and what the run does when no read can tell: row 3, below |
 | 4 | "Which boundary lost it?" (Lecture 4) | Aman Panigrahi | Each fact, the boundary that can lose it and what holds it across: row 4, below |
 | 5 | "Who is going to read this, and will they?" (Lecture 5) | Vipin Mourya | Everything the system puts in front of a person, who reads it, how often, and whether it is computed or asserted: row 5, below |
-| 6 | "Would these ever need to talk mid-task?" (Lecture 6) | Shruti Tewaney | |
+| 6 | "Would these ever need to talk mid-task?" (Lecture 6) | Shruti Tewaney | Each pair of parts a second agent could take, what one needs from the other mid-task, and the gate each fails; one reopening condition met: row 6, below |
 | 7 | "How many runs?" (Lecture 7, slide 59) | Shruti Tewaney | Each claim section 5 makes, its spread from the pilot, the runs it needs, what they cost, and whether this budget settles it: row 7, below |
 | 8 | "What can it reach if the model is fully compromised?" (Lecture 8, slide 54) | Vipin Mourya | What a U4 run can read, write and send with every mitigation off and as shipped, and what it can never do: row 8, below |
 | 9 | "Could you reconstruct this run tomorrow?" (Lecture 9, slide 58) | Aman Panigrahi | A session from before the spans, one after them, and a game-day session, each with what was recorded: row 9, below |
@@ -726,6 +726,53 @@ are on main. -->
     decision table says what changes then: a reply to a manager's YES or NO from a fixed template, so it is no longer asked.
   - **The risk:** automation bias, since one operator approved all three decisions we observed. The screens show computed
     facts first and mark a stranger's words, and the critique still checks every draft against the records.
+
+### Row 2: "Does it know what it did?" (Shruti Tewaney)
+
+Milestone 1's answer was no: the sandbox outlived a restart, but neither path's progress did (`docs/milestones/M1.md`, Part 2).
+Now every path that writes saves its progress before its next step, and keeps a journal of each completed write with its key.
+
+| Path | What it did is recorded in | Does its next step read it? | Does it outlive a crash and a restart? |
+|---|---|---|---|
+| U1 to U3, the workflows | the run's checkpoint, saved before each next step (`sync`); the journal; the sandbox's rows | yes: our code reads the checkpoint | yes. l20a: the process dies after the identity API commits a grant and before our code records it; a new process carries the run on, and the grant runs once (`tests/test_launch_restart.py`) |
+| U4, the loop | the model's own conversation and the journal, both in the checkpoint after each step (`sync`) | the model, through its conversation; a repeated call gets the journal's recorded result, not a second write | yes. l20b: the process ends while the run waits on the manager; a new one takes her reply, and asks no one again |
+| U6, the planned path | the plan, each step's status and the journal, in the checkpoint (`sync`) | yes: the executor | yes: a crash at the last write of t06, as of every test task, resumes with no write made twice (`tests/test_recovery.py`) |
+| U5, the operator's questions | the trace; the checkpoint only when the run stops (`exit`) | the model, through its conversation | no: a crash loses the answer. It reads only, so asking again is safe |
+| Every path, for people | the session's spans, each step with its release (`traces/`) | no: the spans are for people, not the agent | yes |
+
+**What it still does not know:**
+- **A request's status before its own change.** The journal keeps writes, not the status they replaced, so `/rollback` cannot
+  set a status back (CHANGES.md, "Limited").
+- **Whether its own summary is true.** A status question that names requests is answered by our code from the records (l04),
+  but a summary the model writes for the operator is checked only by the test tasks' checks (l09, l12a to l12c), never in
+  use.
+
+### Row 6: "Would these ever need to talk mid-task?" (Shruti Tewaney)
+
+Milestone 2's inventory stands (`docs/milestones/M2.md`, Part 3; `decisions/0006-topology.md`): each part a second agent could
+take fails gate 1 (it would need to talk mid-task) or gate 3 (it buys nothing one agent cannot), so the build is one agent
+(`topology: single`). The split, U6 as a coordinator with an access role and a comms role, is built and tested on the tag
+`m2-split-final`.
+
+| Parts a second agent could take | What one needs from the other mid-task | The gate it fails |
+|---|---|---|
+| The operator router and any path | the intent and the request IDs, once | gate 3: one model call buys nothing |
+| A worker per request, for the day's batch | nothing, but the identity store, behind keyed writes | gate 3, **reopened** (below) |
+| U6's planner and its executor | the plan; at each checkpoint, the results, and the revised plan back | gate 1 |
+| Access and comms in U4 | the grant waits on the manager's YES, and the reply on the grant; since this submission, the question to the requester waits before any change (l03) | gate 1, more than at Milestone 2 |
+| Access and comms in U6, by tool surface | one handoff, after the removals | gate 3: the hook already holds each tool to its circumstance |
+| The reply check, as a second model | the verdict, per note | gate 3: code reading the records checks more, for less |
+
+**New since Milestone 2, and none of them talks mid-task:** the judge, a second model, reads a run's saved replies after the
+run; the status question and the desk switched off are answered by our code, with no model.
+
+**Reopened: a batch someone waits on.** The decision's first condition to reopen it is an operator turn at the console that
+routes two or more requests and takes more than 60 s. The drill's first session met it: one turn routed 9 requests and replied
+after 63.0 s (`traces/s-20261130-192434-b020.jsonl`, 30 Nov). That makes the per-request worker pass gate 3, since parallel
+work would shorten a wait a person sits through. Gate 4 is next: in Assignment 6 the split ran a batch in 17.4 s against
+43.8 s, at a multiplier of 0.53× (`shruti072003/agentic-ai-assignment6`, `reports/LAB_06.md`, L271–273, L306). It is not built
+before the freeze: one turn of 9 requests, once, is not yet the daily wait the condition was written for. My rows in
+Appendix E give the decision, and the measurement that would settle it.
 
 ### Row 7: "How many runs?" (Shruti Tewaney)
 
