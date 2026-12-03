@@ -56,7 +56,7 @@ from opentelemetry import context as otel_context
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter, SpanExportResult
-from opentelemetry.trace import Span, Status, StatusCode
+from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 
 from harness import runtime
 from harness.paths import traces_dir
@@ -69,6 +69,12 @@ CONTENT_ENV = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"
 CONTENT_KEYS = frozenset({"args", "result", "content", "prompt", "reply", "text"})
 NO_RELEASE = "unreleased"           # until agent/ops/release.py is on main
 SUFFIX = ".spans.jsonl"
+
+# the span kind the GenAI conventions give each operation (Lecture 9, slide 24): a model call goes out to the
+# provider, so CLIENT; our own steps, the session's turn and a tool our registry runs in process, are INTERNAL
+SPAN_KINDS = {"model_call": SpanKind.CLIENT}
+# gen_ai.provider.name, required on a chat span (Lecture 9, slide 25), from the backend the run uses
+PROVIDERS = {"openai-compatible": "openai", "anthropic": "anthropic"}
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9_.:#/@-]{1,64}$")
 # our names → the GenAI conventions' names, written as well as ours
@@ -169,6 +175,7 @@ def _line(span: ReadableSpan) -> dict:
         "start": _iso(span.start_time), "end": _iso(span.end_time),
         "duration_ms": round(duration, 3) if duration is not None else None,
         "status": span.status.status_code.name,
+        "span_kind": span.kind.name,
         "attributes": dict(span.attributes or {}),
     }
 
@@ -297,14 +304,15 @@ def step(kind: str, **attrs) -> Iterator[Step]:
     if kind == "tool_call":
         name, extra = f"execute_tool {attrs.get('name') or ''}".strip(), {"gen_ai.operation.name": "execute_tool"}
     elif kind == "model_call":
-        name, extra = f"chat {attrs.get('model') or ''}".strip(), {"gen_ai.operation.name": "chat"}
+        name, extra = f"chat {attrs.get('model') or ''}".strip(), {"gen_ai.operation.name": "chat",
+                                                                   "gen_ai.provider.name": provider_name()}
     try:
         span_attrs = {**attributes(base, content=True), **extra, **attributes(attrs)}
     except Exception as exc:                          # a span never stops the agent
         print(f"agent.ops.telemetry: attributes not recorded: {exc}", file=sys.stderr)
         span_attrs = {**attributes(base, content=True), **extra}
-    with _tracer.start_as_current_span(name, attributes=span_attrs, record_exception=False,
-                                       set_status_on_exception=False) as span:
+    with _tracer.start_as_current_span(name, kind=SPAN_KINDS.get(kind, SpanKind.INTERNAL), attributes=span_attrs,
+                                       record_exception=False, set_status_on_exception=False) as span:
         key_token = _run_key.set(run_key)
         try:
             yield Step(span)
@@ -317,6 +325,22 @@ def step(kind: str, **attrs) -> Iterator[Step]:
                 start = getattr(span, "start_time", None)
                 if start:
                     span.set_attribute("latency_ms", round((time.time_ns() - start) / 1e6, 3))
+
+
+def provider_name() -> str:
+    """gen_ai.provider.name for the run's backend: "openai" for settings.yaml's openai-compatible provider at
+    OpenAI itself (base_url null), "anthropic" for Anthropic. Another endpoint, or a test's scripted backend,
+    is named by the backend itself, as the conventions allow for a provider they do not list."""
+    try:
+        backend = runtime.backend_name() or ""
+        run = runtime.current_run()
+        settings = run.settings if run is not None else runtime._cfg().settings
+        base_url = getattr(settings, "base_url", None)
+    except Exception:                                 # a span never stops the agent
+        return "unknown"
+    if backend == "openai-compatible" and base_url:
+        return "openai-compatible"
+    return PROVIDERS.get(backend, backend or "unknown")
 
 
 def _failed(span: Span, exc: BaseException) -> None:

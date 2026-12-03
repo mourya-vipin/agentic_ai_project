@@ -60,6 +60,16 @@ class Signals(unittest.TestCase):
         self.assertEqual((got["cost_p50"], got["above_ceiling"], got["latency_p99"]), (0.025, 1, 2.0))
         self.assertGreater(got["cost_p99"], 0.4)
 
+    def test_latency_is_per_session_too(self):
+        # Lecture 9 gives latency per session (Vipin Mourya's check of the deck): a session's wall clock is the sum
+        # of its turns, so the time it waits for a person between turns is not counted
+        two_turns = alerts.signals([span("session", duration_ms=2000.0), span("session", duration_ms=5000.0),
+                                    span("terminal", end_reasons="['done']")])
+        self.assertEqual((two_turns["turn_seconds"], two_turns["session_seconds"]), ([2.0, 5.0], 7.0))
+        got = alerts.summary([two_turns, session()], ceiling=0.10)
+        self.assertEqual(got["latency_p99"], 4.94)                 # over the three turns: 2, 2 and 5
+        self.assertEqual(got["session_latency_p99"], 6.95)         # over the two sessions
+
 
 class Alerts(unittest.TestCase):
     def test_denies_vanishing_while_sessions_go_on_fires(self):

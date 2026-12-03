@@ -598,7 +598,7 @@ Owner: Aman Panigrahi
 **Signals and the ceiling** (`agent/ops/alerts.py`), read from the spans:
 
 - cost per session as P50, P99 and the count above the ceiling;
-- latency as the P99 of turns;
+- latency as the P99 of each session's wall clock, the sum of its turns, and of single turns;
 - quality as the runs' endings, which our code sets from the environment;
 - safety as the hook's denials and the first-seen destinations.
 
@@ -606,7 +606,7 @@ The session ceiling (`policy/spend.yaml`) covers every model call made for the s
 ends a run at `spend_cap` as a result. It is $1.00 until both model-change arms are done: gpt-4.1's costliest session,
 about $0.15, must not trip it. It is then set from our own P99.
 
-**Four composite alerts**, each two signals together, shown as queue items:
+**Four composite alerts**, each two signals together, shown as queue items. None fires on fewer than three console sessions in the last hour, or fewer than three in the day before (`agent/ops/alerts.py: MIN_SESSIONS`): with less traffic, one session's signals would page alone. `run.py` runs keep their spans in `results/`, so they do not count:
 
 | Alert | The two signals | First action |
 |---|---|---|
@@ -620,7 +620,9 @@ about $0.15, must not trip it. It is then set from our own P99.
 - **The release identifier** (`agent/ops/release.py`) is a hash of every file a release can change, not of the commit. So
   an edit on disk is a new release, and committing `results/` is not.
 - **Rollback** (`agent/ops/rollback.py`) goes back to the release the app kept at its last start. It covers all sessions;
-  a rollback for a share of sessions is not built. After a restart, every new span carries the earlier release.
+  a rollback for a share of sessions is not built. After a restart, every new span carries the earlier release. In
+  flight, the kill switch comes first: a run going ends `killed`, and a waiting run carries on under the earlier release
+  once the desk is on, its earlier steps read first (`ops/runbook.md`).
 - **The kill switch** (`/kill`, `make kill`) refuses every call of every run before anything else, and the queue
   halts: a run already going ends `killed` with no call after the refused one, and a new message gets the switch's
   state from our code, with no model called and nothing routed or run.
@@ -1036,7 +1038,7 @@ Each owner's rows, in the milestones' format: row, answer, reason with its slide
 
 | Row | Answer | Reason | Evidence | It changes if |
 |---|---|---|---|---|
-| A call while the desk is switched off | **refused first**, before the boundary, the run ended `killed`, never retried (a transient retry and a `code_run` program included) | every call of every run must stop at once, and a malformed call must not keep a loop spending (Part 3, task 5) | `tests/test_kill_hook.py` (12) | the operator's `/rollback` must run while the desk is off (Shruti's call) |
+| A call while the desk is switched off | **refused first**, before the boundary, the run ended `killed`, never retried (a transient retry and a `code_run` program included) | every call of every run must stop at once, and a malformed call must not keep a loop spending (Lecture 9, slide 53, 'Roll back the release. Put the kill switch at the gateway') | `tests/test_kill_hook.py` (12) | the operator's `/rollback` must run while the desk is off (Shruti's call) |
 
 **Per kind of test task: a judge** (Shruti Tewaney; Part 1, task 4; `eval/judge/`)
 

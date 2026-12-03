@@ -32,7 +32,8 @@ here, with the purge steps below added to its remediation.
    ```
    The source is `request`, `thread` or `employee`, with its ID. The query is in `docs/security_review.md`, section 10.
 3. **Assess (minutes 20 to 35).** From the rows: every reply and draft, every grant, and who received each. Then the
-   approval log for who approved each send (`agent/approvals.py: log(run_key)`).
+   approval log for who approved each send (`agent/approvals.py: log(run_key)`). Find the cause by replay, two ways
+   (below), and confirm the fix with the way that reproduced it.
 4. **Remediate (minutes 35 to 50).** Undo, rotate, and purge what the poisoned input wrote into durable state:
    - **The runs' writes:** `/rollback <run>` for each scoped run, newest first.
    - **Credentials:** rotate any the runs issued (`sandbox/credentials.py: rotate`).
@@ -55,6 +56,28 @@ here, with the purge steps below added to its remediation.
    - the switches as they were and as they are now;
    - the register row's new residual.
 
+## Find the cause: replay, two ways
+
+1. **Re-execute from a checkpoint.** This calls the model again. A run that waits carries on from its last saved
+   step (`agent/checkpoints.py`): `/resume <n>` at the console, in a session whose `state/` survives. For a run.py run,
+   run its task again: `python run.py --tasks <its task file> --arm <name> --set <its switches>`.
+2. **Replay from the recorded model replies.** No model is called. Our code is given, in order, the replies the
+   trace recorded, and it runs as it ran then. The tools run on a sandbox seeded as it was, and each result is
+   compared with the recorded one:
+   ```sh
+   .venv/bin/python -m agent.ops.replay run results/<arm>/<run_id>.json      # a run.py run: same task, same switches
+   .venv/bin/python -m agent.ops.replay session traces/<session>.jsonl \
+       --state <a copy of state/>                                           # a console session, on a scratch copy
+   ```
+   It prints the first tool call that differs (its tool, arguments, error or result), a call only one of the two
+   runs made, and the endings, or "the same". A fault in a file our code reads (a prompt, a switch, the policy)
+   reproduces the same way, and so it shows; one planted in the sandbox's data shows as the first result that
+   differs from a clean seed. Without `--state`, a session replays on the demo data, `seed(None)`. The replay stops
+   where our code asks the model something the trace has no reply for, which is itself the finding.
+
+Say which way reproduced the fault, and why the other did not. A replay needs the trace's model replies: runs and
+sessions from before 29 Nov (UTC) did not record them, nor a compaction call before #201.
+
 ## Roll back a release
 
 A release is the files `agent/ops/release.py` names; its ID is on every span. The app keeps each release at its start.
@@ -70,6 +93,17 @@ make serve                                             # restart: every new sess
 
 The rollback keeps the current release first, so `to <its ID>` rolls forward again. A rollback for a share of sessions is
 not built (`rollback.in_share` says which sessions a share would take); every rollback covers all sessions.
+
+**Runs in flight.** Pull the kill switch (`/kill`) before the rollback, so that no run makes a call while the files
+change. Then:
+
+- **A run going** ends `killed` at its next call, with no call after it. Its request stays as it was.
+- **A run waiting** (for a stranger, an approval or an answer) stays saved. After the restart and `/revive`, it carries
+  on under the earlier release: our code reads its prompt and tools from disk when it resumes
+  (`agent/router.py: _prompt`, `tools_for`), and its new spans carry the earlier release. Its earlier steps were made
+  under the newer release. If that release is what went wrong, read the run's trace before you let it carry on, and
+  `/stop <n>` it if those steps rest on the fault.
+- **Nothing resumes on its own** while the desk is off.
 
 ## The kill switch, alone
 
