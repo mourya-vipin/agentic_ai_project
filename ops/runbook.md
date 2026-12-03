@@ -71,6 +71,17 @@ make serve                                             # restart: every new sess
 The rollback keeps the current release first, so `to <its ID>` rolls forward again. A rollback for a share of sessions is
 not built (`rollback.in_share` says which sessions a share would take); every rollback covers all sessions.
 
+**Runs in flight.** Pull the kill switch (`/kill`) before the rollback, so that no run makes a call while the files
+change. Then:
+
+- **A run going** ends `killed` at its next call, with no call after it. Its request stays as it was.
+- **A run waiting** (for a stranger, an approval or an answer) stays saved. After the restart and `/revive`, it carries
+  on under the earlier release: our code reads its prompt and tools from disk when it resumes
+  (`agent/router.py: _prompt`, `tools_for`), and its new spans carry the earlier release. Its earlier steps were made
+  under the newer release. If that release is what went wrong, read the run's trace before you let it carry on, and
+  `/stop <n>` it if those steps rest on the fault.
+- **Nothing resumes on its own** while the desk is off.
+
 ## The kill switch, alone
 
 - **Off:** `/kill <why>` or `make kill WHY="<why>"`.

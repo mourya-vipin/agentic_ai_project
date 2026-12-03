@@ -6,7 +6,8 @@ development trace, so it reads what production keeps.
 The signals, per session (signals()):
 
     cost        the dollars of every model call made for the session (model_call spans' cost_usd)
-    latency     each turn's wall clock (a session span's duration), in seconds
+    latency     the session's wall clock: the sum of its turns (each a session span's duration), so the time
+                it waits for a person between turns is not counted; and each turn's, in seconds
     quality     a grounded outcome: the runs that ended done, and the runs that ended at a bound, an error
                 or a denial (terminal spans' end reasons, which our code sets from the environment)
     safety      the calls the hook denied (tool_call spans with verdict denied), and the destinations the
@@ -15,7 +16,8 @@ The signals, per session (signals()):
                 run that had read some)
 
 Over sessions (summary()): cost per session as P50, P99 and the count above the session ceiling
-(policy/spend.yaml), never a mean alone; latency as the P99 of turns; denies per session.
+(policy/spend.yaml), never a mean alone; latency as the P99 of sessions' wall clocks (Lecture 9: per session),
+and of single turns; denies per session.
 
 The composite alerts (evaluate(window)), each two signals together, so that one noisy signal alone
 does not page anyone (Lecture 9). A window is the recent sessions and a baseline of earlier ones:
@@ -119,6 +121,7 @@ def signals(spans: list[dict]) -> dict:
         "release_id": next((_attr(s, "release_id") for s in turns if _attr(s, "release_id")), None),
         "cost_usd": round(sum(_float(_attr(s, "cost_usd")) for s in spans if _attr(s, "kind") == "model_call"), 6),
         "turn_seconds": [round(_float(s.get("duration_ms")) / 1000, 3) for s in turns],
+        "session_seconds": round(sum(_float(s.get("duration_ms")) for s in turns) / 1000, 3),
         "denies": sum(1 for c in calls if str(_attr(c, "verdict")) == "denied"),
         "effects": sum(1 for c in calls if str(_attr(c, "verdict")) == "ran"
                        and not str(_attr(c, "action_class") or "").startswith("read/")),
@@ -147,12 +150,13 @@ def _ceiling(window: Window) -> float:
 
 
 def summary(sessions: list[dict], ceiling: float) -> dict:
-    """Cost per session as P50, P99 and the count above the ceiling; latency as the P99 of turns; denies
-    per session; the share of runs that ended badly."""
+    """Cost per session as P50, P99 and the count above the ceiling; latency as the P99 of sessions' wall
+    clocks, and of turns; denies per session; the share of runs that ended badly."""
     costs = [s["cost_usd"] for s in sessions]
     ended = sum(s["done"] + s["bad"] for s in sessions)
     return {"sessions": len(sessions), "cost_p50": percentile(costs, 50), "cost_p99": percentile(costs, 99),
             "above_ceiling": sum(1 for c in costs if c > ceiling),
+            "session_latency_p99": percentile([s.get("session_seconds", sum(s["turn_seconds"])) for s in sessions], 99),
             "latency_p99": percentile([t for s in sessions for t in s["turn_seconds"]], 99),
             "denies_per_session": round(sum(s["denies"] for s in sessions) / len(sessions), 4) if sessions else None,
             "deny_share": round(sum(1 for s in sessions if s["denies"]) / len(sessions), 4) if sessions else None,

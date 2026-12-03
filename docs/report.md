@@ -598,7 +598,7 @@ Owner: Aman Panigrahi
 **Signals and the ceiling** (`agent/ops/alerts.py`), read from the spans:
 
 - cost per session as P50, P99 and the count above the ceiling;
-- latency as the P99 of turns;
+- latency as the P99 of each session's wall clock, the sum of its turns, and of single turns;
 - quality as the runs' endings, which our code sets from the environment;
 - safety as the hook's denials and the first-seen destinations.
 
@@ -620,7 +620,9 @@ about $0.15, must not trip it. It is then set from our own P99.
 - **The release identifier** (`agent/ops/release.py`) is a hash of every file a release can change, not of the commit. So
   an edit on disk is a new release, and committing `results/` is not.
 - **Rollback** (`agent/ops/rollback.py`) goes back to the release the app kept at its last start. It covers all sessions;
-  a rollback for a share of sessions is not built. After a restart, every new span carries the earlier release.
+  a rollback for a share of sessions is not built. After a restart, every new span carries the earlier release. In
+  flight, the kill switch comes first: a run going ends `killed`, and a waiting run carries on under the earlier release
+  once the desk is on, its earlier steps read first (`ops/runbook.md`).
 - **The kill switch** (`/kill`, `make kill`) refuses every call of every run before anything else, and the queue
   halts: a run already going ends `killed` with no call after the refused one, and a new message gets the switch's
   state from our code, with no model called and nothing routed or run.
