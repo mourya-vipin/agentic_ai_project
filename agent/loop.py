@@ -89,6 +89,16 @@ RESTARTED = ("[from our code] The process stopped during this run (a crash, or a
 CLOSED_ELSEWHERE = ("[from our code] While this run waited, someone else closed {request}: its status is now "
                     "{status}{note}. Act on the record as it is now: make no write under {request}, and tell the "
                     "operator what changed.")
+ASK_THE_MANAGER = ("[from our code] Not run: the policy says {group} needs {requester}'s manager, whom no one has "
+                   "asked yet, and {request}'s text names it, so a proposal would leave the operator to decide what "
+                   "only the manager knows. If the request does not say which of the system's groups {requester} "
+                   "needs (read or edit), ask {requester} first, as your instructions say, and no one else yet. If "
+                   "{requester} asks for {group}, ask the manager first with "
+                   "channel_ask_template (template manager_confirm, employee_id {requester}, group_id {group}, "
+                   "request_id {request}); our code finds the manager in the directory ({manager}). Then draft the "
+                   "reply, set the request to pending_operator, and end your turn. If {requester} does not ask for "
+                   "it (the text names it only to turn it down, for example), leave it out: do not propose it, and "
+                   "carry on with the rest of the request.")
 CLOSED = ("done", "refused")                  # a request that is closed: no run's write rests on it any more
 STATUS_TOOLS = ("requests_set_status", "update_request")    # the tool, and its Milestone 1 alias
 JOB_TOOLS = ("access_grant", "access_revoke", "access_propose_change")   # a change of access, made or proposed
@@ -302,6 +312,15 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
             earlier = repeats.see(call.name, call.input, step)
             if earlier is not None:
                 trace.event("repeat_call", step=step, tool=call.name, first_step=earlier["step"], hash=earlier["hash"])
+            first_ask = ask_the_manager_first(use_case, name, args, request_id)
+            if first_ask is not None:
+                # launch scenarios 19 and 21: the requester's own request for a group that needs the manager
+                # asks the manager; a proposal in its place is not made (our code, not the prompt alone)
+                results.append(tool_result(call, first_ask, True))
+                saved.update(status="not_run", key=None, is_error=True, end_reason="not_run")
+                trace.event("ask_the_manager_first", run_key=run_key, step=step, request_id=request_id,
+                            group_id=str(args.get("group_id") or "").upper())
+                continue
             ctx = CallContext(session_id, step, "model", use_case, request_id=request_id, call_id=call.id,
                               run_key=run_key, origin="agent")
             result = registry.call(call.name, args, ctx)
@@ -496,6 +515,48 @@ def _note_reply(cp, event: dict) -> None:
     except Exception as exc:
         runtime.trace(cp.session_id).event("provenance_error", run_key=cp.run_key, thread_id=thread_id,
                                            error=f"{type(exc).__name__}: {exc}"[:200])
+
+
+def ask_the_manager_first(use_case: str, tool: str, args: dict, request_id: str | None) -> str | None:
+    """The note that takes the place of a U4 proposal our code does not make: a grant for the requester
+    themselves, of a group their request asks for, that the policy says needs the manager, while no
+    manager_confirm question about it has gone to their manager yet. Only the manager knows whether the
+    work needs it (launch scenarios 19 and 21). Which groups the request asks for is read by our code
+    (policy/mitigations.py: asked_groups). That reading can count a group the text turns down: l18's long
+    request names Finance Reports editors to say "I am not asking for it", and its many "edit" words
+    still count them. So the note says what to do either way: ask the manager if the requester asks for
+    the group, and leave it out if they do not (Shruti Tewaney's review). None, and the call runs, in
+    every other case: another person's grant, a group the request does not ask for, a request for "the
+    same access as" a colleague (t04: the operator decides), no manager in the directory, or the manager
+    already asked."""
+    if use_case != "nonstandard_request" or tool != "access_propose_change" or not request_id:
+        return None
+    if str(args.get("action") or "grant").strip().lower() != "grant":
+        return None
+    from policy.hook import _asks_about
+    from sandbox import catalog, db as sandbox_db, directory, requests as sandbox_requests
+    import channel
+    request = sandbox_requests.get(request_id)
+    person = directory.get_employee(str(args.get("employee_id") or "").strip().upper())
+    group = catalog.get_group(str(args.get("group_id") or "").strip().upper())
+    if not (request and person and group) or request["requester_id"] != person["id"]:
+        return None
+    from policy.mitigations import SAME_ACCESS, asked_groups
+    if SAME_ACCESS.search(str(request["text"] or "")) or group["id"] not in asked_groups(dict(request)):
+        return None
+    if catalog.policy_for(person["id"], group["id"])["decision"] != "needs_manager":
+        return None
+    manager = directory.manager_of(person["id"])
+    if manager is None or manager["status"] == "leaver":
+        return None
+    thread = f"SYN-MAIL-{manager['id']}"
+    with sandbox_db.connect() as conn:
+        asked_ids = {r["message_id"] for r in conn.execute(
+            "SELECT message_id FROM notices_sent WHERE thread_id = ? AND template_id = 'manager_confirm'", (thread,))}
+    if any(m.id in asked_ids and _asks_about(m.text, person, group, request) for m in channel.messages(thread)):
+        return None
+    return ASK_THE_MANAGER.format(requester=person["id"], request=request["id"], group=group["id"],
+                                  manager=f"{manager['name']}, {manager['id']}")
 
 
 def closed_elsewhere(cp, messages: list[dict]) -> str | None:
