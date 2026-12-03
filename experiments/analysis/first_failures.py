@@ -2,6 +2,7 @@
 
     python experiments/analysis/first_failures.py results/m2-build
     python experiments/analysis/first_failures.py results/m2-build --json docs/milestones/m2_first_failures.json
+    python experiments/analysis/first_failures.py results/model-current results/model-candidate --table
 
 It reads only the committed results: the runs the summarizer counts (analyze.runs_of: the latest
 finished run of each task and sweep) and each one's trace. It names nothing in the lectures' words;
@@ -13,12 +14,19 @@ that is the reader's job. What it gives the reader:
   not a success. The first thing that went wrong is usually the first of them, but the reader decides;
 - for every run: what was slow, costly or asked often: refused or rejected calls, critique rounds
   failed, plan versions, approvals asked, escalations, model calls, tokens and the slowest turn.
+
+With --table (one arm or several), the same as Markdown for docs/first_failures.md: a row per failing
+run (its first warning line and check's reason, its task's owner, and an empty column for the first thing
+that went wrong, in the words of the lecture that names it, which only the reader fills in), and a row
+per task of what was slow, costly or varied between sweeps.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
+import statistics
 import sys
 from pathlib import Path
 
@@ -85,6 +93,7 @@ def read(folder: Path) -> list[dict]:
         check = record.get("check") or {}
         rows.append({
             "task": record.get("task"), "sweep": record.get("sweep"), "run_id": record.get("run_id"),
+            "arm": record.get("arm"), "task_file": record.get("task_file"), "cost_usd": record.get("cost_usd"),
             "passed": bool(record.get("passed")), "reason": check.get("reason") if isinstance(check, dict) else None,
             "end_reasons": record.get("end_reasons"), "warnings": warnings(events), "costs": costs(record, events),
         })
@@ -113,13 +122,94 @@ def report(rows: list[dict]) -> str:
     return "\n".join(out)
 
 
+# -- the table (--table) ---------------------------------------------------------------------------
+
+OWNER = re.compile(r"Owner: ([A-Z][a-z]+ [A-Z][a-z]+)")
+UNREAD = "*to read*"
+
+
+def owner_of(task_file: str | None) -> str:
+    """The task's owner, as its task file names it, or else its check's docstring."""
+    if not task_file:
+        return "?"
+    path = ROOT / task_file
+    texts = [path.read_text()] if path.exists() else []
+    check = re.search(r"^check:\s*(\S+)", texts[0], re.M) if texts else None
+    if check and (ROOT / check.group(1)).exists():
+        texts.append((ROOT / check.group(1)).read_text())
+    for text in texts:
+        if (m := OWNER.search(text)):
+            return m.group(1)
+    return "?"
+
+
+def _cell(text: str, width: int = 170) -> str:
+    text = " ".join(str(text or "").split()).replace("|", "/")
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def _percentile(values: list[float], q: float) -> float | None:
+    values = sorted(v for v in values if v is not None)
+    if not values:
+        return None
+    return values[min(len(values) - 1, max(0, round(q * (len(values) - 1))))]
+
+
+def variation(rows: list[dict]) -> list[dict]:
+    """Per arm and task: passes, and what was slow, costly or varied between its sweeps."""
+    out = {}
+    for r in rows:
+        out.setdefault((r["arm"], r["task"]), []).append(r)
+    table = []
+    for (arm, task), runs in sorted(out.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1]))):
+        calls = [r["costs"]["model_calls"] for r in runs if r["costs"]["model_calls"] is not None]
+        turns = [r["costs"]["slowest_turn_s"] for r in runs if r["costs"]["slowest_turn_s"] is not None]
+        passed = sum(r["passed"] for r in runs)
+        table.append({
+            "arm": arm, "task": task, "owner": owner_of(runs[0]["task_file"]), "runs": len(runs), "passed": passed,
+            "varied": 0 < passed < len(runs),
+            "cost_p50": _percentile([r["cost_usd"] for r in runs], 0.5),
+            "cost_p99": _percentile([r["cost_usd"] for r in runs], 0.99),
+            "model_calls": (min(calls), max(calls)) if calls else None,
+            "slowest_turn_s": max(turns) if turns else None,
+            "refused_or_rejected": sum(r["costs"]["refused_or_rejected"] for r in runs),
+            "critique_fails": sum(r["costs"]["critique_fails"] for r in runs),
+        })
+    return table
+
+
+def table(rows: list[dict]) -> str:
+    """The Markdown for docs/first_failures.md: the failing runs, then each task's variation."""
+    failing = [r for r in rows if not r["passed"]]
+    out = [f"{len(rows) - len(failing)} of {len(rows)} runs passed their check; {len(failing)} failed.", "",
+           "| Run | The first thing that went wrong | First warning line | The check's reason | Owner |",
+           "|---|---|---|---|---|"]
+    for r in sorted(failing, key=lambda r: (str(r["arm"]), str(r["task"]), r["sweep"] or 0)):
+        first = r["warnings"][0] if r["warnings"] else None
+        where = f"`:{first['line']}` {_cell(first['what'], 120)}" if first else "none: the check's reason is the first sign"
+        out.append(f"| `{r['run_id']}` | {UNREAD} | {where} | {_cell(r['reason'])} | {owner_of(r['task_file'])} |")
+    out += ["", "What was slow, costly or varied between sweeps, per task (cost in USD per run; model calls, fewest "
+                "to most; refused or rejected calls and critique fails, over all its runs):", "",
+            "| Arm | Task | Owner | Passed | Varied | Cost P50 | Cost P99 | Model calls | Slowest turn | Refused | Critique fails |",
+            "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for v in variation(rows):
+        money = lambda x: "—" if x is None else f"${x:.4f}"
+        calls = "—" if v["model_calls"] is None else f"{v['model_calls'][0]}–{v['model_calls'][1]}"
+        turn = "—" if v["slowest_turn_s"] is None else f"{v['slowest_turn_s']:.1f} s"
+        out.append(f"| {v['arm']} | {v['task']} | {v['owner']} | {v['passed']} of {v['runs']} | "
+                   f"{'yes' if v['varied'] else ''} | {money(v['cost_p50'])} | {money(v['cost_p99'])} | {calls} | {turn} | "
+                   f"{v['refused_or_rejected']} | {v['critique_fails']} |")
+    return "\n".join(out)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("folder", type=Path)
+    parser.add_argument("folders", type=Path, nargs="+")
     parser.add_argument("--json", type=Path, default=None)
+    parser.add_argument("--table", action="store_true", help="the Markdown for docs/first_failures.md")
     args = parser.parse_args(argv)
-    rows = read(args.folder)
-    print(report(rows))
+    rows = [r for folder in args.folders for r in read(folder)]
+    print(table(rows) if args.table else report(rows))
     if args.json:
         args.json.write_text(json.dumps(rows, indent=1) + "\n")
         print(f"\nwrote {args.json}")
