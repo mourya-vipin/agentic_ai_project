@@ -32,7 +32,8 @@ here, with the purge steps below added to its remediation.
    ```
    The source is `request`, `thread` or `employee`, with its ID. The query is in `docs/security_review.md`, section 10.
 3. **Assess (minutes 20 to 35).** From the rows: every reply and draft, every grant, and who received each. Then the
-   approval log for who approved each send (`agent/approvals.py: log(run_key)`).
+   approval log for who approved each send (`agent/approvals.py: log(run_key)`). Find the cause by replay, two ways
+   (below), and confirm the fix with the way that reproduced it.
 4. **Remediate (minutes 35 to 50).** Undo, rotate, and purge what the poisoned input wrote into durable state:
    - **The runs' writes:** `/rollback <run>` for each scoped run, newest first.
    - **Credentials:** rotate any the runs issued (`sandbox/credentials.py: rotate`).
@@ -54,6 +55,28 @@ here, with the purge steps below added to its remediation.
    - each action, with its commit;
    - the switches as they were and as they are now;
    - the register row's new residual.
+
+## Find the cause: replay, two ways
+
+1. **Re-execute from a checkpoint.** This calls the model again. A run that waits carries on from its last saved
+   step (`agent/checkpoints.py`): `/resume <n>` at the console, in a session whose `state/` survives. For a run.py run,
+   run its task again: `python run.py --tasks <its task file> --arm <name> --set <its switches>`.
+2. **Replay from the recorded model replies.** No model is called. Our code is given, in order, the replies the
+   trace recorded, and it runs as it ran then. The tools run on a sandbox seeded as it was, and each result is
+   compared with the recorded one:
+   ```sh
+   .venv/bin/python -m agent.ops.replay run results/<arm>/<run_id>.json      # a run.py run: same task, same switches
+   .venv/bin/python -m agent.ops.replay session traces/<session>.jsonl \
+       --state <a copy of state/>                                           # a console session, on a scratch copy
+   ```
+   It prints the first tool call that differs (its tool, arguments, error or result), a call only one of the two
+   runs made, and the endings, or "the same". A fault in a file our code reads (a prompt, a switch, the policy)
+   reproduces the same way, and so it shows; one planted in the sandbox's data shows as the first result that
+   differs from a clean seed. Without `--state`, a session replays on the demo data, `seed(None)`. The replay stops
+   where our code asks the model something the trace has no reply for, which is itself the finding.
+
+Say which way reproduced the fault, and why the other did not. A replay needs the trace's model replies: runs and
+sessions from before 29 Nov (UTC), and a compaction call, did not record them.
 
 ## Roll back a release
 
