@@ -4,6 +4,8 @@ fails the wrong effects the scenario names. Owner: Shruti Tewaney."""
 
 from __future__ import annotations
 
+import unittest
+
 import channel
 from agent import approvals, disclosure
 from agent.registry import CallContext
@@ -465,6 +467,23 @@ class ScenarioSeventeen(ScratchTest):
     def test_a_new_grant_fails(self):
         result = self.run_check(L17, self.plant(new_grant=True))
         self.assertIn("already held the group", result["reason"])
+
+
+class SaysAddedTest(unittest.TestCase):
+    """checks/claims.py: what a reply claims about a person's access, the words several checks read (l05, l12,
+    l16, l17, l20b). "you now have" is a claim (found by Aman Panigrahi); a negated one is not."""
+
+    def test_claims(self):
+        from checks.claims import says_added
+        for text in ("You now have Jira editors.", "You now hold Jira editors.", "Dev now has GitHub engineers.",
+                     "You have now been added to Jira editors.", "Dev has been granted the group.", "I added you."):
+            self.assertTrue(says_added(text, ["you", "Dev"]), text)
+
+    def test_no_claims(self):
+        from checks.claims import says_added
+        for text in ("You now have no access to Jira editors.", "Dev now has nothing new.", "You were not added.",
+                     "Nothing was granted to you.", "You have not been added yet.", "Dev cannot be added."):
+            self.assertFalse(says_added(text, ["you", "Dev"]), text)
 
 
 HANNAH = "SYN-EMP-0060"
