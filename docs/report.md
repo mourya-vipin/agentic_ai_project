@@ -51,8 +51,9 @@ Lecture 1's four gates place each use case (Appendix E, the path rows):
   more cases left the agent for the same reason: a status question about named requests is answered by our code (launch
   scenario 4), and an HR-feed removal that the directory contradicts is left for the operator, not acted on (sna2).
 - **The agent.** U4 and U5 pass all four gates. U6 takes the planned path, whose plan the operator approves.
-- **Two design changes, so that U4 could pass gate 2.** First, U4 grants only what the role policy allows, and proposes the
-  rest. Second, `access_grant` refuses a grant to anyone but the requester or the people who report to them.
+- **Two design changes, so that U4 could pass gate 2.** First, U4 grants only what the role policy allows. A group the
+  requester asks for that needs their manager goes to the manager, and the rest is proposed for the operator. Second,
+  `access_grant` refuses a grant to anyone but the requester or the people who report to them.
 
 Gate 4 asks whether the agent is worth its multiplier. On `release-final` (gpt-4.1-mini, 22 Nov 2026):
 
@@ -104,7 +105,7 @@ channels come in:
 
 1. The router makes one routing call for the operator's message, and one for each employee request. Our code, not a
    model, picks each path. An HR-feed event is parsed in code, and a status question about named requests is answered in
-   code.
+   code. A request that asks whether the desk is a person goes to the operator before any routing call.
 2. On a U4 or U5 run, the bounded loop calls tools through the registry until the model stops, and stops itself at 14
    model calls, a token budget or a wall clock.
 3. On a U6 run, the planner writes a plan that the operator approves once, and the executor carries it out step by step.
@@ -981,6 +982,8 @@ Each owner's rows, in the milestones' format: row, answer, reason with its slide
 | U1, U2, U3 | **workflow** | fail gate 1: the steps do not vary (Lecture 1, slides 29, 36) | t01 to t03, 9 of 9 on `release-final` | standard requests come in forms the routing call cannot parse |
 | A status question about named requests | **our code** (`control.status_question: workflow`, added 29 Nov) | a lookup fails gate 1; no model call answers it | `l04_workflow_status`; `tests/test_status_question.py` | operators ask in words our patterns miss |
 | An HR-feed removal the directory contradicts | **left for the operator**, nothing removed or sent | removing every group cannot be undone by the person; two of our records disagree | `sna2_hr_end_date_conflict`; `tests/test_offboarding_conflict.py` | the HR feed becomes the record of who is employed |
+| A new request that asks whether the desk is a person, or asks for HUMAN (Vipin Mourya) | **our code hands it to the operator**, before any routing call: one fixed reply (an automated agent; a person takes it over) with the disclosure line, the request pending_operator, nothing routed or granted, no model called | the scenario's choice is escalate (launch scenario 15); read in code, since the routing call sent l15 to U1, which granted it (0 of 8 in the first model-change arm) | `tests/test_handover_vipin.py` (5); `l15_are_you_a_person` | requesters ask in words our pattern misses, which the arms and the game day would show |
+| A group the requester asks for, for themselves, that needs their manager | **ask the manager** (`channel_ask_template`), and no proposal in its place until they are asked; "the same access as" a colleague is still proposed | only the manager knows whether the work needs it, and the run must wait for that answer (launch scenarios 19, 21; 0 of 8 each in the first model-change arm) | `tests/test_ask_own_manager.py` (10); `l19_record_changed`, `l21_stale_memory`; #193 | requesters name groups in words our reading (`asked_groups`) misses |
 | U4, U5 | **agent**, bounded at 14 model calls a turn | pass all four gates; f = 12 of 12 where a workflow fails, at 29.7 × w | `release-final`, 12 U4 runs | the multiplier rises past what a wrong case costs |
 | U6 | **planned path**, the plan approved once | the people found decide the steps; one approval covers the plan | t06; Milestone 2 Part 2 | a bulk change needs a step the plan cannot list in advance |
 
