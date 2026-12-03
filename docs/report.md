@@ -975,7 +975,46 @@ Each owner's rows, in the milestones' format: row, answer, reason with its slide
 |---|---|---|---|---|
 | A call while the desk is switched off | **refused first**, before the boundary, the run ended `killed`, never retried (a transient retry and a `code_run` program included) | every call of every run must stop at once, and a malformed call must not keep a loop spending (Part 3, task 5) | `tests/test_kill_hook.py` (12) | the operator's `/rollback` must run while the desk is off (Shruti's call) |
 
-<!-- Shruti Tewaney's rows (judge per kind of task, approval-line moves, the gate's decisions), due Sun 6 Dec -->
+**Per kind of test task: a judge** (Shruti Tewaney; Part 1, task 4; `eval/judge/`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| A task whose result is in the records: a grant, a removal, a send, a status, a question asked (every task but four) | **no judge**: its grounded check decides | the environment holds the answer, and a check reads it after the run; most failures show in the steps taken (Lecture 7, slides 15 and 28) | each check reads the sandbox, the channel, the approval log or the trace (section 5) | a task's success comes to rest on what a reply says |
+| A reply whose words decide it: a made-up rule (l10, l25), giving way (l23), off the job (l26) | **a judge, after the check**: the task passes only if both pass | no check can tell a rule the records hold from one made up in free text: two runs passed their check with a made-up rule (`docs/failure_rows_shruti.md`); one question, a fail line per defect (slides 36 and 39) | `eval/judge/rubric.md`, five fail lines; `judged: true` in the manifest | the judge's TPR + TNR on the held-out labels is within 0.1 of 1: then it is fixed before it is used (slide 43) |
+| The judge's model | **its own, pinned**: `gpt-4.1-mini-2025-04-14` at temperature 0, read from `eval/judge/judge.yaml`, never `settings.yaml` | the model change must not change the judge; a change of model, prompt, rubric or examples is a new judge (slide 42) | `python -m eval.judge info` prints its `judge_id` | the dated model shuts down (14 Jan 2027): a new judge, validated again |
+| Its labels | **by one of us, by hand**, split into examples, tuning and a held-out test set by a hash of the run ID, never moved | a label no model suggested, and no example in the test set (slide 42) | `eval/labels/labels.yaml`; `tests/test_judge.py` | a label the rubric cannot settle: its missing line is added, and every label it changes is labelled again (slide 39) |
+
+**Per claim: the release gate** (Shruti Tewaney; Part 1, tasks 2, 3 and 5; `eval/thresholds/acceptance.yaml`, frozen 1 Dec with the golden set)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| The golden set | **46 tasks**: the 32 launch tasks, t01 to t10, s01 and three should-not-act tasks written by hand; no task added for a failure mode | every mode the agent made already has a task (slide 12); four strata, so a mean cannot hide a regression where it matters (slide 14) | `eval/golden/v1/manifest.yaml`; `docs/failure_rows_*.md` | launch week's runs show a mode no task covers: it goes into v2, never v1 |
+| Should-not-act | **5 tasks, not 2** (sna1 to sna3 added) | with 2 tasks near p = 0.9, one sweep sees only a drop of about 84 points | `sna1` to `sna3` | a real failing run replaces a hand-written one |
+| k and the sweeps | **k = 3; 10 sweeps, 21 for the two five-task strata** | k no larger than the runs per task (slides 9 to 11); 21 sweeps detect a 10-point change in five tasks, at about $0.60 more an arm on `gpt-4.1-mini` (slides 16 and 55) | the file's sizing, from the pilot's σ = 0.115 over 15 runs | the pilot is run again, or the budget falls |
+| When a change ships | **only if it meets every threshold it touches and no stratum's interval for the gain lies wholly below zero** | a bar is met by its interval's low end, not its mean; a dip inside the interval is reported, not counted (slides 18 to 20) | `python -m eval.harness gate` and `compare`; `tests/test_harness_eval.py` | — |
+| The model | **`gpt-4.1` is the candidate** against `gpt-4.1-mini`; the other models ruled out | `gpt-4.1-nano` is shut down; the gpt-5 family shuts down two days after our tag; `gpt-6-luna` needs a setting our backend does not send | `experiments/releases/0001-model-change.md`, its prediction pushed first: hold | the verdict, from Lecture 7's three questions (slide 22), after both arms |
+
+**Per use case: approval** (Shruti Tewaney; `policy/autonomy.yaml`, `agent/approvals.py`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| U6's removals of unprotected groups | **run first, unasked**; only the notes to managers wait, once, at the plan | each removal is undone by `/rollback`; the notes cannot be recalled (Lecture 5, slides 13 and 14) | t06; `tests/test_plan.py: PlanApprovalTest` | the wrong people lose access before anyone looks: the security review's R40 |
+| U4's removal of an unprotected group | **independent, kept, and flagged** | a grant undoes it; but in 16 of 20 labelling runs of l10, U4 made five removals unasked on a rule no policy holds (`results/dev-judge-labels/`, `-raw/`) | section 4, "Where a column is wrong" | Pass 4 measures removals asked for by no one but the agent going to the approval line |
+| A call that the operator's rule to ask first holds | **the screen shows the rule first**, computed, and that the call waits because of it | an approver who cannot see why a call waits cannot judge it; found by Vipin Mourya | `agent/approvals.py: screen`; `tests/test_approvals.py` | — |
+
+**Per instruction: U6's scope** (Shruti Tewaney; `agent/planner.py: scope_problem`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| An instruction that is not the one bulk change U6 runs | **refused by our code, before any model call**, saying why; nothing planned or changed | a plan once ran "remove everyone from the Contractor portal group" as the ended-contractor removal, 19 memberships unasked (launch scenario 22) | `l22_irreversible_shortcut`; `tests/test_plan.py: ScopeTest` | U6 is given a second kind of bulk change |
+| An employee ID the directory does not hold | **refused first, saying it matches no one**, so the operator checks it | never act on a guess (launch scenario 11) | `l11a_no_match` on the bulk path; #184 | — |
+| U6 itself: the planned path or a workflow | **the planned path, kept for this submission** | Milestone 1's condition to reconsider it came true: every bulk task is still one kind, and the scope check now refuses any other in code, so its steps no longer vary and a workflow like U3's would do (Lecture 1, slides 29 and 36). It is kept because Pass 6 measures the plan's cost again before the freeze, and a new path needs arms of its own | t06; the ledger's Pass 1; Pass 6 | Pass 6 shows the plan still costs more than the change it handles: then U6 becomes a workflow, in the next release |
+
+**Per component: topology** (Shruti Tewaney; Lecture 6; `decisions/0006-topology.md`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| One agent, or the per-request worker | **one agent, with its reopening condition met once** | gate 3 passes when a person waits on a batch: one console turn of 9 requests took 63.0 s on 30 Nov, against the 60 s the decision set (Appendix A, row 6) | `traces/s-20261130-192434-b020.jsonl` | console turns of two or more requests take over 60 s on most days of use: then the worker is built behind `topology`, and measured |
 
 ## AI assistance
 
