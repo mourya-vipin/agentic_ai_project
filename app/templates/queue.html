@@ -4,13 +4,33 @@
 {# The work waiting, in four groups, by what each item needs. The items come from sandbox/queue.py
    (Shruti Tewaney's); this page only puts them in words. A held item has "needs", a run's ID holds
    "#", an open request has "thread", and an open pending record has "request". #}
+{% set alerts = items|selectattr('alert', 'defined')|list %}
 {% set held = items|selectattr('needs', 'defined')|list %}
-{% set runs = items|rejectattr('needs', 'defined')|selectattr('id', 'run_key')|list %}
+{% set runs = items|rejectattr('needs', 'defined')|rejectattr('alert', 'defined')|selectattr('id', 'run_key')|list %}
 {% set requests = items|selectattr('thread', 'defined')|list %}
 {% set records = items|selectattr('request', 'defined')|list %}
 <h1>Queue</h1>
 <p class="muted lead">Everything that waits: first what needs your answer, then the agent's paused work, then the new requests.</p>
 {% if item_error %}<p class="error">{{ item_error }}</p>{% endif %}
+
+{% if alerts %}
+<section class="box q-group">
+  {# agent/ops/alerts.py: each alert joins two signals, so one noisy signal alone pages no one #}
+  <div class="box-head"><span>Alerts <span class="count">{{ alerts|length }}</span></span>
+    <a class="small" href="/traces">Traces</a></div>
+  {% for i in alerts %}
+    <div class="q-item">
+      <span class="q-mark alert" aria-hidden="true">!</span>
+      <span class="q-main"><b>{{ i.alert|replace('_', ' ')|capitalize }}</b>
+        <span class="small">{{ i.summary[:1]|upper }}{{ i.summary[1:] }}</span>
+        {% if i.signals %}<span class="muted small">Its two signals: {{ i.signals }}.</span>{% endif %}
+        {% if i['first action'] %}<span class="small"><b>First:</b> {{ i['first action'] }}</span>{% endif %}</span>
+      <span class="q-side"><span class="chip stopped">{{ 'alert' if i.status == 'fired' else i.status }}</span>
+        <span class="muted small">{{ i.since|when }}</span></span>
+    </div>
+  {% endfor %}
+</section>
+{% endif %}
 
 <section class="box q-group">
   <div class="box-head"><span>Needs your answer <span class="count">{{ held|length + approvals|length }}</span></span></div>
@@ -70,8 +90,9 @@
     <a class="q-item" href="/requests/{{ i.id }}">
       <span class="q-mark" aria-hidden="true">&#9993;</span>
       <span class="q-main"><span>{{ i.summary|plain }}{{ '…' if i.summary|length >= 90 }}</span>
-        <span class="muted small">{{ i.id }}{% if i.thread %} · thread {{ i.thread }}{% endif %}</span></span>
-      <span class="q-side"><span class="chip {{ 'running' if i.status == 'new' else 'waiting' }}">{{ i.status }}</span>
+        <span class="muted small">{{ i.id }}{% if i.thread %} · thread {{ i.thread }}{% endif %}</span>
+        {% if i.stalled %}<span class="small"><b>Stalled:</b> {{ i.stalled }}.</span>{% endif %}</span>
+      <span class="q-side"><span class="chip {{ 'stopped' if i.stalled else 'running' if i.status == 'new' else 'waiting' }}">{{ 'stalled' if i.stalled else i.status }}</span>
         <span class="muted small">{{ i.since|when }}</span></span>
     </a>
   {% else %}

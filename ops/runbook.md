@@ -75,4 +75,8 @@ not built (`rollback.in_share` says which sessions a share would take); every ro
 
 - **Off:** `/kill <why>` or `make kill WHY="<why>"`.
 - **State:** `/kill` or `make desk` say who switched it off, why and since when.
-- **On:** `/revive` or `make revive`. Runs refused while the desk was off stay ended.
+- **On:** `/revive` or `make revive`. Nothing resumes on its own:
+  - a run that the switch refused stays ended;
+  - a run held while the desk was off, because a stranger's reply came, waits: the reply is kept on `/pending`. Read it
+    there, then `/resume <run>` carries the run on with it;
+  - a message sent while the desk was off was not kept, so send it again.

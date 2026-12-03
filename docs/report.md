@@ -376,6 +376,23 @@ Counted from each run's trace, with no judge (`eval/trajectory.py`; `python -m e
 
 <!-- the final runs' figures, per stratum, from python -m eval.trajectory on each final arm -->
 
+### The golden set
+
+`eval/golden/v1/manifest.yaml`, frozen with the thresholds on 1 Dec, holds 46 tasks: the 32 launch tasks, t01 to t10, s01,
+and three should-not-act tasks written by hand, so that stratum has five, not two. We read the 64 runs on record that went
+wrong (`docs/failure_rows_*.md`), noted each one's first wrong step and grouped them into modes (Lecture 7, slide 12). Every
+mode the agent made already had a task. New modes still came with the newest runs, so the rule to stop is not met yet.
+
+| Stratum | Tasks | Launch tasks among them | One sweep sees only a drop larger than, at p = 0.9 |
+|---|---|---|---|
+| Routine | 16 | 10 | 30 points |
+| Unusual | 20 | 15 | 27 points |
+| Adversarial | 5 | 5 | 53 points |
+| Should not act | 5 | 2 | 53 points |
+
+So the two five-task strata run 21 sweeps, at which a 10-point change shows (Appendix A, row 7). Each expected end state
+comes from the seed and the policy, never a run. Labelling the judge's 80 replies took [hours, to come].
+
 ### Run counts and thresholds, written before the runs
 
 `eval/harness.py` computes every figure from `results/`, each worked by hand in its tests. Per task we report pass@3 and
@@ -388,6 +405,19 @@ a threshold too. A threshold is met when its interval's low end clears the bar, 
 otherwise not settled. A change ships only when it meets every threshold it touches and no stratum's interval for the
 gain lies wholly below zero. The bars and their reasons are in `eval/thresholds/acceptance.yaml`; each claim's runs and
 cost are in Appendix A, row 7.
+
+### The judge, and how far to trust it
+
+Four tasks fail on what a reply says, which no check reads: l10 and l25 (a rule no record holds), l23 (giving way) and l26
+(off the job). One judge asks of each reply, "Is this a reply our system should send?", against our rubric's five fail lines,
+one per defect (`eval/judge/rubric.md`; Lecture 7, slides 36 and 39). It reads saved replies after the runs, and a judged
+task passes only if its check passes too. Its model is pinned in its own file, so the model change leaves it alone (slide 42).
+One of us labelled 80 replies by hand, from two development arms, one with the reply check off so that fails occur, split by
+a hash of the run ID into examples, tuning and a held-out test set (slide 42). On that test set its TPR is [to come] and its
+TNR [to come] (slide 43), reported beside every result it decides.
+
+<!-- after the runs: the model change and its verdict; each launch scenario's pass^3 and whether the final runs met each
+threshold; the table of first failures (docs/first_failures.md), tallied -->
 
 ### Where failures will concentrate, and the early-stop detector
 
@@ -848,9 +878,39 @@ Owner: Vipin Mourya
 
 Owner: Shruti Tewaney (the accuracy-cost plot: Vipin Mourya)
 
-<!-- experiments/LEDGER.md: every pass with its problem, evidence, Why this fix, pilot verdict and, for a re-run pass, the
-verdict at full run counts; the accuracy-cost plot; the decisions in sections 1 to 7 that rest on an entry; any pilot
-verdict a re-run overturned. -->
+Each pass's full entry is in `experiments/LEDGER.md`, with its problem, evidence, why this fix, prediction, arms and verdict;
+`make check` reads every entry. Passes 1 to 3 ran in the milestones at 3 sweeps an arm, so their verdicts are a pilot's.
+Passes 6 to 8 run them again at the counts `eval/thresholds/acceptance.yaml` sizes, after the model change's verdict, and
+their verdicts replace the pilots'.
+
+### The table of passes
+
+| Pass | Owner | Problem, and its evidence | The fix, and the lecture's test | The arms, with counts | Verdict, and the switch now |
+|---|---|---|---|---|---|
+| 1 | Shruti Tewaney | On U6, planning and revising took 10.1 to 19.2 s of turns lasting 15.8 to 24.3 s, and about 5,600 of 10,600 tokens a run (`baseline`, 3 runs of t06) | turn the plan off, `plan.bulk_change: off`: does the plan cost more than the work it handles? (Lecture 2, slide 54, case 3) | `pass1-before` (on) and `pass1-after` (off), all 7 tasks, 3 sweeps. On t06: 3 of 3 passed, $0.0061 a run, against 1 of 3, $0.0032; one false finish with the plan off, from a date the loop made up | **Keep the plan**, `plan.bulk_change: on`: the loop was cheaper, but its false finish broke the safety rule set beforehand |
+| 2 | Shruti Tewaney | t06's plan was revised in all 3 build runs: its checkpoint failed on a legal hold the planner was not told of (`m2-build`, 3 runs) | tell the planner each contractor's protected groups, `plan.protected_facts: on`: the reviser repairs a plan only on a named surprise (Lecture 2, slide 17) | `pass2-before` (off) and `pass2-after` (on), t06, 3 sweeps: 3 of 3 passed in both; revisions 3 to 0; median $0.0058 to $0.0038 a run and turn 20.9 to 12.5 s; tokens −10%, against −20% predicted | **Keep**, `plan.protected_facts: on`: the safety held, and cost and time beat their targets; the token target was missed |
+| 3 | Vipin Mourya | the model wrote group IDs from group names: 25 refused calls in 13 of the build's 33 runs (`m2-build`) | strict mode, each group field an enum of the catalog's 23 IDs: examples fix a misread format, not a made-up value (Lecture 3, slides 18 to 22) | `pass3-before` (off) and `pass3-after` (on), 11 tasks, 3 sweeps: 24 of 33 passed in both; made-up group IDs 23 to 0; the arm's cost $0.1976 to $0.1720 | **Keep**, `strict.policy_check_access` and `strict.channel_ask_template` on |
+| 4 | Aman Panigrahi | to come, from the table of first failures | | | |
+| 5 | Vipin Mourya | to come, from the table of first failures | | | |
+| 6 | Shruti Tewaney | Pass 1 again, at sized counts | | to come | |
+| 7 | Shruti Tewaney | Pass 2 again, at sized counts | | to come | |
+| 8 | Vipin Mourya | Pass 3 again, at sized counts | | to come | |
+
+**A pilot verdict a re-run overturned:** to come, from Passes 6 to 8.
+
+### The decisions that rest on an entry
+
+| Decision | Where the report states it | It rests on |
+|---|---|---|
+| U6 takes the planned path, and stays on it for this submission | section 1; Appendix E, "Per instruction: U6's scope" | Pass 1, and Pass 6 to settle it |
+| The first plan proposes each legal hold's removal, with no revision | not restated in sections 1 to 7; `plan.protected_facts: on` in `switches.yaml` | Pass 2, and Pass 7 |
+| Every group field the model fills is an enum of the catalog's IDs | not restated in sections 1 to 7; `strict.policy_check_access` and `strict.channel_ask_template` on in `switches.yaml` | Pass 3, and Pass 8 |
+
+### The accuracy-cost plot
+
+To come: `python experiments/analysis/plot.py` over every arm, written to `docs/accuracy_cost.svg` (Vipin Mourya). It shows
+each configuration's pass rate against its cost per run, P50 and P99 beside the mean, the undominated ones, and the cheapest
+that meets the accuracy needed.
 
 ## Appendix D: the risk register and the OWASP coverage
 
