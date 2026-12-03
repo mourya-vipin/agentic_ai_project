@@ -12,8 +12,9 @@ Open one to see why the agent did something. For day-to-day work, the Console an
     <div class="q-item">
       <span class="q-mark" aria-hidden="true">&#9776;</span>
       <span class="q-main"><a href="/traces/session/{{ s.id }}"><b>Session · {{ s.id|session_label }}</b></a>
-        <span class="muted small">{{ s.lines }} event{{ 's' if s.lines != 1 }} recorded · last change {{ s.modified|when }} · {{ s.id }}</span></span>
+        <span class="muted small">{{ s.lines }} event{{ 's' if s.lines != 1 }} recorded{% if s.spans is not none %} · {{ s.spans }} span{{ 's' if s.spans != 1 }}{% endif %} · last change {{ s.modified|when }} · {{ s.id }}</span></span>
       <span class="q-side row"><a href="/traces/session/{{ s.id }}"><button class="tool small">Open the trace</button></a>
+        {% if s.spans is not none %}<a href="/traces/session/{{ s.id }}.spans"><button class="tool small">Open the spans</button></a>{% endif %}
         <a href="/console/{{ s.id }}"><button class="tool small">Open the chat</button></a></span>
     </div>
   {% else %}

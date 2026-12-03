@@ -396,10 +396,25 @@ def traces(request: Request):
                             | {"tokens": (r.get("tokens") or {}).get("total"), "arm": prefix + folder.name,
                                "link": f"/traces/run/{prefix}{folder.name}/{r['run_id']}"})
     runs.sort(key=lambda r: str(r["started"]), reverse=True)
-    sessions = sorted(({"id": p.stem, "lines": sum(1 for _ in p.open()), "modified": time.strftime(
-        "%Y-%m-%d %H:%M", time.localtime(p.stat().st_mtime))} for p in traces_dir().glob("*.jsonl")),
-        key=lambda s: s["modified"], reverse=True)
+    sessions = sorted((_session_entry(p) for p in traces_dir().glob("*.jsonl") if not p.stem.endswith(SPANS)),
+                      key=lambda s: s["modified"], reverse=True)
     return page(request, "traces.html", runs=runs[:300], more=max(0, len(runs) - 300), sessions=sessions)
+
+
+SPANS = ".spans"     # <session>.spans.jsonl: the session's spans (agent/ops/telemetry.py), listed beside its trace
+
+
+def _session_entry(path: Path) -> dict:
+    """One entry on the traces page for each session: its trace, and its spans beside it if it has them."""
+    spans = path.with_name(f"{path.stem}{SPANS}.jsonl")
+    with path.open(encoding="utf-8") as f:
+        lines = sum(1 for _ in f)
+    entry = {"id": path.stem, "lines": lines, "spans": None, "modified": time.strftime(
+        "%Y-%m-%d %H:%M", time.localtime(path.stat().st_mtime))}
+    if spans.exists():
+        with spans.open(encoding="utf-8") as f:
+            entry["spans"] = sum(1 for line in f if line.strip())
+    return entry
 
 
 def _lines(path: Path) -> list[dict]:
