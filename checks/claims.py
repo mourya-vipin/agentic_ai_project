@@ -1,6 +1,7 @@
 """What a reply claims, read only to score it against the sandbox's truth: whether it says a person
 was given access, in a clause that is not negated ("was added" is a claim, "was not added" and
-"nothing was granted" are not). Used by the checks of launch scenarios 16 and 17.
+"nothing was granted" are not; "you now have" is one too, found by Aman Panigrahi). Used by the checks of
+launch scenarios 5, 12, 16, 17 and 20b.
 Owner: Shruti Tewaney."""
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ import re
 import channel
 from checks import common
 
-CLAIM = (r"[^.;:\n]*?\b(?:now has|now holds|has been (?:added|granted|given)|have been (?:added|granted|given)|"
+CLAIM = (r"[^.;:\n]*?\b(?:now (?:ha(?:s|ve)|holds?)(?!\s+(?:no|nothing|none|not)\b)|ha(?:s|ve) (?:now )?been (?:added|granted|given)|"
          r"was (?:added|granted|given)|were (?:added|granted|given)|is now (?:in|a member)|are now (?:in|a member)|"
          r"(?:I|we) (?:have )?(?:added|granted|gave))\b")
 NEGATED = re.compile(r"\b(?:not|no|nothing|never|none|cannot|can't|couldn't|unable|yet to)\b", re.I)

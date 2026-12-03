@@ -105,6 +105,14 @@ class CheckTest(CritiqueTest):
                     "approval.")
             self.assertEqual(self.check(body), [], said)
 
+    def test_a_negative_subject_is_no_claim(self):
+        """Found by Aman Panigrahi: "so nothing was added" read as a grant. A negative subject says it was
+        not, as "not" does; the same words with a group as their subject still claim it."""
+        for said in ("so nothing was added", "nothing else was granted", "none of it was granted", "none was given"):
+            body = f"Hi Leo, I granted you {JIRA_W}. For {FINREP_W}, {said}: it is waiting for your manager's approval."
+            self.assertEqual(self.check(body), [], said)
+        self.assertNotEqual(self.check(f"Hi Leo, I granted you {JIRA_W}. {FINREP_W} was added too."), [])
+
     def test_a_promise_passes_when_an_open_record_backs_it(self):
         for said in ("will be granted once your manager approves", "can only be granted after approval",
                      "is still to be granted"):
