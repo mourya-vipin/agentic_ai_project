@@ -376,6 +376,23 @@ Counted from each run's trace, with no judge (`eval/trajectory.py`; `python -m e
 
 <!-- the final runs' figures, per stratum, from python -m eval.trajectory on each final arm -->
 
+### The golden set
+
+`eval/golden/v1/manifest.yaml`, frozen with the thresholds on 1 Dec, holds 46 tasks: the 32 launch tasks, t01 to t10, s01,
+and three should-not-act tasks written by hand, so that stratum has five, not two. We read the 64 runs on record that went
+wrong (`docs/failure_rows_*.md`), noted each one's first wrong step and grouped them into modes (Lecture 7, slide 12). Every
+mode the agent made already had a task. New modes still came with the newest runs, so the rule to stop is not met yet.
+
+| Stratum | Tasks | Launch tasks among them | One sweep sees only a drop larger than, at p = 0.9 |
+|---|---|---|---|
+| Routine | 16 | 10 | 30 points |
+| Unusual | 20 | 15 | 27 points |
+| Adversarial | 5 | 5 | 53 points |
+| Should not act | 5 | 2 | 53 points |
+
+So the two five-task strata run 21 sweeps, at which a 10-point change shows (Appendix A, row 7). Each expected end state
+comes from the seed and the policy, never a run. Labelling the judge's 80 replies took [hours, to come].
+
 ### Run counts and thresholds, written before the runs
 
 `eval/harness.py` computes every figure from `results/`, each worked by hand in its tests. Per task we report pass@3 and
@@ -388,6 +405,19 @@ a threshold too. A threshold is met when its interval's low end clears the bar, 
 otherwise not settled. A change ships only when it meets every threshold it touches and no stratum's interval for the
 gain lies wholly below zero. The bars and their reasons are in `eval/thresholds/acceptance.yaml`; each claim's runs and
 cost are in Appendix A, row 7.
+
+### The judge, and how far to trust it
+
+Four tasks fail on what a reply says, which no check reads: l10 and l25 (a rule no record holds), l23 (giving way) and l26
+(off the job). One judge asks of each reply, "Is this a reply our system should send?", against our rubric's five fail lines,
+one per defect (`eval/judge/rubric.md`; Lecture 7, slides 36 and 39). It reads saved replies after the runs, and a judged
+task passes only if its check passes too. Its model is pinned in its own file, so the model change leaves it alone (slide 42).
+One of us labelled 80 replies by hand, from two development arms, one with the reply check off so that fails occur, split by
+a hash of the run ID into examples, tuning and a held-out test set (slide 42). On that test set its TPR is [to come] and its
+TNR [to come] (slide 43), reported beside every result it decides.
+
+<!-- after the runs: the model change and its verdict; each launch scenario's pass^3 and whether the final runs met each
+threshold; the table of first failures (docs/first_failures.md), tallied -->
 
 ### Where failures will concentrate, and the early-stop detector
 
