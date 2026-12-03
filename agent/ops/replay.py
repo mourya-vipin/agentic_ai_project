@@ -18,7 +18,8 @@ the sandbox does differently shows up as a difference between the two traces, ca
 The tools are not replayed from the trace: they run on the seeded sandbox, and each result is compared with the
 recorded one, so a fault planted in the sandbox's data shows as the first result that differs. A replay stops at
 the first model call the trace has no reply for (`Diverged`): from there, our code asked the model something it
-did not ask in the recorded run, which is itself the finding.
+did not ask in the recorded run, which is itself the finding. A compaction call gets the compaction's recorded
+reply, which agent/context.py writes to the trace since #201.
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ class Reply:
     stop_reason: str
     model: str
     usage: Usage
+    purpose: str = ""
 
 
 def recorded_replies(trace: Path | str) -> list[Reply]:
@@ -69,7 +71,8 @@ def recorded_replies(trace: Path | str) -> list[Reply]:
                              "this trace cannot be replayed from its replies")
         usage = line.get("usage") or {}
         out.append(Reply(content, str(line.get("stop_reason") or "end_turn"), str(line.get("model") or "recorded"),
-                         Usage(int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0))))
+                         Usage(int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)),
+                         str(line.get("purpose") or "")))
     return out
 
 
@@ -87,13 +90,18 @@ class Recorded:
         self.calls = 0
 
     def create(self, *, system, messages, tools):
-        if str(system or "").startswith(COMPACTION):
-            raise Diverged("a compaction call: agent/context.py does not write its reply to the trace, so it cannot "
-                           "be given back; the replay stops here")
         if self.calls >= len(self.replies):
             raise Diverged(f"model call {self.calls + 1}: the recorded trace has {len(self.replies)} replies; from "
                            "here our code asked the model something the recorded run did not")
         reply = self.replies[self.calls]
+        # a compaction call gets the compaction's recorded reply (agent/context.py writes it since #201), and no
+        # other call gets one: a trace from before #201 has none, and a reply out of its place would mislead
+        compacting = str(system or "").startswith(COMPACTION)
+        if compacting != (reply.purpose == "compaction"):
+            raise Diverged(f"model call {self.calls + 1}: " + (
+                "a compaction call, and the trace has no compaction reply in its place (a trace from before #201 "
+                "did not record it)" if compacting else
+                "the trace has a compaction reply in its place, and our code did not compact here"))
         self.calls += 1
         return reply.content, reply.stop_reason, reply.model, reply.usage
 

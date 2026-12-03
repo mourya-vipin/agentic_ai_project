@@ -97,7 +97,7 @@
 
 ### Limited
 
-- A replay from recorded replies needs them in the trace: runs and sessions from before 29 Nov (UTC) did not record them, and a compaction call still does not (`agent/context.py`), so a replay stops there. (Aman Panigrahi)
+- A replay from recorded replies needs them in the trace: runs and sessions from before 29 Nov (UTC) did not record them, nor a compaction call before Vipin Mourya's #201, so a replay of one stops there. (Aman Panigrahi)
 - U4's rule to ask the requester's own manager first reads the request's words by our code (`policy/mitigations.py: asked_groups`). A group named in words that reading misses is not caught, and the model's proposal then runs as before. A group the text names only to turn it down can still be counted, as in l18, so the note also says to leave a group out that the requester does not ask for. (Aman Panigrahi)
 - The run's journal still does not keep a request's status before a call, so `/rollback` cannot write the earlier status again (Milestone 2's item, from Shruti Tewaney's request in #18). It stays: the fix is in two other owners' files. The sandbox's audit log already holds each status change with its stamp (`sandbox/requests.py: set_status`), so the undo in `agent/control.py: compensations` (Shruti Tewaney's) could read the status before the run's change from there, with no change to the journal. (Aman Panigrahi)
 

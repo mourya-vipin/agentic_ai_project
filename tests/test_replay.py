@@ -2,8 +2,8 @@
 with no model called (Vipin Mourya's and Shruti Tewaney's point before round 1). Owner: Aman Panigrahi. No tokens.
 
     the replies    a trace's model replies are read back in order; a model_call line with no content cannot be
-    the backend    Recorded gives them back one per call, and stops (Diverged) past the last one or at a
-                   compaction call, whose reply the trace does not keep
+    the backend    Recorded gives them back one per call, and stops (Diverged) past the last one; a compaction
+                   call gets the compaction's recorded reply, and no other call gets one
     the compare    the first tool call that differs (tool, arguments, error or result), a call only one run
                    made, and the endings
     end to end     a run on a scripted model, replayed on Recorded, makes the same calls and ends the same; the
@@ -45,13 +45,25 @@ class TheBackend(ScratchTest):
         with self.assertRaises(replay.Diverged):
             backend.create(system="s", messages=[], tools=[])
 
-    def test_a_compaction_call_stops_the_replay(self):
-        trace = write_trace(self.tmp / "t.jsonl", [call([{"type": "text", "text": "one"}])])
+    def test_a_compaction_call_gets_the_compaction_reply_and_no_other(self):
+        compaction = {**call([{"type": "text", "text": "the summary"}]), "purpose": "compaction"}
+        trace = write_trace(self.tmp / "t.jsonl", [compaction, call([{"type": "text", "text": "next"}])])
+        with mock.patch.dict(os.environ, {replay.TRACE_ENV: str(trace)}):
+            backend = replay.Recorded()
+        got = backend.create(system=replay.COMPACTION + " of an IT access desk agent's work", messages=[], tools=[])
+        self.assertEqual(got[0][0]["text"], "the summary")
+        with self.assertRaises(replay.Diverged) as caught:    # a second compaction, with no reply for it
+            backend.create(system=replay.COMPACTION + " again", messages=[], tools=[])
+        self.assertIn("no compaction reply", str(caught.exception))
+
+    def test_a_compaction_reply_is_never_given_to_another_call(self):
+        compaction = {**call([{"type": "text", "text": "the summary"}]), "purpose": "compaction"}
+        trace = write_trace(self.tmp / "t.jsonl", [compaction])
         with mock.patch.dict(os.environ, {replay.TRACE_ENV: str(trace)}):
             backend = replay.Recorded()
         with self.assertRaises(replay.Diverged) as caught:
-            backend.create(system=replay.COMPACTION + " of an IT access desk agent's work", messages=[], tools=[])
-        self.assertIn("compaction", str(caught.exception))
+            backend.create(system="You work the IT access desk", messages=[], tools=[])
+        self.assertIn("did not compact here", str(caught.exception))
 
     def test_a_trace_without_replies_cannot_be_replayed(self):
         trace = write_trace(self.tmp / "t.jsonl", [{"type": "model_call", "step": 0, "model": "m"}])

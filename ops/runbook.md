@@ -76,7 +76,7 @@ here, with the purge steps below added to its remediation.
    where our code asks the model something the trace has no reply for, which is itself the finding.
 
 Say which way reproduced the fault, and why the other did not. A replay needs the trace's model replies: runs and
-sessions from before 29 Nov (UTC), and a compaction call, did not record them.
+sessions from before 29 Nov (UTC) did not record them, nor a compaction call before #201.
 
 ## Roll back a release
 
