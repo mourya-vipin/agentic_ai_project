@@ -223,9 +223,10 @@ def _transcript(messages: list[dict]) -> str:
 
 
 def _summarize_with_model(session_id: str, text: str) -> str:
-    """The compaction's one model call: in a span of its own, and charged to the session's spend
-    (agent/spend.py), so the spend cap counts it with the session's other calls. A charge that cannot be
-    written does not lose the summary: the span records why."""
+    """The compaction's one model call: in a span of its own, in the development trace with its whole reply
+    (so a replay from the recorded replies passes it), and charged to the session's spend (agent/spend.py), so
+    the spend cap counts it with the session's other calls. A charge that cannot be written does not lose the
+    summary: the span records why."""
     with telemetry.step("model_call", purpose="compaction", prompt=text[: budget() * 3]) as span:
         response = runtime.client(session_id).create(
             system=("Summarize these earlier steps of an IT access desk agent's work for the agent itself: what it "
@@ -234,6 +235,9 @@ def _summarize_with_model(session_id: str, text: str) -> str:
             messages=[{"role": "user", "content": text[: budget() * 3]}], tools=[])
         span.set(model=response.model, tokens_in=response.usage.prompt_tokens, tokens_out=response.usage.output_tokens,
                  cost_usd=response.cost_usd, stop_reason=response.stop_reason, text=response.text or "")
+        # its whole reply in the development trace, as every other model call's, so a replay from the recorded
+        # replies can give this call its answer and go on past it
+        runtime.trace(session_id).model_call(0, response, purpose="compaction", content=response.content)
         try:
             spend.charge(session_id, tokens_in=response.usage.prompt_tokens, tokens_out=response.usage.output_tokens,
                          cost=response.cost_usd, who="compaction")
