@@ -520,12 +520,18 @@ about $0.15, must not trip it. It is then set from our own P99.
   an edit on disk is a new release, and committing `results/` is not.
 - **Rollback** (`agent/ops/rollback.py`) goes back to the release the app kept at its last start. It covers all sessions;
   a rollback for a share of sessions is not built. After a restart, every new span carries the earlier release.
-- **The kill switch** (`/kill`, `make kill`) refuses every call of every run before anything else.
+- **The kill switch** (`/kill`, `make kill`) refuses every call of every run before anything else, and the queue
+  halts: a run already going ends `killed` with no call after the refused one, and a new message gets the switch's
+  state from our code, with no model called and nothing routed or run.
 - **The runbook** (`ops/runbook.md`) gives the first hour, with the purge of memory, pending records and checkpoints, and
   names the on-call owner.
 
-<!-- after Fri 4 Dec: the drill (ops/drill.md: the date, the time taken, who ran it, who outside the team confirmed it);
-the game day's two rounds (each fault, time to detect and to contain, which replay reproduced it, what its postmortem
+**The drill** (`ops/drill.md`), 30 November: Aman Panigrahi rolled back, Shruti Tewaney pulled the kill switch, and
+Rutvij Joshi, outside the team, confirmed each run from our traces. In the second run, the router still called the
+model with the desk off, so we made the queue halt (#180). In the third, the record, a new request's session called
+no model and ran no call, kill to revive took 33 seconds, and after the restart only release A is on the spans.
+
+<!-- after the game day: the game day's two rounds (each fault, time to detect and to contain, which replay reproduced it, what its postmortem
 changed); the eight readiness rows with who confirmed each, and the rows that still fail -->
 
 **One trace, cut to a dozen lines** (t10 on `release-final`, run `release-final-t10_gated_reply-s01-4c699f`): the manager
