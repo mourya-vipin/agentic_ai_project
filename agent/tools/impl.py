@@ -279,12 +279,29 @@ def grant_refusal(person: dict, group: dict, request: dict | None, ctx) -> str |
                 f"{group['id']}" + (f", for {manager['name']} ({manager['id']}) to confirm" if manager else "")
                 + ". A retry of this call will fail the same way.")
     decision = catalog.policy_for(person["id"], group["id"])
+    if decision["decision"] == "needs_manager" and request and _ask_the_manager_first(person, group, request, ctx):
+        # the same three cases as agent/loop.py: ASK_THE_MANAGER, under the registry's 400 characters
+        return (f"Cannot grant {group['id']} to {person['id']}: the policy says it needs their manager. If the "
+                "request does not say read or edit, ask them which first, and no one else. If they ask for it, ask "
+                f"their manager first: channel_ask_template (manager_confirm, {person['id']}, {group['id']}, "
+                f"{request['id']}). If not, leave it out. Do not propose it. A retry of this call will fail the "
+                "same way.")
     if decision["decision"] not in ("birthright", "allowed"):
         return (f"Cannot grant {group['id']} to {person['id']}: {decision['reason']}. "
                 + ("Use access_propose_change with action \"grant\" instead, for the operator to approve. "
                    if decision["decision"] == "needs_manager" else "It cannot be granted on request. ")
                 + "A retry of this call will fail the same way.")
     return None
+
+
+def _ask_the_manager_first(person: dict, group: dict, request: dict, ctx) -> bool:
+    """Whether our code would not make a proposal of this grant in its place, but asks for the manager to be
+    asked (agent/loop.py: ask_the_manager_first): then the refusal says so too, and does not send the
+    model to access_propose_change (launch scenarios 19 and 21). One rule for both texts."""
+    from agent.loop import ask_the_manager_first          # here: agent.loop reaches this module through the registry
+    args = {"action": "grant", "employee_id": person["id"], "group_id": group["id"], "request_id": request["id"]}
+    return ask_the_manager_first(getattr(ctx, "use_case", None), "access_propose_change", args,
+                                 request["id"]) is not None
 
 
 def access_grant(args, ctx, key):
