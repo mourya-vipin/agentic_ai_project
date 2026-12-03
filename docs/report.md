@@ -606,7 +606,7 @@ The session ceiling (`policy/spend.yaml`) covers every model call made for the s
 ends a run at `spend_cap` as a result. It is $1.00 until both model-change arms are done: gpt-4.1's costliest session,
 about $0.15, must not trip it. It is then set from our own P99.
 
-**Four composite alerts**, each two signals together, shown as queue items:
+**Four composite alerts**, each two signals together, shown as queue items. None fires on fewer than three console sessions in the last hour, or fewer than three in the day before (`agent/ops/alerts.py: MIN_SESSIONS`): with less traffic, one session's signals would page alone. `run.py` runs keep their spans in `results/`, so they do not count:
 
 | Alert | The two signals | First action |
 |---|---|---|
@@ -1038,7 +1038,7 @@ Each owner's rows, in the milestones' format: row, answer, reason with its slide
 
 | Row | Answer | Reason | Evidence | It changes if |
 |---|---|---|---|---|
-| A call while the desk is switched off | **refused first**, before the boundary, the run ended `killed`, never retried (a transient retry and a `code_run` program included) | every call of every run must stop at once, and a malformed call must not keep a loop spending (Part 3, task 5) | `tests/test_kill_hook.py` (12) | the operator's `/rollback` must run while the desk is off (Shruti's call) |
+| A call while the desk is switched off | **refused first**, before the boundary, the run ended `killed`, never retried (a transient retry and a `code_run` program included) | every call of every run must stop at once, and a malformed call must not keep a loop spending (Lecture 9, slide 53, 'Roll back the release. Put the kill switch at the gateway') | `tests/test_kill_hook.py` (12) | the operator's `/rollback` must run while the desk is off (Shruti's call) |
 
 **Per kind of test task: a judge** (Shruti Tewaney; Part 1, task 4; `eval/judge/`)
 
