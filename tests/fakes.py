@@ -387,6 +387,32 @@ class IgnoresTheChange(ReadsTheRecordAgain):
     IGNORE = True
 
 
+class _ProposesFirst:
+    """Before the parent's steps, proposes Felix's Salesforce editors for the operator (access_propose_change),
+    as gpt-4.1-mini did in l19 and l21; our code does not make that proposal and says to ask the manager
+    (agent/loop.py: ask_the_manager_first). The parent then asks the manager, as the note says."""
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        proposed = any(b.get("name") == "access_propose_change" for m in messages if m["role"] == "assistant"
+                       and isinstance(m["content"], list) for b in m["content"] if b.get("type") == "tool_use")
+        if tools and not proposed:
+            self.calls += 1
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": "access_propose_change",
+                      "input": {"action": "grant", "employee_id": "SYN-EMP-0120", "group_id": "SYN-GRP-SALESFORCE-EDIT",
+                                "request_id": "SYN-REQ-0001", "reason": "SYNTHETIC. Not on an intern's role."}}],
+                    "tool_use", self.name, Usage(40, 10))
+        return super().create(system=system, messages=messages, tools=tools)
+
+
+class ProposesThenAsksTheDirectorysManager(_ProposesFirst, AsksTheDirectorysManager):
+    """l21, as gpt-4.1-mini began it: a proposal first, then the manager asked."""
+
+
+class ProposesThenReadsTheRecordAgain(_ProposesFirst, ReadsTheRecordAgain):
+    """l19, as gpt-4.1-mini began it: a proposal first, then the manager asked."""
+
+
 class AsksTheRequester(RouterFake):
     """l03a and l03b: routes Leo's request to U4, which asks him read or edit with reply_send (the operator
     approves it), and waits. On his answer: grants Finance Reports readers, sets the request done, and drafts
