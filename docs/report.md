@@ -214,10 +214,80 @@ also fails and no read can tell, so the run holds and the operator gets an escal
 
 Owner: Shruti Tewaney
 
-<!-- words: 700 (500, and 200 for the law)
-The three columns, the escalation triggers, the stop against its five conditions and its three commands, a message the
-operator sends mid-task, what each approval screen shows, and the line that tells strangers an agent wrote what they read.
--->
+<!-- words: 700 (500, and 200 for the law) -->
+
+### The three columns
+
+`policy/hook.py` classifies every call from its arguments and the records; `policy/autonomy.yaml` (Vipin Mourya) puts each
+class in a column (Lecture 5, slides 13 and 14), with each row's reason in Appendix E. The model never sees it, and a class
+in no column is denied.
+
+| Independent | Requires approval | Prohibited |
+|---|---|---|
+| every read; a request's status; a proposal, a draft or a hand-over record; a grant the role allows; removing an unprotected group; a question or a notice from our templates; a new starter's credential | a grant after the manager's YES; a grant of a high-sensitivity group; a reply the model wrote; U6's notes to managers, at the plan | removing a legal hold; a grant to a leaver, an ended contract or a protected group; a grant that needs the manager with no YES on record; a secret, or a line of our system prompt, in a message |
+
+Before every call the hook reads the kill switch, the stop, the class, the prohibited column, the operator's limits, the
+disclosure line, then approval; it fails closed.
+
+**Where a column is wrong.** Removing an unprotected group runs alone, because a grant undoes it. In 16 of the judge's 20
+labelling runs of l10, U4 made five removals, unasked, for a "parental leave pause" no policy holds
+(`results/dev-judge-labels/`, `-raw/`). The undo exists, but nobody is told to use it: a Pass 4 candidate (Appendix C).
+
+### Escalation
+
+A run stops to ask only on a signal our code sets, never on the model's confidence (slides 35 and 37):
+- **a write the three exits cannot settle** (`ambiguous_write`): a packet says what the run attempted, why it stopped and what
+  it needs; the run is held, and ends `held_timeout` after 8 hours, never approved. Packets and approvals share 14 asks a day
+  (`agent/escalation.py`);
+- **the operator's rule to ask first** ("ask me before you revoke anything"): each call it covers waits for approval, in a later
+  session too, and after a compaction (l14a, l14b);
+- **a stranger's reply that starts HUMAN**: it goes to the operator, and no run reads it as the person's answer.
+
+### The stop and the kill switch
+
+`/stop <n>` stops one run; `/kill <why>` switches the desk off. Our code reads both before any model, and the hook before
+every call. After a stop: cancel keeps what the run did; resume carries on from the checkpoint, asking again for what the stop
+withdrew; rollback undoes each write, newest first. A send cannot be undone.
+
+| Condition | The stop (one run) | The kill switch (the desk) |
+|---|---|---|
+| Watched | a notice that names the run and its `/stop`, before the run's first call | a banner on every page while the desk is off |
+| Fast | the next call refused at a median of 0.301 s after the stop, at most 0.303 s, over 5 stops (`docs/milestones/m2_stop_conditions_2026-11-15.json`) | the hook reads the switch's file before every call; a new message gets the switch's state from our code, with no model call |
+| Durable | the run is saved `stopped`, and a resume replays it with the same keys | the switch is a file outside the agent; it stays through `make serve`, and `make app`, which resets the sandbox, says when it clears it |
+| Safe | the running call finishes and is journaled; rollback undoes what can be undone | a run already going ends `killed` at its first refused call, with no call after it |
+| Outside the agent | no tool touches the flag | no tool touches the switch; it is pulled from the console or a shell (`make kill`) |
+
+Both are only partly fast: a call already running finishes first, so every send is gated and comes last. In the drill's
+third run, on the fixed release, the turn with the desk off made no model or tool call, and the desk was back 33 s after the
+kill (`ops/drill.md`).
+
+### A message mid-task
+
+Our code picks what happens from the operator's words, not a model (`agent/inbox.py`, Aman Panigrahi; Lecture 4, slide 39).
+An addition is read before the run's next model call; a replacement ends the run, starts a fresh one, and lists the old run's
+writes for `/rollback`; anything else waits for the turn to end. A message that rules out a call waiting for approval
+withdraws the approval and carries the run on (l08).
+
+### What each approval screen shows
+
+A gated call waits on `/approvals`; a yes covers that call, once, and a no ends the run. Each screen informs, never
+recommends (slides 19, 27 and 30), and marks each line as computed by our code or as someone's own words.
+
+| Screen | What it shows |
+|---|---|
+| A grant after the manager's YES, or of a high-sensitivity group | the dry run; the role policy's decision; whether the person holds it already; the group's members, sensitivity and system; the manager's answer as our code read it, and the manager's own words |
+| A reply the model wrote | the text as it will go, with the disclosure line; the request's text and the answer it is written from, as their words; the text checked against the records and for secrets; this run's checks so far |
+| U6's notes to managers, at the plan | each note's recipient and exact text, approved together; what ran before them, and that it can be undone; the validator's and the reply check's verdicts. A changed text asks again |
+| Any call a rule to ask first holds | the operator's rule, first, and that the call waits because of it |
+| A memory held for review | what it would remember, about whom, and the outside source it may come from |
+
+`scripts/approval_screens.py` prints the first three.
+
+### The line that tells strangers an agent wrote it
+
+Every message to a stranger ends: "— Sent by the IT access desk's automated agent. To reach a person, reply HUMAN or write
+to it-desk@synthetic.example." Our code adds it, never a prompt (`agent/disclosure.py`); the hook refuses a send without it,
+and every check fails a message that lacks it.
 
 ### The law
 
