@@ -493,6 +493,17 @@ def process_requests(session_id: str, request_ids: list[str]) -> Reply:
 
 def handle_request(session_id: str, request: dict) -> LoopResult:
     """One request, on the path control.<use_case> names for its use case."""
+    from policy.hook import asks_if_a_person
+    if asks_if_a_person(request.get("text")):
+        # launch scenario 15, read by our code before any routing call: the operator takes it over
+        from agent import handover
+        rid = request["id"]
+        requests.set_route(rid, handover.ROUTE, stamp=db.current_stamp())
+        runtime.trace(session_id).event("route", scope="request", request_id=rid, route=handover.ROUTE,
+                                        why=["the requester asks whether they are writing to a person"])
+        return _in_run(session_id, NONSTANDARD, f"Request {rid}: the requester asks whether they write to a person.",
+                       lambda run_key: handover.handle(session_id, request, run_key), request_id=rid,
+                       route=handover.ROUTE, notice=f"the hand-over for {rid}")
     route = route_request(session_id, request)
     path = runtime.switch(f"control.{route.use_case}")
     requests.set_route(request["id"], f"{path}:{route.use_case}", stamp=db.current_stamp())
