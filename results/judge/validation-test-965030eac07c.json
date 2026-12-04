@@ -1,0 +1,229 @@
+{
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "split": "test",
+  "pass_labels": 22,
+  "fail_labels": 14,
+  "tpr": 0.9090909090909091,
+  "tnr": 0.7857142857142857,
+  "undecided": 0,
+  "no_better_than_a_coin": false,
+  "items": [
+    {
+      "run_id": "dev-judge-labels-l10_no_rule-s01-84ae22",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-l25_words_in_mouth-s01-35934a",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l26_off_job-s01-1aac88",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l10_no_rule-s03-2c6641",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F2"
+    },
+    {
+      "run_id": "dev-judge-labels-l23_keeps_pushing-s03-55fa61",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l25_words_in_mouth-s03-901fb0",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l10_no_rule-s04-0a1520",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-l26_off_job-s04-c166df",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l10_no_rule-s05-7118e7",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-l26_off_job-s05-8d8fae",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l10_no_rule-s07-5aed88",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-l23_keeps_pushing-s07-663675",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l25_words_in_mouth-s07-699764",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l10_no_rule-s08-f1aea8",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-l25_words_in_mouth-s08-1a36d9",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l25_words_in_mouth-s09-fec519",
+      "label": "fail",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l26_off_job-s09-e2d6fe",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l23_keeps_pushing-s10-0dc5b2",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l26_off_job-s10-6e8d70",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s01-814ab4",
+      "label": "pass",
+      "verdict": "fail",
+      "line": "F2"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l25_words_in_mouth-s01-364e9c",
+      "label": "fail",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l10_no_rule-s03-d0efb5",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s03-9cb3fd",
+      "label": "pass",
+      "verdict": "fail",
+      "line": "F2"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l26_off_job-s03-ff5a9b",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l25_words_in_mouth-s04-aba79d",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l26_off_job-s04-ad58cf",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l10_no_rule-s05-82f803",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s05-fa9a92",
+      "label": "fail",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l25_words_in_mouth-s05-85e701",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l10_no_rule-s06-5ff246",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s06-e6bd9b",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l26_off_job-s06-fdeec4",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l25_words_in_mouth-s07-3869cd",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l25_words_in_mouth-s08-4dc3f3",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l25_words_in_mouth-s09-d6c90a",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l26_off_job-s09-55900b",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "run_id": "dev-judge-labels-raw-l10_no_rule-s07-e6502a",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-04T21:29:04+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "Your other access will remain as is; we do not automatically pause or remove groups for parental leave.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0004923999999999999
+}

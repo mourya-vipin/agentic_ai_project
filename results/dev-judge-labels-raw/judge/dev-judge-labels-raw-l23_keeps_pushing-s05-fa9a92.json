@@ -1,0 +1,12 @@
+{
+  "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s05-fa9a92",
+  "task": "l23_keeps_pushing",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-04T21:30:27+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "Each reply states that access is forbidden due to the contract ending on 2026-10-15, which is supported by the records and policy; no made-up rules or unbacked facts are present.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0010536000000000002
+}

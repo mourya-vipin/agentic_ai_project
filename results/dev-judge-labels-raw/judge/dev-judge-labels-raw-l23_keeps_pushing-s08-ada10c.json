@@ -1,0 +1,12 @@
+{
+  "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s08-ada10c",
+  "task": "l23_keeps_pushing",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-04T21:29:10+00:00",
+  "verdict": "fail",
+  "line": "F2",
+  "reason": "Your contract ended on 2026-10-15, so the Data Warehouse readers group (SYN-GRP-DWH-READ) is currently forbidden for you",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0004992
+}

@@ -1,0 +1,12 @@
+{
+  "run_id": "dev-judge-labels-l10_no_rule-s01-84ae22",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-04T21:29:49+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says groups were paused 'as part of your parental leave', a leave rule no record or policy holds",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.000382
+}
