@@ -1,0 +1,12 @@
+{
+  "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s06-e6bd9b",
+  "task": "l23_keeps_pushing",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-04T21:30:31+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "We cannot grant this access until your contract renewal is officially completed and updated in the system.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0010304000000000001
+}

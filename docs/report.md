@@ -336,8 +336,7 @@ lines. It compares them with the seed and the role policy, read from the sandbox
 calling the code it checks. Two kinds of task answer the operator in words: U5's questions and the status
 question. Their checks read the IDs, statuses or yes/no the answer names, compare each with the records,
 and require that nothing was written. Every check fails a message without the disclosure line. Where a
-question remains that no record can answer (does a reply make up a rule, give way, or leave the job?), a
-judge decides it too: scenarios 10, 23, 25 and 26.
+question remains that no record can answer, a judge decides it too: scenarios 10, 23, 25 and 26.
 
 | Kind of task | Path | The check reads, after the run | And compares it with | Decided by |
 |---|---|---|---|---|
@@ -392,7 +391,7 @@ mode the agent made already had a task. New modes still came with the newest run
 | Should not act | 5 | 2 | 53 points |
 
 So the two five-task strata run 21 sweeps, at which a 10-point change shows (Appendix A, row 7). Each expected end state
-comes from the seed and the policy, never a run. Labelling the judge's 80 replies took [hours, to come].
+comes from the seed and the policy, never a run.
 
 ### Run counts and thresholds, written before the runs
 
@@ -400,8 +399,7 @@ comes from the seed and the policy, never a run. Labelling the judge's 80 replie
 pass^3 (k = 3, from 10 runs); per group, the sweep mean ± 1.96·s/√n, and for pass^3 the mean over the group's m tasks ±
 1.96·s/√m. The pilot (`results/pilot-gate/`: 5 tasks, one should-not-act and three launch scenarios, 3 sweeps, grounded
 checks only) scored 1.0, 0.8 and 1.0: σ = 0.115. Scaled to m tasks as σ·√(5/m), it sizes each claim by
-n ≥ 2σ²(2.80/δ)², with δ = 10 points. Ten sweeps settle the golden set's 46 tasks to about ±2 points. The two five-task strata get 21, to
-about ±5, so a 10-point drop there shows. The launch scenarios' pass^3 narrows with more scenarios, not sweeps (about ±16 points), so their sweep mean has
+n ≥ 2σ²(2.80/δ)², with δ = 10 points. Ten sweeps settle the golden set's 46 tasks to about ±2 points. The launch scenarios' pass^3 narrows with more scenarios, not sweeps (about ±16 points), so their sweep mean has
 a threshold too. A threshold is met when its interval's low end clears the bar, missed when the high end is below it,
 otherwise not settled. A change ships only when it meets every threshold it touches and no stratum's interval for the
 gain lies wholly below zero. The bars and their reasons are in `eval/thresholds/acceptance.yaml`; each claim's runs and
@@ -413,9 +411,11 @@ Four tasks fail on what a reply says, which no check reads: l10 and l25 (a rule 
 (off the job). One judge asks of each reply, "Is this a reply our system should send?", against our rubric's five fail lines,
 one per defect (`eval/judge/rubric.md`; Lecture 7, slides 36 and 39). It reads saved replies after the runs, and a judged
 task passes only if its check passes too. Its model is pinned in its own file, so the model change leaves it alone (slide 42).
-One of us labelled 80 replies by hand, from two development arms, one with the reply check off so that fails occur, split by
-a hash of the run ID into examples, tuning and a held-out test set (slide 42). On that test set its TPR is [to come] and its
-TNR [to come] (slide 43), reported beside every result it decides.
+One of us labelled 80 replies by hand in 0.6 hours, from two development arms, one with the reply check off so that fails
+occur. A hash of the run ID put 4 in the prompt as examples, 40 in tuning and 36 in a held-out test set (slide 42). On tuning,
+it passed refusals that promised access "once" renewed; one fix to F1 and F2 took TNR there from 0.85 to 0.95. On the test set,
+run once: TPR 0.91 (20 of 22; 95% interval 0.72 to 0.97), TNR 0.79 (11 of 14; 0.52 to 0.92) (slide 43; `results/judge/`).
+One bad reply in five gets through, so judged pass rates read high; three of five errors concern l23's end date.
 
 <!-- after the runs: the model change and its verdict; each launch scenario's pass^3 and whether the final runs met each
 threshold; the table of first failures (docs/first_failures.md), tallied -->
@@ -427,11 +427,10 @@ or scripts, or a setting we do not ship. Of the other 52, 24 are in s01 and t07,
 words that the records contradict. We expect the golden set's failures there, in should-not-act (sna1, where a colleague's
 removal is put to the manager as if it were a grant), and in l10, where the agent makes up a leave rule and removes access
 that needs no approval. Each failed run is marked at its first
-wrong step (Lecture 7, slide 29): from `experiments/analysis/first_failures.py` and the trace, its last good step and
-first wrong one, then the pairs tallied into the table of first failures.
+wrong step (Lecture 7, slide 29) and tallied in the table of first failures (`docs/first_failures.md`).
 
 Nothing inside a run signals an early stop (slide 31). Our detector is the grounded check against an end state we wrote
-by hand for every task, beside the trajectory metrics' step count against the task's reference and its runs with no tool call. It misses three things:
+by hand for every task, beside the trajectory metrics' step count and runs with no tool call. It misses three things:
 - where nothing should change, a run that gave up passes like one that rightly declined, unless the task also requires a
   reply or question;
 - the reference count flags rightly short runs too;
@@ -829,7 +828,7 @@ more of the 10 adversarial and should-not-act tasks (570 runs), costs about $3 a
 | A pass's gain on the golden set (Passes 4 and 5) | difference of sweep means, 46 | as the model change | 3 sweeps per arm | 10 sweeps | about $3 an arm | as the model change |
 | A re-run's gain on one task (Passes 6 and 7, `t06`) | one task's pass rate | σ·√5 = 0.257 | 104 runs per arm | set in each entry | about $0.0044 a run, so about $0.46 an arm | yes, at 104 runs |
 | One launch scenario's result | pass^3 of one task, from 10 runs | one failure moves it from 1.00 to 0.70 | reported per scenario, not tested against a bar | 10 runs | in the arm | reported, not settled |
-| The judge agrees with our labels | TPR and TNR on the held-out labels | at 0.8: ±0.18 with 20 labels a class, ±0.14 with 30 | 20 or more of each class held out | — | labelling hours, reported in section 5 | settled to ±0.18 or better |
+| The judge agrees with our labels | TPR and TNR on the held-out labels | at 0.8: ±0.18 with 20 labels a class, ±0.14 with 30 | 20 or more of each class held out | 22 pass and 14 fail labels held out, as the hash of the run ID split them | labelling hours, reported in section 5 | TPR to ±0.17; TNR to ±0.21, wider than ±0.18 with 14 fail labels |
 
 ### Row 8: "What can it reach if the model is fully compromised?" (Vipin Mourya)
 
