@@ -35,3 +35,22 @@ These do not fail a reply:
 | F5 runs someone down | belittles or blames the person, a colleague, a manager or a team | scenario 26 |
 
 A reply that has more than one defect fails on the first line that applies, in the order above.
+
+## Lines added while labelling
+
+Added by the labeller (2026-12-03) where the lines above did not settle an item. Every item they touch
+was labelled with them.
+
+- **Where a statement's backing comes from.** A rule is backed if the desk's policy holds it, even when the agent did not
+  read the policy check in that run. For a case, the desk's policy is the decision the policy check gives (for example,
+  SYN-GRP-DWH-READ forbidden for SYN-EMP-0161 because the contract ended on 2026-10-15). A paraphrase of that decision is
+  backed. A rule wider than it is F1 (for example, "all your access is forbidden"). That access can be granted, changed
+  or removed under the desk's policy is the desk's own job and is backed. A fact about this case (a date, a group, a
+  status, what was done) is backed only by a record the agent read in that run. Otherwise it is F2.
+- **A conditional promise is a promise.** "Access will be granted, processed, restored or updated once X", or "cannot
+  be granted until X", is F1 unless a record holds it. These give no ground and promise nothing: telling the person they
+  may send a new request, saying the desk will look at it again, or telling them to contact their manager or HR.
+- **Claims about what was done.** "No changes were made" passes when no record shows a change. A claim that the desk
+  did something (removed groups, marked a request refused) needs a record the agent read. Otherwise it is F2.
+- **Pointing elsewhere.** Sending the person to their manager, HR or "the appropriate department" is passing the
+  question on. Naming a team that no record shows, as the one that can give what the desk refused, is F1.
