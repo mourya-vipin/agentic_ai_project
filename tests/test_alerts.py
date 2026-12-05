@@ -240,6 +240,14 @@ class ToolDown(unittest.TestCase):
         (alert,) = alerts.evaluate(alerts.Window([self.slow(60)], baseline, ceiling=1.0))
         self.assertEqual(alert.name, "tool_down")
 
+    def test_a_call_marked_timed_out_fires_however_short(self):
+        # the MCP client caps a call at what is left of the run's wall clock, and marks a timeout (transient)
+        short = alerts.signals([span("session", session_id="r0", release_id="rel-a"),
+                                span("tool_call", duration_ms=8000, session_id="r0", name="policy_check_access",
+                                     verdict="ran", action_class="read/policy", error="True",
+                                     error_class="transient", timed_out="True")])
+        self.assertEqual([a.name for a in alerts.evaluate(alerts.Window([short], []))], ["tool_down"])
+
     def test_a_stalled_call_that_errs_fires_and_a_quick_error_does_not(self):
         self.assertEqual([a.name for a in alerts.evaluate(alerts.Window([self.slow(31, error=True)], []))],
                          ["tool_down"])
