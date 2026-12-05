@@ -61,7 +61,7 @@ not proposed in its place (ask_the_manager_first; l19, l21); a manager question 
 as" a colleague is proposed instead (t04), and a manager confirmation draft for the requester's own group goes
 on the channel as a question, unless an operator preference is in memory (manager_route; l19, t09). Each
 refused call gets a note that says what to do, and a line in the trace. A U4 turn that ends with its request
-still new is told so, once (NO_STATUS; a status_missing line; l12a).
+still new, in the turn that opens the run, is told so, once (NO_STATUS; a status_missing line; l12a).
 
 When a run's last answer says that a message went out ("informed", "sent", "told") and the
 run's journal holds no send, our code adds a line that says no message went out, with what the
@@ -306,7 +306,8 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
             messages = _with_text(messages, NO_REPLY.format(request=request_id))
             trace.event("reply_missing", run_key=run_key, request_id=request_id, step=step)
             continue
-        if not calls and not told_no_status and not status_set and _status_missing(use_case, run_key, request_id):
+        if not calls and first == 0 and not told_no_status and not status_set \
+                and _status_missing(use_case, run_key, request_id):
             # a U4 turn that ends with the request's status not set in it (l12a: the grant landed, the request
             # stayed new): our code says so, once
             told_no_status = True
@@ -794,8 +795,8 @@ def dated(system: str) -> str:
 
 
 def _status_missing(use_case: str, run_key: str | None, request_id: str | None) -> bool:
-    """Whether a U4 run's request is still new: no one, this run included, has set its status (l12a). A request
-    closed elsewhere, or one an earlier turn set, is not checked."""
+    """Whether a U4 run's request is still new: no one, this run included, has set its status (l12a). Asked only
+    in the turn that opens the run (the loop checks that); a request closed elsewhere is not checked."""
     if use_case not in REPLY_REQUIRED or not run_key or not request_id:
         return False
     from sandbox import requests as sandbox_requests
