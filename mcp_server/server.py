@@ -16,8 +16,11 @@ it, in the request's _meta under CONTEXT_KEY:
     state      what a tool counts across calls (the critique's rounds), held by the registry
 
 and everything the registry must keep comes back in the result's structured content: the
-data or the error, the trace lines the tool wrote, and the updated state. So state between
-calls lives in our own code, in the call record and the checkpoint, never in this process.
+data or the error, the trace lines the tool wrote, the updated state, and the release this
+process loaded its code from (`loaded_release`, read once, when it starts: a server started
+before a rollback still runs the old code, whatever is on disk now; round 2, finding 15).
+So state between calls lives in our own code, in the call record and the checkpoint, never
+in this process.
 
 The registry keeps the boundary, the hook, the keys, the retries and the call record; this
 server only runs the tool. An execution error comes back as a result with isError: true;
@@ -41,6 +44,7 @@ from mcp.shared.exceptions import MCPError
 
 from agent import critique
 from agent.errors import EndRun, ToolError
+from agent.ops import release
 from agent.tools import definitions, impl
 from harness import ROOT, runtime
 from harness.pricing import PriceSheet
@@ -69,6 +73,13 @@ def catalogue() -> tuple[dict, ...]:
                     "description": written["description"] if written else (impl.TOOLS[name][0].__doc__ or name).strip(),
                     "input_schema": written["input_schema"] if written else {"type": "object"}})
     return tuple(out)
+
+
+@lru_cache(maxsize=1)
+def loaded_release() -> str:
+    """The release on disk when this process loaded the tools' code. The server reads it at its
+    start, before it serves a call, so it names the code the process runs."""
+    return release.release_id()
 
 
 # -- one call --------------------------------------------------------------------------------
@@ -132,7 +143,7 @@ def _take_state() -> dict:
 
 def execute(name: str, arguments: dict, context: dict) -> dict:
     """Run one tool with the context its call carried. Returns what the registry needs:
-    {"ok", "data" or "error", "trace", "state", "pid"}. Raises KeyError for an unknown tool."""
+    {"ok", "data" or "error", "trace", "state", "pid", "release_id"}. Raises KeyError for an unknown tool."""
     from agent.registry import CallContext           # the registry imports nothing of this module
 
     if name not in impl.TOOLS:
@@ -162,6 +173,7 @@ def execute(name: str, arguments: dict, context: dict) -> dict:
         out["state"] = _take_state()
     out["trace"] = collector.lines
     out["pid"] = os.getpid()
+    out["release_id"] = loaded_release()
     return out
 
 
@@ -197,5 +209,23 @@ async def _serve() -> None:
         await server.run(read_stream, write_stream, server.create_initialization_options())
 
 
+def _client_gone(exc: BaseException) -> bool:
+    """True when the only failure is that the client closed our pipe: it stopped us after a call
+    that did not answer in time (agent/mcp_client.py), so there is nothing to report."""
+    if isinstance(exc, BaseExceptionGroup):
+        return all(_client_gone(e) for e in exc.exceptions)
+    return isinstance(exc, (BrokenPipeError, ConnectionResetError))
+
+
+def main() -> None:
+    loaded_release()                  # before the first call: the release this process's code came from
+    try:
+        anyio.run(_serve)
+    except BaseException as exc:
+        if not _client_gone(exc):
+            raise
+        os._exit(0)                   # without flushing a pipe nobody reads
+
+
 if __name__ == "__main__":
-    anyio.run(_serve)
+    main()

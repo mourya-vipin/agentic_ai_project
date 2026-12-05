@@ -163,7 +163,11 @@ def audit(conn, *, actor: str, action: str, stamp: str, employee_id=None, group_
 
 
 def next_id(conn, table: str, prefix: str) -> str:
-    """The next ID in a series such as SYN-PEND-0001, from the highest one stored."""
+    """The next ID in a series such as SYN-PEND-0001, from the highest one stored. The write lock is
+    taken first, so the ID read here is still free when the caller inserts it, though the app's
+    tool servers run calls at the same time (agent/mcp_client.py: Pool)."""
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
     row = conn.execute(f"SELECT id FROM {table} WHERE id LIKE ? ORDER BY id DESC LIMIT 1",
                        (f"{prefix}%",)).fetchone()
     number = int(row["id"][len(prefix):]) + 1 if row else 1
