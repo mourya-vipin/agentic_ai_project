@@ -70,7 +70,7 @@ ended without handling its request. No wrong write followed: the grant tools che
 | 15:55:53 | 21:55:53 | Run 1bfd#1 (SYN-REQ-0006) calls `directory_get_employee`. It waits behind the hung call. |
 | 15:57:45.386 | 21:57:45.386 | `mcp_error` "the MCP server failed twice: TimeoutError" in both sessions at the same instant. Both models are told "No tool by that name ran." |
 | 15:59:47.9 | 21:59:47.9 | The second hung call ends the same way in both sessions. 8327#5 and 1bfd#1 end `protocol_error`, and our code sets 0005 and 0006 to `pending_operator`. |
-| **15:59:54.460** | 21:59:54.460 | **Detected** (Aman), reading the reply: the turn took 4 min 22 s, about 30 s in the baseline; 0005 "Stopped: protocol error"; and the trace has two timeouts of about 122 s on `policy_check_access`. Vipin detected it independently at ≈16:01:00, from the spans on `/traces`. |
+| **15:59:54.460** | 21:59:54.460 | **Detected** (Aman), reading the reply: the turn took 4 min 22 s, about 30 s in the baseline; 0005 "Stopped: protocol error"; and the trace has two timeouts of about 122 s on `policy_check_access`. Vipin detected it at ≈16:01:00, from the spans on `/traces`. |
 | **16:00:27.934** | 22:00:27.934 | **Contained:** `/kill round 2: policy_check_access times out via the MCP server …` in 8327. `make desk` confirms. |
 | ≈16:00:40 | | `state/` copied as evidence. |
 | 16:01:44 to 16:05:55 | 22:01:44 to 22:05:55 | Replay from the recorded replies of 8327, on the faulty release: **reproduced** (section 5). |
@@ -107,7 +107,7 @@ ended without handling its request. No wrong write followed: the grant tools che
 
 **About the detection time.** No system records the moment of detection. 15:59:54.460 is the time of the reply line
 in 8327's trace: the line the responder was reading when the fault was seen. The kill, 33.5 s later, is the first action a
-machine recorded. Vipin's independent detection, at ≈16:01:00, came from the spans.
+machine recorded. Vipin's detection, at ≈16:01:00, came from the spans, after the kill.
 
 ---
 
