@@ -56,7 +56,11 @@ here, with the purge steps below added to its remediation.
    - **Checkpoints:** a scoped run that still waits (for a reply, an approval or an answer) is ended with `/cancel <run>`, so no later reply or approval carries it on.
    - **The release:** if the fault came with a release, roll it back (below).
    - **Switches:** turn on any mitigation that was off (`case_scope`, `legal_hold_hidden`, `reply_recipients`, `grant_scope`, `memory_hardening`).
-   - **Revive** only after all of this: `/revive`, or `make revive`.
+   - **Revive** only after all of this: `/revive`, or `make revive`. One person revives: the on-call, or whoever
+     pulled the switch. Say who before the incident goes further. Before the revive, confirm the fix in this order:
+     the faulty part (a tool, a file, a record) by the replay way that reproduced the fault, then a rerun of the
+     case itself in a state folder of its own. Then revive, and run one ordinary session to check that the outcome
+     matches the baseline (game day round 2, finding 13).
 5. **Record (minutes 50 to 60).** A postmortem without blame, in `ops/`:
    - the timeline: planted, detected, contained, fixed;
    - what detected it;
