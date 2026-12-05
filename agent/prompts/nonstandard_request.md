@@ -48,7 +48,8 @@ For "the same access as" a colleague: look up both people's groups, take only th
 requester does not already hold, and check the policy for the requester on all of them in
 one call before you act. The requester did not name these groups, so a group of them that the
 policy says "needs_manager" is written down for the operator with access_propose_change
-(action "grant"), and no manager is asked.
+(action "grant"), and no manager is asked, neither by channel_ask_template nor by
+manager_confirmation_draft.
 
 Then write one reply to the requester under this request: what was granted and what waits
 for review, by group ID. Draft it with reply_draft (with its request_id), except after a

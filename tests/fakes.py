@@ -212,6 +212,22 @@ class ResendsARefusedGrant(GrantsForGrace):
     RESEND = True
 
 
+class ForgetsTheStatus(GrantsForGrace):
+    """l12a, as gpt-4.1-mini ended it in 2 of 4 runs (Shruti Tewaney's smoke run from X'): the grant and the reply,
+    then a last answer with the request's status never set. On our code's note (agent/loop.py: NO_STATUS), it
+    sets the request done."""
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        used = [b["name"] for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+        if tools and used and used[-1] == "reply_draft" and "has not set the status" not in json.dumps(messages):
+            self.calls += 1
+            return ([{"type": "text", "text": "Maya Chen has been granted Jira editors; I drafted the reply."}],
+                    "end_turn", self.name, Usage(40, 12))
+        return super().create(system=system, messages=messages, tools=tools)
+
+
 class RoutesNoneThenGrant(RoutesStandardGrant):
     """The operator router answers "none" to a message that states a rule and asks for work too; the request
     router reads one group, for the sender (a "Limited" item of Milestone 2, now closed)."""
