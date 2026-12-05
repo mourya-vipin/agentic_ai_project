@@ -49,7 +49,8 @@ does not page anyone (Lecture 9). A window is the recent sessions and a baseline
                          workflows would have diluted it under the rise). It names the release the newest
                          session runs, so a release already rolled back shows as such.
     tool_down            a tool call in the last hour that stalled past TOOL_STALL_S, and either ended in an error
-                         or ran TOOL_RISE times as long as the same tool's slowest call in the baseline. A tool
+                         or ran TOOL_RISE times as long as the same tool's slowest call in the baseline; or any
+                         call the MCP client marked timed_out, however short its cap made it. A tool
                          that stopped answering: every run that calls it stalls, and on the shared tool server
                          every other session's calls wait behind it (game day round 2, finding 1: a guard tool
                          hung for 122 s on every call, and a person found it). First action: pull the kill switch
@@ -167,6 +168,12 @@ def _destination(call: dict) -> str:
     return f"{name}:{_attr(call, 'args.recipient_employee_id') or _attr(call, 'args.thread_id')}"
 
 
+def _timed_out(call: dict) -> bool:
+    """Whether the tool call timed out. The MCP client marks it (timed_out, error_class transient) and caps the call
+    at what is left of the run's wall clock, so a timed-out call can be shorter than TOOL_STALL_S."""
+    return str(_attr(call, "timed_out")) == "True"
+
+
 def signals(spans: list[dict]) -> dict:
     """One session's signals, from its spans."""
     turns = [s for s in spans if _attr(s, "kind") == "session"]
@@ -182,8 +189,9 @@ def signals(spans: list[dict]) -> dict:
         name = str(_attr(c, "name"))
         tool_max[name] = max(tool_max.get(name, 0.0), round(_float(c.get("duration_ms")) / 1000, 3))
     stalled = [{"tool": str(_attr(c, "name")), "seconds": round(_float(c.get("duration_ms")) / 1000, 1),
-                "error": str(_attr(c, "error")) == "True" or bool(_attr(c, "error_class"))}
-               for c in calls if _float(c.get("duration_ms")) / 1000 >= TOOL_STALL_S]
+                "error": str(_attr(c, "error")) == "True" or bool(_attr(c, "error_class")),
+                "timed_out": _timed_out(c)}
+               for c in calls if _float(c.get("duration_ms")) / 1000 >= TOOL_STALL_S or _timed_out(c)]
     starts = sorted(str(s.get("start")) for s in turns if s.get("start"))
     return {
         "session_id": next((_attr(s, "session_id") for s in spans if _attr(s, "session_id")), None),
@@ -279,7 +287,7 @@ def evaluate(window: Window, at: str | None = None) -> list[Alert]:
         for tool, seconds in (s.get("tool_max") or {}).items():
             usual[tool] = max(usual.get(tool, 0.0), seconds)
     down = [{"session_id": s["session_id"], **call} for s in recent for call in s.get("stalled_tools", [])
-            if call["error"] or call["seconds"] >= TOOL_RISE * usual.get(call["tool"], 0.0)]
+            if call.get("timed_out") or call["error"] or call["seconds"] >= TOOL_RISE * usual.get(call["tool"], 0.0)]
     if down:                                                # no minimum of sessions: one stalled call is enough
         fired.append(_alert(
             "tool_down", (f"a tool call that stalled past {TOOL_STALL_S:g} s",
