@@ -146,3 +146,19 @@ class ThePurge(ScratchTest):
         self.assertEqual(read["written_in"][bad], {"session_id": "s-earlier", "run_key": None})
         self.assertEqual(memory.purge(record_ids=[bad]), [bad])
         self.assertEqual([r.id for r in memory.all_records()], [other])
+
+
+class TheScopeByTool(ScratchTest):
+    """Game day round 2, finding 11: provenance.scope knows requests, threads and employees, not a tool or a
+    release, so the round's scope by tool came from the traces by hand."""
+
+    def test_the_rounds_scope_by_tool_and_release(self):
+        from harness import ROOT
+        folder = ROOT / "ops" / "gameday" / "round-2-evidence"
+        (run,) = rollback.scope_by_tool("policy_check_access", "rel-a583e802078f", folder)
+        self.assertEqual((run["run_key"], run["calls"], run["errors"], run["slowest_s"]),
+                         ("s-20261205-155532-8327#5", 2, 2, 122.5))
+        self.assertEqual(run["writes"], [{"tool": "requests_set_status", "request_id": "SYN-REQ-0005",
+                                          "status": "pending_operator"}])
+        every = rollback.scope_by_tool("policy_check_access", folder=folder)
+        self.assertEqual([r["run_key"][-6:] for r in every], ["4be9#5", "8327#5", "7674#1"])

@@ -36,6 +36,12 @@ here, with the purge steps below added to its remediation.
    .venv/bin/python -c "from agent import provenance; print(*provenance.scope('request', 'SYN-REQ-0042'), sep='\n')"
    ```
    The source is `request`, `thread` or `employee`, with its ID. The query is in `docs/security_review.md`, section 10.
+   When the source is a tool or a release (a tool that broke, a release that brought it), scope from the spans: every
+   run that called the tool, on the release, with its calls and its writes:
+   ```sh
+   .venv/bin/python -m agent.ops.rollback scope --tool <tool> --release <release ID>
+   ```
+   Scope again with each tool whose calls waited behind it (a hung tool stalls the shared tool server).
 3. **Assess (minutes 20 to 35).** From the rows: every reply and draft, every grant, and who received each. Then the
    approval log for who approved each send (`agent/approvals.py: log(run_key)`). Find the cause by replay, two ways
    (below), and confirm the fix with the way that reproduced it.
