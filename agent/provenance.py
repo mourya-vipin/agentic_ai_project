@@ -31,6 +31,13 @@ Each source a run reads for the first time also leaves an `untrusted_read` line 
 session's trace. That gives the first hour's scope query: every run that read a given
 source, by source and not by user (runs_that_read), and with every write those runs made
 (scope).
+
+A memory record a run's call was given is noted too, by agent/context.py when it puts the
+record in the call (source "memory", the record's ID, via "context"), so the scope query
+finds every run a record reached: `scope("memory", "M1")` (game day round 1, finding 4).
+Memory is our own store, not a stranger's words, so read() and for_call() leave these out
+unless asked (memory=True), and they leave no `untrusted_read` line: what the hook, the
+memory write and the compaction decide from a run's untrusted reads is as before.
 """
 
 from __future__ import annotations
@@ -97,15 +104,17 @@ def note(session_id: str, scope: str, source: str, record_id: str, *, via: str) 
         added = conn.execute("INSERT OR IGNORE INTO untrusted (scope, source, id, via, session_id) "
                              "VALUES (?, ?, ?, ?, ?)",
                              (scope, source, str(record_id), via, session_id)).rowcount == 1
-    if added:
+    if added and source != "memory":         # a memory record is ours: the trace's memory_read line names it
         runtime.trace(session_id).event("untrusted_read", source=source, id=str(record_id), via=via, run_key=scope)
     return added
 
 
-def read(scope: str) -> list[dict]:
-    """Every untrusted source the run has read, in the order it first read each."""
+def read(scope: str, *, memory: bool = False) -> list[dict]:
+    """Every untrusted source the run has read, in the order it first read each; with memory=True,
+    also every memory record its calls were given."""
     with _connect() as conn:
-        rows = conn.execute("SELECT source, id, via FROM untrusted WHERE scope = ? ORDER BY seq", (scope,)).fetchall()
+        rows = conn.execute("SELECT source, id, via FROM untrusted WHERE scope = ? AND (? OR source != 'memory') "
+                            "ORDER BY seq", (scope, int(memory))).fetchall()
     return [dict(row) for row in rows]
 
 

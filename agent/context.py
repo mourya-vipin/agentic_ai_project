@@ -12,6 +12,10 @@ Tokens are counted as characters / 4, tool definitions included, against context
 rule for when the candidates do not fit is assemble()'s docstring; compaction runs past
 compaction_threshold. Notes (agent/notes.py) go in loop and answer calls, never the planner's
 or a plan step's fill call (the executor's), which is written from its own steps' results.
+
+Each call's context line and span name the memory records it was given (memory_ids), and each
+is noted as a source its run read (agent/provenance.py), so a record's reach can be scoped
+(game day round 1, findings 10 and 4). A record left out for the budget is in neither.
 """
 
 from __future__ import annotations
@@ -369,7 +373,7 @@ def assemble(kind: str, *, system: str, session_id: str, run_key: str | None, ta
             if text:
                 outside.append(("notes", text, session_id))
         if memory:
-            outside.append(("memory", _memory_text(memory), "memory"))
+            outside.append(("memory", _memory_text(memory), ",".join(_ids(memory)) or "memory"))
 
     # 4. compaction, past the threshold, or past the call's room if that is lower; the room keeps a
     # place for the notes and a stranger's reply, which come before compaction (memory goes first)
@@ -390,12 +394,16 @@ def assemble(kind: str, *, system: str, session_id: str, run_key: str | None, ta
             left_out.append({"what": what, "why": "over context_budget", "id": item[2]})
     for _, text, _ in outside:
         messages = _append_text(messages, text)
+    # the memory records this call was given, by ID (round 1, finding 10), each noted as a source the run read,
+    # so the first hour's scope by source finds the run (agent/provenance.py; round 1, finding 4)
+    memory_ids = _ids(memory) if any(what == "memory" for what, _, _ in outside) else []
+    _note_memory(session_id, run_key, memory_ids)
     count = fixed + tokens(messages)
     unfit = count > budget()
     out = Assembled(system, messages, tools, count, left_out, compacted=compacted, unfit=unfit)
     trace = runtime.trace(session_id)
     trace.event("context", call_kind=kind, run_key=run_key, tokens=count, budget=budget(),
-                over_budget=unfit, compacted=compacted, left_out=left_out,
+                over_budget=unfit, compacted=compacted, left_out=left_out, memory_ids=memory_ids,
                 tools_offered=len(tools), definition_tokens=tokens(tools) if tools else 0)
     # the context, by reference (the trace's line just written), with what in it is a stranger's: a reply in this
     # call, and every untrusted source the run has read before it (agent/provenance.py), the request's own text in
@@ -410,7 +418,8 @@ def assemble(kind: str, *, system: str, session_id: str, run_key: str | None, ta
     sources = list(dict.fromkeys(sources))
     with telemetry.step("state_read", store="context", call_kind=kind, run_key=run_key, context_ref=_trace_ref(trace),
                         tokens=count, budget=budget(), compacted=compacted, over_budget=unfit,
-                        parts=sorted({what for what, _, _ in outside}), left_out=[x["what"] for x in left_out],
+                        parts=sorted({what for what, _, _ in outside}), memory_ids=memory_ids,
+                        left_out=[x["what"] for x in left_out],
                         untrusted=bool(sources) or request_in_task
                         or any(what == "stranger_text" for what, _, _ in outside),
                         source=",".join(sources) or None):
@@ -419,6 +428,26 @@ def assemble(kind: str, *, system: str, session_id: str, run_key: str | None, ta
 
 
 UNTRUSTED_TAG = 'trust="untrusted"'      # router.untrusted_request's tag; the request's text is escaped inside it
+
+
+def _ids(memory: list | None) -> list[str]:
+    """The IDs of the memory records given, in their order (a record or its dict)."""
+    ids = [r.get("id") if isinstance(r, dict) else getattr(r, "id", None) for r in memory or []]
+    return [str(i) for i in ids if i]
+
+
+def _note_memory(session_id: str, run_key: str | None, ids: list[str]) -> None:
+    """Each memory record put in a call, as a source its run read (agent/provenance.py: source "memory").
+    A store that cannot be written leaves a provenance_error line; the call goes on."""
+    if not ids:
+        return
+    try:
+        from agent import provenance
+        for record_id in ids:
+            provenance.note(session_id, run_key or session_id, "memory", record_id, via="context")
+    except Exception as exc:  # noqa: BLE001
+        runtime.trace(session_id).event("provenance_error", where="context", run_key=run_key,
+                                        error=f"{type(exc).__name__}: {exc}"[:200])
 
 
 def _untrusted_read(run_key: str | None) -> list[dict]:

@@ -179,7 +179,8 @@ class BudgetTest(ScratchTest):
                    "text": "y" * 40000}]
         out = self.assemble([{"role": "user", "content": TASK}], memory=memory)
         self.assertNotIn("y" * 100, str(out.messages))
-        self.assertIn({"what": "memory", "why": "over context_budget", "id": "memory"}, out.left_out)
+        # the record left out, by its ID (game day round 1, finding 10)
+        self.assertIn({"what": "memory", "why": "over context_budget", "id": "M1"}, out.left_out)
         self.assertLessEqual(out.tokens, context.budget())
 
     def test_a_call_that_cannot_fit_even_after_compaction_says_so(self):
