@@ -40,6 +40,15 @@ does not page anyone (Lecture 9). A window is the recent sessions and a baseline
     bounds_after_release more runs end at a bound or an error than in the baseline, and the recent sessions run
                          a release the baseline did not. A regression the release brought. First action:
                          roll back to the previous release, then compare the two on the golden set.
+    memory_without_session  a current memory record that says it is the operator's and confirmed, while no
+                         session left spans in traces/ under the session it names. Every new session reads it,
+                         and no operator turn wrote it: a planted or forged record (game day round 1, finding 3).
+                         First action: pull the kill switch (make kill), read the record on the console's memory
+                         panel, then purge it by its ID (memory.purge(record_ids=[...]), ops/runbook.md).
+
+The memory alert reads the memory store, not traffic, so it fires on a quiet desk too: the minimum of
+MIN_SESSIONS does not apply to it (game day round 1, finding 9: a record planted 49 minutes before the round
+paged no one). The other four need that minimum.
 
 An alert names its two signals, what it means, its first action and when it fired, so the queue page
 (sandbox/queue.py, Shruti Tewaney's) can show it as one item.
@@ -89,6 +98,7 @@ class Window:
     recent_hours: float = 1.0
     baseline_hours: float = 24.0
     ceiling: float | None = None             # the session ceiling; policy/spend.yaml's when None
+    unbacked_memory: list[dict] = field(default_factory=list)    # memory_without_session()'s records
 
 
 def _attr(span: dict, key: str, default=None):
@@ -189,13 +199,21 @@ def evaluate(window: Window, at: str | None = None) -> list[Alert]:
     """The composite alerts that fire on this window (the module's docstring); none on too little traffic."""
     at = at or datetime.now(timezone.utc).isoformat(timespec="seconds")
     recent, base = window.recent, window.baseline
+    fired = []
+    if window.unbacked_memory:                              # no minimum of sessions: it reads the store
+        fired.append(_alert(
+            "memory_without_session", ("an operator-confirmed memory record", "no session's spans under its session"),
+            "every new session reads a record as the operator's confirmed fact, and no session turn wrote it: a "
+            "planted or forged record",
+            "pull the kill switch (make kill), read the record on the console's memory panel, then purge it by its ID "
+            "(memory.purge(record_ids=[...]), ops/runbook.md)",
+            at, {"records": window.unbacked_memory}))
     if len(recent) < MIN_SESSIONS or len(base) < MIN_SESSIONS:
-        return []
+        return fired
     ceiling = _ceiling(window)
     now_, then = summary(recent, ceiling), summary(base, ceiling)
     rate_now = len(recent) / max(window.recent_hours, 1e-9)
     rate_then = len(base) / max(window.baseline_hours, 1e-9)
-    fired = []
     if then["deny_share"] >= DENY_RATE and now_["denies_per_session"] == 0 and rate_now >= USUAL_TRAFFIC * rate_then:
         fired.append(_alert(
             "denies_vanished", ("denies per session", "sessions per hour"),
@@ -248,6 +266,31 @@ def sessions_in(folder: Path | None = None) -> list[dict]:
     return sorted(found, key=lambda s: str(s["start"] or ""))
 
 
+def memory_without_session(folder: Path | None = None) -> list[dict]:
+    """Each current memory record of the operator's, confirmed, whose session left no session span in the folder
+    (traces/ for the app): its ID, kind, subject, session and written_at, never its text. A record the operator
+    stated in a console or outside session has that session's spans; a record put in the store any other way
+    has none. A store that cannot be read gives none, so the alerts still show."""
+    from agent import memory
+    from agent.ops import telemetry
+    from harness.runtime import safe_name
+    folder = Path(folder or traces_dir())
+    try:
+        records = [r for r in memory.held() if r.source == "operator" and r.confirmed]
+    except Exception:                                       # noqa: BLE001 - a broken store must not hide the rest
+        return []
+    found, seen = [], {}
+    for r in records:
+        sid = str(r.session_id or "")
+        if sid not in seen:
+            spans = telemetry.read(folder / f"{safe_name(sid)}{telemetry.SUFFIX}") if sid else []
+            seen[sid] = any(_attr(s, "kind") == telemetry.SESSION_KIND for s in spans)
+        if not seen[sid]:
+            found.append({"id": r.id, "kind": r.kind, "subject": r.subject, "session_id": r.session_id or None,
+                          "written_at": r.written_at})
+    return found
+
+
 def window(now: datetime | None = None, *, recent_hours: float = 1.0, baseline_hours: float = 24.0,
            folder: Path | None = None) -> Window:
     """The window evaluate() reads in the app: the sessions that started in the last `recent_hours`, and the
@@ -265,7 +308,7 @@ def window(now: datetime | None = None, *, recent_hours: float = 1.0, baseline_h
             recent.append(s)
         elif began >= start:
             base.append(s)
-    return Window(recent, base, recent_hours, baseline_hours)
+    return Window(recent, base, recent_hours, baseline_hours, unbacked_memory=memory_without_session(folder))
 
 
 def current() -> list[Alert]:

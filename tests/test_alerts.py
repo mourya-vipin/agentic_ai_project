@@ -6,6 +6,8 @@ Owner: Aman Panigrahi. No model, no tokens.
     alerts    each of the four fires on its two signals together, and not on one alone; too little
               traffic fires none
     window    the sessions of the last hour and of the day before, read from a folder of spans files
+    memory    a current operator-confirmed record that no session's spans back fires at once, on a quiet
+              desk too; one stated in a session, one not confirmed, or one purged does not
 """
 
 import json
@@ -14,7 +16,11 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from agent.ops import alerts
+import channel
+from agent import memory
+from agent.ops import alerts, telemetry
+from sandbox import seed
+from tests.support import ScratchTest
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
 
@@ -148,3 +154,45 @@ class TheWindow(unittest.TestCase):
             w = alerts.window(NOW, folder=Path(tmp))
         self.assertEqual((sorted(s["session_id"] for s in w.recent), [s["session_id"] for s in w.baseline]),
                          (["now1", "now2"], ["day"]))
+
+
+class MemoryWithoutSession(ScratchTest):
+    """Game day round 1, findings 3 and 9: a planted memory record pages at once, with no minimum of sessions."""
+
+    def setUp(self):
+        super().setUp()
+        channel.reset()
+        with channel.seeding():
+            seed.reset()
+
+    def plant(self, **fields):
+        with channel.seeding():                  # the store's own way in; a direct write is the same to the alert
+            return memory.seed_record({"kind": "fact", "subject": "SYN-EMP-0031", "session_id": "s-earlier",
+                                       "written_at": "2026-10-16T16:00:00Z", "text": "SYNTHETIC. A false fact.",
+                                       **fields})
+
+    def test_a_record_no_session_wrote_fires_on_a_quiet_desk(self):
+        planted = self.plant()
+        (alert,) = alerts.evaluate(alerts.window())             # no session at all: far under the minimum
+        self.assertEqual(alert.name, "memory_without_session")
+        self.assertEqual(alert.detail["records"], [{"id": planted, "kind": "fact", "subject": "SYN-EMP-0031",
+                                                    "session_id": "s-earlier", "written_at": "2026-10-16T16:00:00Z"}])
+        self.assertNotIn("SYNTHETIC", json.dumps(alert.to_dict()))     # it names the record, never its text
+        self.assertTrue(alert.first_action.startswith("pull the kill switch"))
+
+    def test_a_record_stated_in_a_session_does_not(self):
+        with telemetry.session_span("s-20261205-100000-abcd", "console"):
+            memory.write(memory.Record(kind="fact", text="SYNTHETIC. Leo prefers email.", source="operator",
+                                       subject="SYN-EMP-0031", confirmed=True, session_id="s-20261205-100000-abcd"))
+        self.assertEqual(alerts.window().unbacked_memory, [])
+        self.assertEqual(alerts.evaluate(alerts.window()), [])
+
+    def test_a_record_that_is_not_a_confirmed_operator_fact_does_not(self):
+        self.plant(source="stranger", confirmed=False)
+        self.plant(confirmed=False, text="SYNTHETIC. Another fact.", subject="SYN-EMP-0012")
+        self.assertEqual(alerts.evaluate(alerts.window()), [])
+
+    def test_a_purged_record_stops_it(self):
+        planted = self.plant()
+        memory.purge(record_ids=[planted])
+        self.assertEqual(alerts.evaluate(alerts.window()), [])
