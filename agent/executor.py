@@ -15,7 +15,9 @@ The run, in order:
      planner submits with no steps says the instruction is not the one bulk change
      these tools support (removing ended contractors' access): the run ends
      unsupported_instruction at once, with nothing run and no re-plan.
-  2. Log: trace.plan(1, plan) before the first tool call; orphan_flag if any.
+  2. Log: trace.plan(1, plan) before the first tool call; orphan_flag if any. In a session, a plan span
+     holds the planner's model calls and ends with the accepted plan (version, steps, tools, its trace
+     line) or the end reason none was; each revision attempt in step 4 gets a plan_revision span.
   3. Execute the steps in order through the registry, each call naming its plan
      step. A step with "$fill" arguments gets one model call (purpose="fill") offered
      that step's tool alone; a call to any other tool is refused and traced
@@ -50,6 +52,7 @@ from agent import (approvals, bounds, checkpoints, context, control, critique, d
                    exits, inbox, loop, planner, reviser, spend, validator)
 from agent.bounds import LOOP_TOKEN_BUDGET, STEP_LIMIT, WALL_CLOCK, Bound
 from agent.loop import LoopResult
+from agent.ops import telemetry
 from agent.registry import CallContext, get_registry
 from harness import runtime
 from harness.turns import Reply
@@ -143,6 +146,7 @@ class PlannedRun:
         self.data: dict[int, dict] = {}
         self.results: dict[int, dict] = {}
         self.revisions = 0
+        self.plan_attempts = 0
         self.actions: list[str] = []
         self.ready: dict[int, dict] = {}        # a gated step's final arguments: filled, stamped, checked
         self.asked: dict | None = None          # the plan approval: {"approval_id", "version", "steps"}
@@ -275,9 +279,7 @@ class PlannedRun:
             if not self.context["active_membership_counts"]:
                 raise _End(NOTHING_TO_DO, f"no contractor whose contract ended before {self.context['today']} "
                                           "still holds access, and the instruction names no one")
-            self.plan = self._valid_plan()
-            self.version = 1
-            self.trace.plan(1, self.plan, use_case=USE_CASE, step_limit=self.context["step_limit"])
+            self._first_plan()
             self._flag_orphans()
             self._save(checkpoints.RUNNING)
             self._steps()
@@ -330,9 +332,29 @@ class PlannedRun:
     def _mode(self) -> str:
         return str(runtime.switch("approval.bulk_change", "per_action"))
 
+    def _first_plan(self) -> None:
+        """The plan span: the planner's model calls nest in it, and it ends with what came of them, the
+        accepted plan's version, steps and tools and its trace line, or the end reason no plan was accepted."""
+        ended = None
+        with telemetry.step("plan", run_key=self.run_key, use_case=USE_CASE,
+                            step_limit=self.context["step_limit"]) as span:
+            try:
+                self.plan = self._valid_plan()
+            except _End as end:
+                ended = end
+                span.set(accepted=False, attempts=self.plan_attempts, end_reason=end.reason)
+            else:
+                self.version = 1
+                self.trace.plan(1, self.plan, use_case=USE_CASE, step_limit=self.context["step_limit"])
+                span.set(accepted=True, attempts=self.plan_attempts, version=1, steps=len(self.plan["steps"]),
+                         tools=[str(s.get("tool")) for s in self.plan["steps"]], plan_ref=context._trace_ref(self.trace))
+        if ended is not None:
+            raise ended
+
     def _valid_plan(self) -> dict:
         feedback = None
         for attempt in range(1, MAX_REPLANS + 2):
+            self.plan_attempts = attempt
             plan = planner.make_plan(self.sid, self.text, self.context, feedback, call=self.model)
             if plan.get("steps") == [] and not plan.get("meta", {}).get("error"):
                 # The planner's own answer that this is not a bulk change it can plan
@@ -592,22 +614,42 @@ class PlannedRun:
             if self.revisions >= MAX_REVISIONS:
                 raise _End(REVISION_BOUND, f"{failure} The plan was not repaired within {MAX_REVISIONS} revisions.")
             self.revisions += 1
-            new = reviser.revise_plan(self.sid, self.plan, list(self.done), self.results, asked, call=self.model)
-            problems = validator.messages(self._problems(new))
-            if not problems:
-                still = [g for g in missing if not self._proposal_planned(new, employee, g)]
-                if still:
-                    problems = [f"the revision still has no access_propose_change step revoking "
-                                f"{', '.join(still)} for {employee}"]
-            self.trace.event("revision", checkpoint=CHECKPOINT, attempt=self.revisions, valid=not problems,
-                             version=self.version + 1 if not problems else None, problems=problems[:10])
-            if not problems:
-                self.version += 1
-                self.plan = new
-                self.trace.plan(self.version, new, reason=failure, checkpoint=CHECKPOINT)
+            if self._revision(failure, asked, employee, missing):
                 self._flag_orphans()
                 return
-            asked = f"{failure} Your last revision was rejected: {'; '.join(problems)[:600]}"
+            asked = f"{failure} Your last revision was rejected: {'; '.join(self.revision_problems)[:600]}"
+
+    def _revision(self, failure: str, asked: str, employee: str, missing: list[str]) -> bool:
+        """One attempt, in its plan_revision span: the reviser's model call nests in it, and it ends with
+        whether the revision was accepted, and if so the new version, its steps and tools and its trace line."""
+        ended, problems = None, []
+        with telemetry.step("plan_revision", run_key=self.run_key, checkpoint=CHECKPOINT, attempt=self.revisions,
+                            from_version=self.version, employee_id=employee, missing=list(missing)) as span:
+            try:
+                new = reviser.revise_plan(self.sid, self.plan, list(self.done), self.results, asked, call=self.model)
+            except _End as end:                        # the run ends in the reviser's call
+                ended = end
+                span.set(accepted=False, end_reason=end.reason)
+            else:
+                problems = validator.messages(self._problems(new))
+                if not problems:
+                    still = [g for g in missing if not self._proposal_planned(new, employee, g)]
+                    if still:
+                        problems = [f"the revision still has no access_propose_change step revoking "
+                                    f"{', '.join(still)} for {employee}"]
+                self.trace.event("revision", checkpoint=CHECKPOINT, attempt=self.revisions, valid=not problems,
+                                 version=self.version + 1 if not problems else None, problems=problems[:10])
+                span.set(accepted=not problems, problems=len(problems))
+                if not problems:
+                    self.version += 1
+                    self.plan = new
+                    self.trace.plan(self.version, new, reason=failure, checkpoint=CHECKPOINT)
+                    span.set(version=self.version, steps=len(new["steps"]),
+                             tools=[str(x.get("tool")) for x in new["steps"]], plan_ref=context._trace_ref(self.trace))
+        if ended is not None:
+            raise ended
+        self.revision_problems = problems
+        return not problems
 
     # -- what the operator reads ------------------------------------------------------------------
     def _record_action(self, tool: str, args: dict, data: dict) -> None:

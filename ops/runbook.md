@@ -42,6 +42,11 @@ here, with the purge steps below added to its remediation.
        ```sh
        .venv/bin/python -c "from agent import memory; print(memory.purge(session_ids=['<session>'], run_keys=['<run key>'], who='on-call'))"
        ```
+     - delete one record that is itself the poisoned input, and nothing else of its session: a run's `memory_read`
+       line names each record it was given and where it was written (`written_in`):
+       ```sh
+       .venv/bin/python -c "from agent import memory; print(memory.purge(record_ids=['<record>'], who='on-call'))"
+       ```
      - a record held for review that came from the source: reject it on `/approvals`.
    - **Pending records** (drafts, proposals, manager confirmations, outside messages kept for the operator) that the scoped runs wrote: dismiss each on `/pending`.
    - **Checkpoints:** a scoped run that still waits (for a reply, an approval or an answer) is ended with `/cancel <run>`, so no later reply or approval carries it on.
