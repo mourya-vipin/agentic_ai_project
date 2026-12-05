@@ -42,6 +42,9 @@ TRACE_ENV = "REPLAY_TRACE"          # the trace whose model replies Recorded giv
 BACKEND = "agent.ops.replay:Recorded"
 COMPARED = ("name", "input", "is_error", "output")
 COMPACTION = "Summarize these earlier steps"      # agent/context.py: _summarize_with_model's system prompt
+# a row counter the channel gives a message (channel/__init__.py): a session replayed alone, on a store where the
+# sessions before it never ran, gets other numbers, so the compare leaves its value out (game day round 1, finding 6)
+COUNTERS = ("message_id",)
 
 
 class Diverged(RuntimeError):
@@ -108,8 +111,26 @@ class Recorded:
 
 # -- comparing two traces ------------------------------------------------------------------------
 
+def _masked(value):
+    if isinstance(value, dict):
+        return {k: "<counter>" if k in COUNTERS and isinstance(v, int) else _masked(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_masked(v) for v in value]
+    return value
+
+
+def _output(output) -> str:
+    """A tool's result as compared: its counters' values left out (COUNTERS); a result that is not JSON as it is."""
+    try:
+        parsed = json.loads(output) if isinstance(output, str) else output
+    except ValueError:
+        return str(output)
+    return json.dumps(_masked(parsed), sort_keys=True) if isinstance(parsed, (dict, list)) else str(output)
+
+
 def _calls(lines: list[dict]) -> list[dict]:
-    return [{k: str(x.get(k)) for k in COMPARED} for x in lines if x.get("type") == "tool_call"]
+    return [{**{k: str(x.get(k)) for k in COMPARED}, "output": _output(x.get("output"))}
+            for x in lines if x.get("type") == "tool_call"]
 
 
 def _ends(lines: list[dict]) -> list[str]:
@@ -118,7 +139,8 @@ def _ends(lines: list[dict]) -> list[str]:
 
 def compare(recorded: list[dict], replayed: list[dict]) -> list[str]:
     """The differences between two traces: the first tool call that differs (by tool, arguments, error or
-    result), a call one made and the other did not, and their endings. An empty list: the same."""
+    result, with the counters' values left out), a call one made and the other did not, and their endings. An
+    empty list: the same."""
     a, b = _calls(recorded), _calls(replayed)
     found = []
     for i, (x, y) in enumerate(zip(a, b), 1):
