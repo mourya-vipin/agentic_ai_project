@@ -3,14 +3,18 @@ real one is never touched. Owner: Aman Panigrahi. No model, no tokens.
 
     keep        a snapshot keeps the release's files and manifest once, under state_dir()/releases/
     previous    the release kept before the current one
-    diff        a change to prompts alone is our own files only; a code change is not
+    diff        a change to prompts alone is our own files only; a code change is not; with one release
+                kept, a diff says there is nothing to compare with
     rollback    the earlier files come back, the newer release's added files go, the release on disk is the
                 earlier one again, the current one is kept first (to roll forward), and the rollback is logged;
                 a dry run changes nothing
     share       a session's side of a share is stable, and a share takes about its fraction
 """
 
+import io
+from contextlib import redirect_stderr
 from pathlib import Path
+from unittest import mock
 
 from agent.ops import release, rollback
 from tests.support import ScratchTest
@@ -82,6 +86,16 @@ class Rollback(ScratchTest):
         rollback.snapshot(self.root)
         with self.assertRaisesRegex(ValueError, "nothing to roll back to"):
             rollback.rollback(root=self.root)
+
+    def test_a_diff_with_one_release_kept_says_so(self):
+        # game day round 1, finding 5: this stopped with a TypeError
+        only = rollback.snapshot(self.root)
+        with self.assertRaisesRegex(ValueError, "no earlier release is kept"):
+            rollback.diff(rollback.previous(only, self.root), only)
+        err = io.StringIO()
+        with mock.patch.object(rollback, "snapshot", return_value=only), redirect_stderr(err):
+            self.assertEqual(rollback.main(["diff"]), 2)
+        self.assertIn("no earlier release is kept", err.getvalue())
 
     def test_a_share_is_stable_per_session_and_about_its_size(self):
         sessions = [f"s-{n}" for n in range(2000)]
