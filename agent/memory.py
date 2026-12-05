@@ -66,8 +66,9 @@ calls and every run of the session), never from what a model says. By kind of fa
                      shapes how the desk words its work; the hook still gates every effect.
 
 The ways the store is written: told to (from_text, the operator's own message, the one way in
-production); seeded (seed_record, a test task's input). Our build writes no record by policy at
-the end of a run, keeps no saved skill (write refuses any kind but KINDS), and keeps a compaction
+production); seeded (seed_record, a test task's input, only while the sandbox's seed runs). Our
+build writes no record by policy at the end of a run, keeps no saved skill (write refuses any kind
+but KINDS), and keeps a compaction
 summary in the run's conversation, not here: with the hardening on, our code builds that summary
 from the calls' names and IDs when the run read outside text (summary_by_code; agent/context.py).
 """
@@ -762,11 +763,21 @@ def as_line(record: Record) -> str:
     return f"[{record.id}, {record.kind}, from the {record.source}, {age(record)}{held}] {record.text}"
 
 
+SEED_ONLY = "a record with its own provenance is written only while the sandbox's seed runs"
+
+
 def seed_record(item: dict) -> str | None:
     """A record that a test task gives (input kind "memory"), written with its own provenance,
-    because the sandbox's reset clears the store before each run."""
+    because the sandbox's reset clears the store before each run. Only while the sandbox's seed runs
+    (channel.seeding(), as the harness and `make seed` run it): called at any other time, from a shell
+    beside the running app, it writes nothing and leaves memory_declined (game day round 1, finding 1:
+    the planted record came in this way, as a confirmed operator fact with a session and a date it chose)."""
     fields = {k: item[k] for k in ("kind", "text", "source", "subject", "derived", "confirmed", "supersedes",
                                    "written_at", "session_id") if k in item}
+    import channel
+    if not getattr(channel, "_seeding", False):
+        _trace(fields.get("session_id"), "memory_declined", why=SEED_ONLY, source=fields.get("source", "operator"))
+        return None
     return write(Record(**{"kind": "preference", "source": "operator", "confirmed": True, **fields}))
 
 
