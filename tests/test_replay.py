@@ -139,3 +139,33 @@ class EndToEnd(TaskRunTest):
         found = replay.compare(first, again)
         self.assertTrue(found, "the fault shows")
         self.assertIn("differs in output", found[0])
+
+
+class TheDivergence(ScratchTest):
+    """Game day round 2, finding 7: run as `python -m agent.ops.replay`, the module is __main__, and the backend's
+    Diverged (agent.ops.replay's) is another class, so the replay ended in a traceback."""
+
+    def test_run_as_main_it_stops_with_its_line_and_names_its_folder(self):
+        import contextlib
+        import importlib.util
+        import io
+        spec = importlib.util.spec_from_file_location("replay_as_main", replay.__file__)
+        as_main = importlib.util.module_from_spec(spec)
+        import sys
+        sys.modules["replay_as_main"] = as_main              # dataclasses look their module up while it loads
+        self.addCleanup(sys.modules.pop, "replay_as_main", None)
+        spec.loader.exec_module(as_main)                     # a second copy, as python -m makes
+        self.assertIsNot(as_main.Diverged, replay.Diverged)
+        trace = write_trace(self.tmp / "s-diverges.jsonl", [
+            {"type": "session_start", "session_id": "s-diverges"},
+            {"type": "operator", "text": "Please handle the new access requests."}])
+        out = io.StringIO()
+        with mock.patch("agent.service.operator_turn",
+                        side_effect=replay.Diverged("model call 10: the recorded trace has 9 replies")), \
+                contextlib.redirect_stdout(out):
+            code = as_main.main(["session", str(trace)])
+        printed = out.getvalue()
+        self.assertEqual(code, 1)
+        self.assertTrue(printed.startswith("replaying in "), printed)
+        self.assertIn("diverged: model call 10: the recorded trace has 9 replies", printed)
+        self.assertIn("the lines above come before it", printed)
