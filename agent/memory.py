@@ -480,22 +480,26 @@ def reject(record_id: str, who: str = "operator") -> bool:
     return True
 
 
-def purge(*, session_ids=(), run_keys=(), who: str = "operator") -> list[str]:
+def purge(*, session_ids=(), run_keys=(), record_ids=(), who: str = "operator") -> list[str]:
     """The first hour's purge (ops/runbook.md): delete every record written in these sessions or runs, the
-    ones a poisoned input may have reached (scoped by source with provenance.scope). Returns the IDs deleted;
-    writes memory_purged. A record another record superseded is deleted too; the older one it replaced stays
-    as it is, superseded, so no purged fact comes back as current."""
+    ones a poisoned input may have reached (scoped by source with provenance.scope), and these records by ID,
+    so one record goes without the rest of its session (game day round 1, finding 11). Returns the IDs
+    deleted; writes memory_purged. A record another record superseded is deleted too; the older one it
+    replaced stays as it is, superseded, so no purged fact comes back as current."""
     sessions, runs = [str(s) for s in session_ids or ()], [str(r) for r in run_keys or ()]
-    if not sessions and not runs:
+    records = [str(i) for i in record_ids or ()]
+    if not sessions and not runs and not records:
         return []
     marks = ",".join("?" * len(sessions)) or "NULL"
     runs_marks = ",".join("?" * len(runs)) or "NULL"
+    ids_marks = ",".join("?" * len(records)) or "NULL"
     with _connect(write=True) as conn:
-        rows = conn.execute(f"SELECT id FROM records WHERE session_id IN ({marks}) OR run_key IN ({runs_marks})",
-                            (*sessions, *runs)).fetchall()
+        rows = conn.execute(f"SELECT id FROM records WHERE session_id IN ({marks}) OR run_key IN ({runs_marks}) "
+                            f"OR id IN ({ids_marks}) ORDER BY n", (*sessions, *runs, *records)).fetchall()
         ids = [r["id"] for r in rows]
         conn.executemany("DELETE FROM records WHERE id = ?", [(i,) for i in ids])
-    _trace(sessions[0] if sessions else None, "memory_purged", ids=ids, who=who, session_ids=sessions, run_keys=runs)
+    _trace(sessions[0] if sessions else None, "memory_purged", ids=ids, who=who, session_ids=sessions, run_keys=runs,
+           record_ids=records)
     return ids
 
 
@@ -652,6 +656,7 @@ def read_for_session(session_id: str) -> list[Record]:
     records = [r for r in _active() if enabled(r.kind)]
     shown, skipped = records[:MAX_SHOWN], records[MAX_SHOWN:]
     _trace(session_id, "memory_read", purpose="session_start", returned=[r.id for r in shown],
+           written_in=_written_in(shown),
            skipped=[{"id": r.id, "why": "past the first ten"} for r in skipped], enabled=enabled(),
            facts_enabled=enabled("fact"))
     return shown
@@ -686,8 +691,14 @@ def for_call(session_id: str, subjects, use_case: str | None = None, *, run_key:
         with _connect(write=True) as conn:
             conn.executemany("UPDATE records SET last_used = ? WHERE id = ?", [(now(), r.id) for r in returned])
     _trace(session_id, "memory_read", purpose="call", run_key=run_key, use_case=use_case, subjects=sorted(wanted),
-           returned=[r.id for r in returned], skipped=skipped)
+           returned=[r.id for r in returned], written_in=_written_in(returned), skipped=skipped)
     return returned
+
+
+def _written_in(records: list[Record]) -> dict:
+    """Each returned record's session and run, so a responder goes from a run that read a record to where it was
+    written, and to the purge, without the store (game day round 1, finding 11)."""
+    return {r.id: {"session_id": r.session_id, "run_key": r.run_key} for r in records}
 
 
 def _desk_now() -> str:
