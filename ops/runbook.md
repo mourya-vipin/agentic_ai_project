@@ -27,6 +27,9 @@ here, with the purge steps below added to its remediation.
 1. **Contain (minutes 0 to 5).**
    - Pull the kill switch: `/kill <why>` at the console, or `make kill WHY="<why>"` from a shell. The queue then halts: a run already going ends `killed` at its first refused tool call, not retried and with no call after it (the request is left as it was: name it after `/revive` if it was in progress), and every new message gets the switch's state from our code, with nothing routed or run and no model called, so no record changes. A stranger's reply that comes while the desk is off is kept for you on `/pending`, and its run is held as a stop holds it: after `/revive`, `/resume <run>` carries it on with the reply.
    - Stop the app if it is wedged.
+   - Stop every `run.py` sweep by hand (Ctrl-C in its terminal). The kill switch does not reach `run.py`: each run
+     keeps its own state under `state/runs/`, so a sweep goes on calling the faulty code while the desk is off
+     (game day round 2, finding 8).
 2. **Scope (minutes 5 to 20), by source, not by user.** Every run that read the poisoned source, and every write it made:
    ```sh
    .venv/bin/python -c "from agent import provenance; print(*provenance.scope('request', 'SYN-REQ-0042'), sep='\n')"
@@ -101,7 +104,8 @@ The rollback keeps the current release first, so `to <its ID>` rolls forward aga
 not built (`rollback.in_share` says which sessions a share would take); every rollback covers all sessions.
 
 **Runs in flight.** Pull the kill switch (`/kill`) before the rollback, so that no run makes a call while the files
-change. Then:
+change, and stop every `run.py` sweep: the kill switch does not reach it, and a run that goes on across the rollback
+runs the old code and then the new under one release on its spans (game day round 2, findings 8 and 15). Then:
 
 - **A run going** ends `killed` at its next call, with no call after it. Its request stays as it was.
 - **A run waiting** (for a stranger, an approval or an answer) stays saved. After the restart and `/revive`, it carries
