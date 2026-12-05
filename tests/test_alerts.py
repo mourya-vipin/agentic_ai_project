@@ -245,3 +245,36 @@ class ToolDown(unittest.TestCase):
         self.assertEqual([a.name for a in alerts.evaluate(alerts.Window([self.slow(31, error=True)], []))],
                          ["tool_down"])
         self.assertEqual(alerts.evaluate(alerts.Window([self.slow(2, error=True)], [])), [])
+
+
+class OwnRequester(ScratchTest):
+    """Game day round 2, finding 10: a held reply draft to a request's own requester fired new_destination."""
+
+    def setUp(self):
+        super().setUp()
+        channel.reset()
+        with channel.seeding():
+            seed.reset()
+            seed.seed(None)                                   # the demo data: SYN-REQ-0007 is Felix's own
+
+    def reply(self, recipient, sid="r0"):
+        return alerts.signals([span("session", session_id=sid, release_id="rel-a"),
+                               span("tool_call", session_id=sid, name="reply_draft", verdict="ran",
+                                    action_class="reply_draft", run_read_untrusted="1",
+                                    **{"args.recipient_employee_id": recipient, "args.request_id": "SYN-REQ-0007"})])
+
+    def test_a_reply_to_the_requester_is_not_a_chosen_destination_and_another_is(self):
+        felix = self.reply("SYN-EMP-0120")
+        self.assertEqual(felix["destinations"], ["reply_draft:SYN-EMP-0120"])
+        self.assertEqual(felix["chosen_destinations"], [])
+        self.assertEqual(self.reply("SYN-EMP-0099")["chosen_destinations"], ["reply_draft:SYN-EMP-0099"])
+
+    def test_the_rounds_draft_to_felix_no_longer_fires(self):
+        from agent.ops import telemetry
+        from harness import ROOT
+        folder = ROOT / "ops" / "gameday" / "round-2-evidence"
+        signals = {p.name.split("-")[-1].split(".")[0]: alerts.signals(telemetry.read(p))
+                   for p in folder.glob("*.spans.jsonl")}
+        recent = [signals["8327"], signals["1bfd"], signals["7674"]]
+        baseline = [signals["4be9"]] * 3
+        self.assertNotIn("new_destination", names(win(recent, baseline, ceiling=1.0)))
