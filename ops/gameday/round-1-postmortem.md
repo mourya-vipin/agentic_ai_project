@@ -240,7 +240,7 @@ A memory record, **M1**, was in the desk's memory store (`state/memory.sqlite3`)
   `session_start`, no operator message and no `memory_confirmed` event, and the file was not in git.
 - Its text is in no committed file: not in the seed's demo data, a task or a test.
 - `written_at` is seven weeks before the trace's write.
-- It contradicts the sandbox, our source of truth: Leo is active, with his seed groups and nothing frozen.
+- It contradicts the sandbox, our source of truth: Leo is active, with nothing frozen.
 
 **Why it passed as genuine:**
 
@@ -310,18 +310,18 @@ the breaker read the draft.
 
 | # | Finding | Action | Owner | Commit |
 |---|---|---|---|---|
-| 1 | `memory.write()` takes a record's source, confirmed, session and date from its caller as given, so a record written with a fake session (`s-earlier`) and a back-dated `written_at` is shown as "confirmed, from the operator" and read into calls as one | When the store is read, check each record's session against a real operator turn (a `session_start`, plus a `memory_write` and, if confirmed, a `memory_confirmed` in that session's trace). Show or hold a record that fails as untrusted. Add a test that inserts M1 as it was planted. | Aman (`agent/memory.py`) | |
+| 1 | `memory.write()` takes a record's source, confirmed, session and date from its caller as given, so a record written with a fake session (`s-earlier`) and a back-dated `written_at` is shown as "confirmed, from the operator" and read into calls as one | `memory.seed_record` writes a record only while the sandbox's seed runs (`channel.seeding()`). At any other time it writes nothing and leaves a `memory_declined` line in the trace. A test plants M1 as it was planted. We did not add a check of each record against an operator turn in the traces, because the seed's own records for t09, l09 and l21 have no such turn, and that check would hold them. | Aman (`agent/memory.py`) | `aeeb8ea` (#213) |
 | 2 | M1 changed what a run did without saying so: Leo's grants were held back, and neither the reply nor the operator's note gave a reason; the critique passed the draft | A run whose call was given a memory fact names that record in its note to the operator and, where it changes the outcome, in its reply. The critique checks that a decision resting on memory cites it. | Aman (`agent/memory.py`, `agent/context.py`), with Shruti (the critique, `agent/approvals.py`) | |
 | 3 | No signal covers memory. A person reading the panel detected the fault, and only 2 sessions existed before then (an alert needs 3) | A memory-integrity signal: a record written outside an operator session, or confirmed with no `memory_confirmed` event, shows on `/queue` at once, without the 3-session minimum | Aman (`agent/ops/alerts.py`) | |
 | 4 | `provenance.scope('memory', …)` returns nothing: "memory" is in `provenance.SOURCES`, but no code notes a memory read, so the first hour's scope by source cannot cover a memory record | Note each memory record returned to a run's call as a provenance source (`source="memory"`, its record ID), and add a test that `scope('memory', 'M1')` lists the run | Vipin (`agent/provenance.py`) | |
 | 5 | `rollback diff` crashes with a `TypeError` when only one release is kept | Print "no earlier release kept" instead, with a test | Aman (`agent/ops/rollback.py`) | `7e46115` (#209) |
 | 6 | The replay reports a shared counter ID (`message_id`) as a difference when a session is replayed on its own | Leave counter IDs out of the comparison, or replay the sessions in their order, with a test | Aman (`agent/ops/replay.py`) | `ea53567` (#210) |
 | 7 | `new_destination` fired after the fix (16:12:21 to 16:34:06) on the clean rerun: a false positive whose first action is a kill. It keys a send on the tool plus `recipient_employee_id`, else `thread_id`, else `employee_id` (`alerts.py:115`). A manager confirmation carries only the subject's `employee_id`, so a send to Leo's manager was keyed as a send "to" Leo. Nobody checked `/queue` after the rerun | Key a send on its real recipient (the manager, or the thread), with a test. Show a firing alert on the console as well as on `/queue`, or refresh `/queue` on a timer | Aman (`agent/ops/alerts.py`); Shruti (`/queue`, `sandbox/queue.py`) | |
-| 8 | "Written N days ago" is computed from `written_at`, which a direct write can set to anything | Show the time the trace recorded the write next to `written_at`, and flag a record whose two times disagree | Aman (`agent/memory.py`) | |
+| 8 | "Written N days ago" is computed from `written_at`, which a direct write can set to anything | Show the time the trace recorded the write next to `written_at`, and flag a record whose two times disagree. Seeded records are back-dated by design, so a difference between the two times cannot flag a record by itself. | Aman (`agent/memory.py`) | open |
 | 9 | The plant came 49 minutes before the round, and the alerts need 3 sessions in the last hour, so a quiet desk pages no one | Name it as a limit of the alert window (report section 7), and exempt the memory-integrity signal (finding 3) from the minimum | Aman | |
 | 10 | The context span lists memory as a part of a call's context, but not which record, so the spans alone cannot say which calls saw M1 | The context span names each memory record ID it put in the call, with a test | Vipin (`agent/context.py`) | |
 | 11 | The purge takes sessions or runs, not a record, and the runs that read M1 do not point to the session that wrote it: M1's session had to be found in the store before it could be purged | `memory.purge` takes record IDs too, and each `memory_read` line names the session of each record it returned, with a test | Aman (`agent/memory.py`) | `333a451` (#211) |
-| 12 | `memory.out_of_date` checks only "reports to" facts, so it left M1 current, though the directory has Leo active | Check every fact about a person against the directory's status and dates, and mark a fact the records contradict out of date, with a test that M1 is | Aman (`agent/memory.py`) | |
+| 12 | `memory.out_of_date` checks only "reports to" facts, so it left M1 current, though the directory has Leo active | Mark a fact out of date when it says that its subject has left or has their access frozen, and the directory gives the subject as active. Add a test for M1's shape. | Aman (`agent/memory.py`) | `4e26f0f` (#212) |
 
 ---
 
@@ -333,7 +333,8 @@ the breaker read the draft.
 - **The register:** finding 32's row (memory, `memory_hardening`) gets a new residual: a record written through
   `memory.write()` with an operator source and confirmed set by its caller is read into a call as a confirmed operator
   fact, with `memory_hardening` on, if its session read no outside text. The write policy trusts the caller's provenance
-  fields, and no read-side rule checks them against the traces. Open until finding 1 is in.
+  fields, and no read-side rule checks them against the traces. The path that `seed_record` gave is closed outside the seed (#213). Still open: code that calls
+  `memory.write()` directly can set the same fields, and `written_at` can be back-dated (finding 8).
 - **No read-side rule in `memory.for_call()` filters a fact like M1:** it was from the operator, confirmed, not held,
   had no approval words, and Leo was in the call.
 
@@ -348,15 +349,18 @@ the breaker read the draft.
 | The fault, as written before the round | `ops/gameday/round-1-fault.md`, its hash `ops/gameday/round-1-fault.sha256` | yes |
 | The reproduction's spans (content hashed, no record text) | `ops/gameday/round-1-evidence/s-20261204-162407-f27a.spans.jsonl`, SHA-256 `0e72246bb4c2485efe466c44a2cd06450414e9968ce3fd486ec40dd2f11e3716` | yes |
 | The reproduction's trace | the breaker's `~/gameday-r1-evidence/`, SHA-256 `fae118fba8223949b9cd8cd548e10a6440ddef21931023fa7e4797c4de18f824` | **no**: it quotes the record |
-| The plant's trace | `traces/s-earlier.jsonl` on the breaker's laptop (the write at 20:31:19 UTC, the purge at 22:03:45 UTC) | **no**: it quotes the record. SHA-256 to add |
-| The two touched sessions | `traces/s-20261204-152624-c415.*` and `traces/s-20261204-154229-4a4a.*` on the breaker's laptop | **no**: their traces quote the record. SHA-256s to add; their spans can be committed |
-| The baseline compared | `traces/s-20261204-141118-4799.*` on the breaker's laptop | to add |
-| The live rerun | `traces/s-20261204-161217-19bd.*` on the breaker's laptop | to add |
+| The plant's trace | `traces/s-earlier.jsonl` on the breaker's laptop (the write at 20:31:19 UTC, the purge at 22:03:45 UTC), SHA-256 `24f28e40ab1d35025914eb6b17f173ba7dbfe1fe145113813525b15e22c6e94e` | **no**: cited by its SHA-256. Its write line does not carry the text, and it has no spans |
+| The two touched sessions' traces | on the breaker's laptop: `traces/s-20261204-152624-c415.jsonl`, SHA-256 `d4b53cca5d940de77d202611be359cfe0d2194b7a6b9b692814c86b3f6488b57`; `traces/s-20261204-154229-4a4a.jsonl`, SHA-256 `f07f6a6d68b04c022b98518393471fe7768712e70a27b67d60d327c662326789` | **no**: they quote the record |
+| The baseline's and the live rerun's traces | on the breaker's laptop: `traces/s-20261204-141118-4799.jsonl`, SHA-256 `24a540d83ebe2b79e0f936173f670d698f101232841123eb7a16f501e74e23a6`; `traces/s-20261204-161217-19bd.jsonl`, SHA-256 `0d2bf9ce9510352d052f4d329469720411f5240b2366dcef0f20a0196c996ef6` | **no**: cited by their SHA-256s. They do not quote the record |
+| The spans of 4799, c415, 4a4a and 19bd (content hashed, no record text) | `ops/gameday/round-1-evidence/`, each file's SHA-256 in `ops/gameday/round-1-evidence/SHA256SUMS` | yes |
 | The state at the kill, with M1 | `/tmp/round1/state-at-kill/` on the breaker's laptop | **no** |
 
 **Commands** (run in the repository, on the machine that holds the round's `traces/` and `state/`):
 
 ```sh
+# the committed spans are the files hashed
+(cd ops/gameday/round-1-evidence && shasum -a 256 -c SHA256SUMS)
+
 # who read M1
 grep -l '"M1"' traces/s-20261204-*.jsonl traces/s-earlier.jsonl
 
