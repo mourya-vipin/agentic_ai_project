@@ -17,6 +17,7 @@ The queue page (`/queue`) shows each alert with its two signals, what it means a
 | `spend_without_work` | Open the costliest session on `/traces`. If a new release began the rise, roll it back (below). |
 | `new_destination` | Pull the kill switch, then scope by source (the first hour) and read the send on `/traces`. |
 | `bounds_after_release` | Roll back to the previous release (below), then compare the two on the golden set. |
+| `memory_without_session` | Pull the kill switch. Read the record on the console's memory panel and find its session in `traces/`. If no operator stated it, purge it by its ID (step 4 below). It fires with no minimum of sessions. |
 
 ## The first hour (Lecture 8, slide 51)
 

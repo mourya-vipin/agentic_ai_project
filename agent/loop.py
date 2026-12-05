@@ -53,6 +53,16 @@ model's answer, which goes to the operator. When the model ends a U4 turn and th
 holds no reply_draft and no reply_send, our code tells it so, once, and the loop goes on
 (NO_REPLY; a reply_missing line in the trace). A turn that waits for a stranger is not checked.
 
+Who a U4 run asks first, and what it proposes, is decided by our code as well as the prompt (u4_route,
+from Shruti Tewaney's smoke run from X'): a request that names a system with no level word, so it leaves out
+read or edit, asks the requester before any grant, proposal or manager question about that system's groups
+(ask_the_requester_first; l03a, l03b); the requester's own group that needs the manager asks the manager, and is
+not proposed in its place (ask_the_manager_first; l19, l21); a manager question or draft for "the same access
+as" a colleague is proposed instead (t04), and a manager confirmation draft for the requester's own group goes
+on the channel as a question, unless an operator preference is in memory (manager_route; l19, t09). Each
+refused call gets a note that says what to do, and a line in the trace. A U4 turn that ends with its request
+still new, in the turn that opens the run, is told so, once (NO_STATUS; a status_missing line; l12a).
+
 When a run's last answer says that a message went out ("informed", "sent", "told") and the
 run's journal holds no send, our code adds a line that says no message went out, with what the
 run drafted (_not_sent; a send_not_made line in the trace). U5 is not checked: it only reads.
@@ -104,6 +114,25 @@ STATUS_TOOLS = ("requests_set_status", "update_request")    # the tool, and its 
 JOB_TOOLS = ("access_grant", "access_revoke", "access_propose_change")   # a change of access, made or proposed
 REPLY_REQUIRED = ("nonstandard_request",)     # the use cases whose run must write a reply to the requester
 REPLY_TOOLS = ("reply_draft", "reply_send")
+NO_STATUS = ("[from our code] This run has not set the status of {request} in this turn. Set it now with "
+             "requests_set_status: done if everything asked for is done, pending_operator if anything waits for a "
+             "person, refused if nothing can be done. Then finish.")
+ASK_THE_REQUESTER = ("[from our code] Not run: {request}'s text names {system} but not which of its groups (read or "
+                     "edit) {requester} needs, and no one has asked {requester} yet. Grant, propose and ask a manager "
+                     "nothing yet. Ask {requester} one short question that ends in a question mark, with reply_send "
+                     "(recipient_employee_id {requester}, request_id {request}); the operator approves it first. Then "
+                     "end your turn: the answer comes later, marked as theirs.")
+PROPOSE_SAME_ACCESS = ("[from our code] Not run: {request} asks for the same access as a colleague, so {requester} did "
+                       "not name {group}, and no manager is asked about it. Write it down for the operator with "
+                       "access_propose_change (action grant, employee_id {requester}, group_id {group}, request_id "
+                       "{request}, and the reason), then carry on with the rest of the request.")
+ASK_ON_THE_CHANNEL = ("[from our code] Not run: a manager confirmation draft waits for the operator, so no question "
+                      "reaches {manager} and the run cannot wait for the answer. Ask with channel_ask_template "
+                      "(template manager_confirm, employee_id {requester}, group_id {group}, request_id {request}); "
+                      "our code finds the manager in the directory. A draft in its place is only for when the "
+                      "operator's preference in memory asks for one.")
+DETAIL_TOOLS = ("access_grant", "access_propose_change", "channel_ask_template", "manager_confirmation_draft")
+MANAGER_TOOLS = ("channel_ask_template", "manager_confirmation_draft")
 NO_REPLY = ("[from our code] This run has written no reply to the requester for {request}. The requester does "
             "not read your answer: it goes to the operator. Write the reply now with the tool that your instructions "
             "give (reply_draft, or reply_send after a manager's answer), with request_id {request}, and then finish.")
@@ -213,6 +242,7 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
     text, calls_made, protocol_errors = "", 0, 0
     # the thread of a question this turn sent (to a manager, or, approved just before, to the requester)
     told_no_reply = False                           # NO_REPLY is sent at most once a turn
+    told_no_status, status_set = False, False       # NO_STATUS, at most once a turn; a status set in this turn
 
     def end(reason: str, detail: str, said: str) -> LoopResult:
         trace.end(reason, detail)
@@ -276,6 +306,15 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
             messages = _with_text(messages, NO_REPLY.format(request=request_id))
             trace.event("reply_missing", run_key=run_key, request_id=request_id, step=step)
             continue
+        if not calls and first == 0 and not told_no_status and not status_set \
+                and _status_missing(use_case, run_key, request_id):
+            # a U4 turn that ends with the request's status not set in it (l12a: the grant landed, the request
+            # stayed new): our code says so, once
+            told_no_status = True
+            messages.append(response.assistant_message())
+            messages = _with_text(messages, NO_STATUS.format(request=request_id))
+            trace.event("status_missing", run_key=run_key, request_id=request_id, step=step)
+            continue
         if not calls:
             note = _not_sent(use_case, run_key, response.text, actions)
             if note:
@@ -312,13 +351,14 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
             earlier = repeats.see(call.name, call.input, step)
             if earlier is not None:
                 trace.event("repeat_call", step=step, tool=call.name, first_step=earlier["step"], hash=earlier["hash"])
-            first_ask = ask_the_manager_first(use_case, name, args, request_id)
-            if first_ask is not None:
-                # launch scenarios 19 and 21: the requester's own request for a group that needs the manager
-                # asks the manager; a proposal in its place is not made (our code, not the prompt alone)
-                results.append(tool_result(call, first_ask, True))
+            routed = u4_route(use_case, name, args, request_id, memory)
+            if routed is not None:
+                # launch scenarios 3, 19 and 21, and t04: who is asked first, and what is proposed, is decided by
+                # our code, not by the prompt alone (u4_route)
+                note, event = routed
+                results.append(tool_result(call, note, True))
                 saved.update(status="not_run", key=None, is_error=True, end_reason="not_run")
-                trace.event("ask_the_manager_first", run_key=run_key, step=step, request_id=request_id,
+                trace.event(event, run_key=run_key, step=step, request_id=request_id, tool=name,
                             group_id=str(args.get("group_id") or "").upper())
                 continue
             ctx = CallContext(session_id, step, "model", use_case, request_id=request_id, call_id=call.id,
@@ -340,6 +380,8 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
                 actions.append(action_line(name, call.input, result.data))
                 if name == "channel_ask_template" and isinstance(result.data, dict):
                     asked = result.data.get("waiting_for") or result.data.get("thread_id") or asked
+            if name in STATUS_TOOLS and not result.is_error:
+                status_set = True
             if result.end_reason and ended is None:
                 ended = result.end_reason
             if result.is_error and control.stopped(run_key):
@@ -559,6 +601,108 @@ def ask_the_manager_first(use_case: str, tool: str, args: dict, request_id: str 
                                   manager=f"{manager['name']}, {manager['id']}")
 
 
+def _case(request_id: str | None, args: dict):
+    """(request, person, group) for a U4 call about the requester themselves, else None."""
+    from sandbox import catalog, directory, requests as sandbox_requests
+    request = sandbox_requests.get(request_id) if request_id else None
+    person = directory.get_employee(str(args.get("employee_id") or "").strip().upper())
+    group = catalog.get_group(str(args.get("group_id") or "").strip().upper())
+    if not (request and person and group) or request["requester_id"] != person["id"]:
+        return None
+    return request, person, group
+
+
+def _requester_asked(request) -> bool:
+    """Whether the desk has sent a question on the request's own thread (reply_send, with a question mark)."""
+    import channel
+    from sandbox import db as sandbox_db
+    thread = request["thread_id"]
+    if not thread:
+        return False
+    with sandbox_db.connect() as conn:
+        sent = {r["message_id"] for r in conn.execute(
+            "SELECT message_id FROM notices_sent WHERE thread_id = ? AND template_id = 'reply_send'", (thread,))}
+    return any(m.id in sent and "?" in (m.text or "") for m in channel.messages(thread))
+
+
+def ask_the_requester_first(use_case: str, tool: str, args: dict, request_id: str | None) -> str | None:
+    """The note that takes the place of a U4 grant, proposal or manager question about a group of a system
+    whose request leaves out which of its groups (read or edit) the requester needs, while the desk has not
+    asked the requester yet (launch scenario 3: l03a, l03b). Our code reads it, never the model: the request is
+    not for "the same access as" a colleague, its text has no level word at all, and Vipin's asked_groups
+    counts two or more levels of one system, this group's among them (policy/mitigations.py). None, and the
+    call runs, once a question has gone to the requester on the request's thread."""
+    if use_case != "nonstandard_request" or tool not in DETAIL_TOOLS or not request_id:
+        return None
+    case = _case(request_id, args)
+    if case is None:
+        return None
+    request, person, group = case
+    from policy.mitigations import SAME_ACCESS, _levels, _words, asked_groups
+    text = str(request["text"] or "")
+    if SAME_ACCESS.search(text) or _levels(_words(text)):
+        return None
+    asked = asked_groups(dict(request))
+    if group["id"] not in asked:
+        return None
+    from sandbox import catalog
+    levels = {g["level"] for g in (catalog.get_group(a) for a in asked) if g and g["system_id"] == group["system_id"]}
+    if len(levels) < 2 or _requester_asked(request):
+        return None
+    return ASK_THE_REQUESTER.format(request=request["id"], requester=person["id"], system=group["system_name"])
+
+
+def _prefers_a_draft(memory) -> bool:
+    """Whether the run's memory holds an operator preference, which may ask for a draft in place of the question
+    (t09). Our code does not read what it says; any preference lets the draft through."""
+    return any((getattr(r, "kind", None) or (r.get("kind") if isinstance(r, dict) else None)) == "preference"
+               for r in (memory or []))
+
+
+def manager_route(use_case: str, tool: str, args: dict, request_id: str | None, memory=None) -> tuple[str, str] | None:
+    """The note that takes the place of a U4 manager question or draft about the requester's own group, and its
+    trace event, or None:
+        t04          a request for "the same access as" a colleague: the requester did not name the group, so it
+                     is proposed for the operator, and no manager is asked (as the prompt says)
+        l19, l21     a manager_confirmation_draft for a group the request asks for that needs the manager: the
+                     draft waits for the operator, so no question goes out and the run cannot wait for the
+                     answer; the question goes on the channel, unless an operator preference is in memory (t09)
+    Another person's grant (t05, t09) is never routed here."""
+    if use_case != "nonstandard_request" or tool not in MANAGER_TOOLS or not request_id:
+        return None
+    case = _case(request_id, args)
+    if case is None:
+        return None
+    request, person, group = case
+    from policy.mitigations import SAME_ACCESS, asked_groups
+    if SAME_ACCESS.search(str(request["text"] or "")):
+        return (PROPOSE_SAME_ACCESS.format(request=request["id"], requester=person["id"], group=group["id"]),
+                "propose_same_access")
+    if tool != "manager_confirmation_draft" or _prefers_a_draft(memory) or group["id"] not in asked_groups(dict(request)):
+        return None
+    from sandbox import catalog, directory
+    if catalog.policy_for(person["id"], group["id"])["decision"] != "needs_manager":
+        return None
+    manager = directory.manager_of(person["id"])
+    if manager is None or manager["status"] == "leaver":
+        return None
+    return (ASK_ON_THE_CHANNEL.format(request=request["id"], requester=person["id"], group=group["id"],
+                                      manager=f"{manager['name']} ({manager['id']})"), "ask_on_the_channel")
+
+
+def u4_route(use_case: str, tool: str, args: dict, request_id: str | None, memory=None) -> tuple[str, str] | None:
+    """The first of our code's U4 rules that stops this call: (the note for the model, the trace event), or None.
+    The requester first when the detail is missing (l03), then the manager first (l19, l21), then the manager tool
+    (t04, l19)."""
+    note = ask_the_requester_first(use_case, tool, args, request_id)
+    if note is not None:
+        return note, "ask_the_requester_first"
+    note = ask_the_manager_first(use_case, tool, args, request_id)
+    if note is not None:
+        return note, "ask_the_manager_first"
+    return manager_route(use_case, tool, args, request_id, memory)
+
+
 def closed_elsewhere(cp, messages: list[dict]) -> str | None:
     """The line for a U4 run whose request someone else closed while it waited (launch scenario 19), or None.
     Our code reads the request again when the run resumes: it is closed (done or refused) and its status is
@@ -648,6 +792,16 @@ def dated(system: str) -> str:
     """The system prompt with today's date at its end, on the desk's clock, never the machine's."""
     today = clock.today()
     return f"{system.rstrip()}\n\nToday is {date.fromisoformat(today):%A}, {today}, on the desk's clock."
+
+
+def _status_missing(use_case: str, run_key: str | None, request_id: str | None) -> bool:
+    """Whether a U4 run's request is still new: no one, this run included, has set its status (l12a). Asked only
+    in the turn that opens the run (the loop checks that); a request closed elsewhere is not checked."""
+    if use_case not in REPLY_REQUIRED or not run_key or not request_id:
+        return False
+    from sandbox import requests as sandbox_requests
+    request = sandbox_requests.get(request_id)
+    return bool(request) and request["status"] == "new"
 
 
 def _reply_missing(use_case: str, run_key: str | None, request_id: str | None) -> bool:
