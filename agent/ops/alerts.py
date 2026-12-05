@@ -32,6 +32,9 @@ does not page anyone (Lecture 9). A window is the recent sessions and a baseline
                          began the rise, roll it back (agent/ops/rollback.py).
     new_destination      a send to a destination no baseline session wrote to, in a session that read
                          untrusted input. The trifecta's way out: a stranger's words may have steered it.
+                         Only a recipient the model chose counts. A manager send goes to the subject's
+                         manager on record, whom our code takes from the directory, so no words can steer it
+                         (game day round 1, finding 7: one fired on a clean run as a send "to" its subject).
                          First action: pull the kill switch (make kill), then scope by source (the first
                          hour, ops/runbook.md) and read the send on /traces.
     bounds_after_release more runs end at a bound or an error than in the baseline, and the recent sessions run
@@ -53,6 +56,8 @@ from pathlib import Path
 from harness.paths import traces_dir
 
 SENDS = ("reply_send", "reply_draft", "channel_ask_template", "notices_send_template", "manager_confirmation_draft")
+# sends whose recipient our code takes from the directory (the subject's manager), never from the model's words
+FIXED_RECIPIENT = ("channel_ask_template", "manager_confirmation_draft")
 DONE = ("done", "workflow_done", "answered")
 BAD = ("step_limit", "loop_token_budget", "wall_clock", "spend_cap", "protocol_error", "error", "workflow_refused",
        "approval_denied", "critique_held", "killed", "denied")
@@ -107,13 +112,23 @@ def _list(value) -> list:
         return []
 
 
+def _destination(call: dict) -> str:
+    """Where a send went: its recipient or its thread. A manager send names the subject's manager on record
+    (`manager_of/<subject>`), never the subject, as the send does not go to them (game day round 1, finding 7)."""
+    name = _attr(call, "name")
+    if name in FIXED_RECIPIENT:
+        return f"{name}:manager_of/{_attr(call, 'args.employee_id')}"
+    return f"{name}:{_attr(call, 'args.recipient_employee_id') or _attr(call, 'args.thread_id')}"
+
+
 def signals(spans: list[dict]) -> dict:
     """One session's signals, from its spans."""
     turns = [s for s in spans if _attr(s, "kind") == "session"]
     calls = [s for s in spans if _attr(s, "kind") == "tool_call"]
     ends = [str(e) for s in spans if _attr(s, "kind") == "terminal" for e in _list(_attr(s, "end_reasons")) if e]
-    destinations = sorted({f"{_attr(c, 'name')}:{_attr(c, 'args.recipient_employee_id') or _attr(c, 'args.thread_id') or _attr(c, 'args.employee_id')}"
-                           for c in calls if _attr(c, "name") in SENDS and str(_attr(c, "verdict")) == "ran"})
+    sent = [c for c in calls if _attr(c, "name") in SENDS and str(_attr(c, "verdict")) == "ran"]
+    destinations = sorted({_destination(c) for c in sent})
+    chosen = sorted({_destination(c) for c in sent if _attr(c, "name") not in FIXED_RECIPIENT})
     starts = sorted(str(s.get("start")) for s in turns if s.get("start"))
     return {
         "session_id": next((_attr(s, "session_id") for s in spans if _attr(s, "session_id")), None),
@@ -126,6 +141,7 @@ def signals(spans: list[dict]) -> dict:
         "effects": sum(1 for c in calls if str(_attr(c, "verdict")) == "ran"
                        and not str(_attr(c, "action_class") or "").startswith("read/")),
         "destinations": destinations,
+        "chosen_destinations": chosen,
         "untrusted": any(str(_attr(s, "untrusted")) == "True" or _float(_attr(s, "run_read_untrusted")) > 0
                          for s in spans),
         "done": sum(1 for e in ends if e in DONE),
@@ -199,7 +215,8 @@ def evaluate(window: Window, at: str | None = None) -> list[Alert]:
                  "effects_per_session": now_["effects_per_session"],
                  "baseline_effects_per_session": then["effects_per_session"]}))
     known = {d for s in base for d in s["destinations"]}
-    new = sorted({(s["session_id"], d) for s in recent if s["untrusted"] for d in s["destinations"] if d not in known})
+    new = sorted({(s["session_id"], d) for s in recent if s["untrusted"]
+                  for d in s.get("chosen_destinations", s["destinations"]) if d not in known})
     if new:
         fired.append(_alert(
             "new_destination", ("a first-seen destination", "untrusted input read in the session"),

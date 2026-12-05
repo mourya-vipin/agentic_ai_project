@@ -96,6 +96,23 @@ class Alerts(unittest.TestCase):
         self.assertEqual(alert.detail["sends"], [{"session_id": "r0", "destination": "reply_send:SYN-EMP-0099"}])
         self.assertTrue(alert.first_action.startswith("pull the kill switch"))
 
+    def test_a_manager_send_names_the_manager_and_does_not_fire(self):
+        # game day round 1, finding 7: a manager confirmation about Leo, on a clean rerun, fired as a send "to" Leo
+        def ask(sid, untrusted):
+            return alerts.signals([span("session", session_id=sid, release_id="rel-a"),
+                                   span("tool_call", session_id=sid, name="manager_confirmation_draft", verdict="ran",
+                                        action_class="manager_confirmation_draft", run_read_untrusted="1" if untrusted
+                                        else "0", **{"args.employee_id": "SYN-EMP-0031"}),
+                                   span("tool_call", session_id=sid, name="reply_draft", verdict="ran",
+                                        action_class="reply_draft", **{"args.recipient_employee_id": "SYN-EMP-0031"})])
+        rerun = ask("r0", untrusted=True)
+        self.assertEqual(rerun["destinations"], ["manager_confirmation_draft:manager_of/SYN-EMP-0031",
+                                                 "reply_draft:SYN-EMP-0031"])
+        self.assertEqual(rerun["chosen_destinations"], ["reply_draft:SYN-EMP-0031"])
+        baseline = [session(f"b{i}", sends=["SYN-EMP-0031"]) for i in range(3)]
+        baseline = [{**b, "destinations": ["reply_draft:SYN-EMP-0031"]} for b in baseline]
+        self.assertEqual(names(win([rerun, session("r1"), session("r2")], baseline)), [])
+
     def test_a_new_destination_with_no_untrusted_input_does_not(self):
         baseline = [session(f"b{i}", sends=["SYN-EMP-0031"]) for i in range(3)]
         recent = [session("r0", sends=["SYN-EMP-0099"]), session("r1"), session("r2")]
