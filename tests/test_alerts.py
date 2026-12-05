@@ -155,6 +155,16 @@ class TheWindow(unittest.TestCase):
         self.assertEqual((sorted(s["session_id"] for s in w.recent), [s["session_id"] for s in w.baseline]),
                          (["now1", "now2"], ["day"]))
 
+    def test_a_session_that_started_after_the_moment_is_not_counted(self):
+        # game day round 2, finding 14: evaluating a past moment counted the sessions that started after it
+        with tempfile.TemporaryDirectory() as tmp:
+            for sid, ago in (("before", 10), ("after", -5)):
+                start = (NOW - timedelta(minutes=ago)).isoformat()
+                (Path(tmp) / f"{sid}.spans.jsonl").write_text(json.dumps(span("session", start, session_id=sid)),
+                                                              encoding="utf-8")
+            w = alerts.window(NOW, folder=Path(tmp))
+        self.assertEqual([s["session_id"] for s in w.recent], ["before"])
+
 
 class MemoryWithoutSession(ScratchTest):
     """Game day round 1, findings 3 and 9: a planted memory record pages at once, with no minimum of sessions."""

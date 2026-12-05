@@ -294,7 +294,8 @@ def memory_without_session(folder: Path | None = None) -> list[dict]:
 def window(now: datetime | None = None, *, recent_hours: float = 1.0, baseline_hours: float = 24.0,
            folder: Path | None = None) -> Window:
     """The window evaluate() reads in the app: the sessions that started in the last `recent_hours`, and the
-    `baseline_hours` before them."""
+    `baseline_hours` before them, never one that started after `now`, so a past moment is read as it stood
+    (game day round 2, finding 14: a session started later counted as recent)."""
     now = now or datetime.now(timezone.utc)
     split, start = now - timedelta(hours=recent_hours), now - timedelta(hours=recent_hours + baseline_hours)
     recent, base = [], []
@@ -304,6 +305,8 @@ def window(now: datetime | None = None, *, recent_hours: float = 1.0, baseline_h
         except ValueError:
             continue
         began = began if began.tzinfo else began.replace(tzinfo=timezone.utc)
+        if began > now:
+            continue
         if began >= split:
             recent.append(s)
         elif began >= start:
