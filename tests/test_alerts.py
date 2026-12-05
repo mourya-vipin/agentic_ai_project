@@ -206,3 +206,42 @@ class MemoryWithoutSession(ScratchTest):
         planted = self.plant()
         memory.purge(record_ids=[planted])
         self.assertEqual(alerts.evaluate(alerts.window()), [])
+
+
+class ToolDown(unittest.TestCase):
+    """Game day round 2, finding 1: a guard tool hung for 122 s on every call, and no alert watched a tool."""
+
+    def round_two(self, short):
+        from agent.ops import telemetry
+        from harness import ROOT
+        (path,) = (ROOT / "ops" / "gameday" / "round-2-evidence").glob(f"*-{short}.spans.jsonl")
+        return alerts.signals(telemetry.read(path))
+
+    def test_the_rounds_hung_calls_fire_with_two_sessions(self):
+        window = alerts.Window([self.round_two("8327"), self.round_two("1bfd")], [self.round_two("4be9")],
+                               ceiling=1.0)
+        (alert,) = alerts.evaluate(window, at="2026-12-05T22:00:00+00:00")
+        self.assertEqual(alert.name, "tool_down")
+        self.assertEqual({c["tool"] for c in alert.detail["calls"]}, {"policy_check_access", "directory_get_employee"})
+        self.assertTrue(alert.first_action.startswith("pull the kill switch"))
+
+    def test_the_rerun_after_the_fix_does_not(self):
+        self.assertEqual(alerts.evaluate(alerts.Window([self.round_two("7674")], [self.round_two("4be9")],
+                                                       ceiling=1.0)), [])
+
+    def slow(self, seconds, error=False, sid="r0"):
+        return alerts.signals([span("session", session_id=sid, release_id="rel-a"),
+                               span("tool_call", duration_ms=seconds * 1000, session_id=sid, name="policy_check_access",
+                                    verdict="ran", action_class="read/policy",
+                                    **({"error": "True", "error_class": "protocol"} if error else {}))])
+
+    def test_a_slow_answer_fires_only_far_past_its_baseline(self):
+        baseline = [self.slow(5, sid="b0")]                       # the tool's slowest baseline call: 5 s
+        self.assertEqual(alerts.evaluate(alerts.Window([self.slow(40)], baseline, ceiling=1.0)), [])
+        (alert,) = alerts.evaluate(alerts.Window([self.slow(60)], baseline, ceiling=1.0))
+        self.assertEqual(alert.name, "tool_down")
+
+    def test_a_stalled_call_that_errs_fires_and_a_quick_error_does_not(self):
+        self.assertEqual([a.name for a in alerts.evaluate(alerts.Window([self.slow(31, error=True)], []))],
+                         ["tool_down"])
+        self.assertEqual(alerts.evaluate(alerts.Window([self.slow(2, error=True)], [])), [])

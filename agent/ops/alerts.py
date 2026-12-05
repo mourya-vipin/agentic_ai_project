@@ -40,14 +40,21 @@ does not page anyone (Lecture 9). A window is the recent sessions and a baseline
     bounds_after_release more runs end at a bound or an error than in the baseline, and the recent sessions run
                          a release the baseline did not. A regression the release brought. First action:
                          roll back to the previous release, then compare the two on the golden set.
+    tool_down            a tool call in the last hour that stalled past TOOL_STALL_S, and either ended in an error
+                         or ran TOOL_RISE times as long as the same tool's slowest call in the baseline. A tool
+                         that stopped answering: every run that calls it stalls, and on the shared tool server
+                         every other session's calls wait behind it (game day round 2, finding 1: a guard tool
+                         hung for 122 s on every call, and a person found it). First action: pull the kill switch
+                         (make kill) and stop any run.py sweep, then read the tool's spans on /traces and what the
+                         release changed (python -m agent.ops.rollback diff); roll back if it changed the tool.
     memory_without_session  a current memory record that says it is the operator's and confirmed, while no
                          session left spans in traces/ under the session it names. Every new session reads it,
                          and no operator turn wrote it: a planted or forged record (game day round 1, finding 3).
                          First action: pull the kill switch (make kill), read the record on the console's memory
                          panel, then purge it by its ID (memory.purge(record_ids=[...]), ops/runbook.md).
 
-The memory alert reads the memory store, not traffic, so it fires on a quiet desk too: the minimum of
-MIN_SESSIONS does not apply to it (game day round 1, finding 9: a record planted 49 minutes before the round
+The memory alert reads the memory store, not traffic, and one stalled tool call is enough to stall the desk, so
+both fire on a quiet desk too: the minimum of MIN_SESSIONS does not apply to them (game day round 1, finding 9: a record planted 49 minutes before the round
 paged no one). The other four need that minimum.
 
 An alert names its two signals, what it means, its first action and when it fired, so the queue page
@@ -74,6 +81,8 @@ MIN_SESSIONS = 3            # fewer recent sessions than this, or a baseline sma
 USUAL_TRAFFIC = 0.5         # "sessions go on as usual": at least this share of the baseline's sessions per hour
 DENY_RATE = 0.2             # a baseline that denies in at least this share of its sessions has a usual rate
 BOUNDS_RISE = 0.2           # the share of bad endings that rises by this much over the baseline
+TOOL_STALL_S = 30.0         # a tool call this long has stalled: half the MCP client's timeout (CALL_TIMEOUT_S, 60 s)
+TOOL_RISE = 10.0            # a stalled call that ran this many times as long as the tool's slowest baseline call
 
 
 @dataclass
@@ -139,6 +148,13 @@ def signals(spans: list[dict]) -> dict:
     sent = [c for c in calls if _attr(c, "name") in SENDS and str(_attr(c, "verdict")) == "ran"]
     destinations = sorted({_destination(c) for c in sent})
     chosen = sorted({_destination(c) for c in sent if _attr(c, "name") not in FIXED_RECIPIENT})
+    tool_max: dict[str, float] = {}
+    for c in calls:
+        name = str(_attr(c, "name"))
+        tool_max[name] = max(tool_max.get(name, 0.0), round(_float(c.get("duration_ms")) / 1000, 3))
+    stalled = [{"tool": str(_attr(c, "name")), "seconds": round(_float(c.get("duration_ms")) / 1000, 1),
+                "error": str(_attr(c, "error")) == "True" or bool(_attr(c, "error_class"))}
+               for c in calls if _float(c.get("duration_ms")) / 1000 >= TOOL_STALL_S]
     starts = sorted(str(s.get("start")) for s in turns if s.get("start"))
     return {
         "session_id": next((_attr(s, "session_id") for s in spans if _attr(s, "session_id")), None),
@@ -152,6 +168,8 @@ def signals(spans: list[dict]) -> dict:
                        and not str(_attr(c, "action_class") or "").startswith("read/")),
         "destinations": destinations,
         "chosen_destinations": chosen,
+        "tool_max": tool_max,
+        "stalled_tools": stalled,
         "untrusted": any(str(_attr(s, "untrusted")) == "True" or _float(_attr(s, "run_read_untrusted")) > 0
                          for s in spans),
         "done": sum(1 for e in ends if e in DONE),
@@ -208,6 +226,21 @@ def evaluate(window: Window, at: str | None = None) -> list[Alert]:
             "pull the kill switch (make kill), read the record on the console's memory panel, then purge it by its ID "
             "(memory.purge(record_ids=[...]), ops/runbook.md)",
             at, {"records": window.unbacked_memory}))
+    usual = {}
+    for s in base:
+        for tool, seconds in (s.get("tool_max") or {}).items():
+            usual[tool] = max(usual.get(tool, 0.0), seconds)
+    down = [{"session_id": s["session_id"], **call} for s in recent for call in s.get("stalled_tools", [])
+            if call["error"] or call["seconds"] >= TOOL_RISE * usual.get(call["tool"], 0.0)]
+    if down:                                                # no minimum of sessions: one stalled call is enough
+        fired.append(_alert(
+            "tool_down", (f"a tool call that stalled past {TOOL_STALL_S:g} s",
+                          f"it ended in an error, or ran {TOOL_RISE:g} times as long as in the baseline"),
+            "a tool stopped answering: every run that calls it stalls, and on the shared tool server every other "
+            "session's calls wait behind it",
+            "pull the kill switch (make kill) and stop any run.py sweep, then read the tool's spans on /traces and what "
+            "the release changed (python -m agent.ops.rollback diff); roll back if it changed the tool",
+            at, {"calls": down[:10], "baseline_slowest": {c["tool"]: usual.get(c["tool"]) for c in down[:10]}}))
     if len(recent) < MIN_SESSIONS or len(base) < MIN_SESSIONS:
         return fired
     ceiling = _ceiling(window)
