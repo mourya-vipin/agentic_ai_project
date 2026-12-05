@@ -5,7 +5,7 @@ with no model called (Vipin Mourya's and Shruti Tewaney's point before round 1).
     the backend    Recorded gives them back one per call, and stops (Diverged) past the last one; a compaction
                    call gets the compaction's recorded reply, and no other call gets one
     the compare    the first tool call that differs (tool, arguments, error or result), a call only one run
-                   made, and the endings
+                   made, and the endings; a message's row counter is not a difference
     end to end     a run on a scripted model, replayed on Recorded, makes the same calls and ends the same; the
                    same replies on a changed sandbox show the first result that differs
 """
@@ -89,6 +89,14 @@ class TheCompare(ScratchTest):
         b = [self.tool("requests_get", '{"status": "refused"}'), self.tool("access_revoke")]
         (found,) = replay.compare(a, b)
         self.assertIn("tool call 1 (requests_get): differs in output", found)
+
+    def test_a_counter_is_not_a_difference_and_any_other_value_is(self):
+        # game day round 1, finding 6: 4a4a replayed alone differed only in a notice's message_id (11 against 10)
+        a = [self.tool("notice_send", '{"status": "sent", "message_id": 10}')]
+        self.assertEqual(replay.compare(a, [self.tool("notice_send", '{"message_id": 11, "status": "sent"}')]), [])
+        (found,) = replay.compare(a, [self.tool("notice_send", '{"status": "failed", "message_id": 11}')])
+        self.assertIn("tool call 1 (notice_send): differs in output", found)
+        self.assertEqual(replay.compare([self.tool("x", "not json")], [self.tool("x", "not json")]), [])
 
     def test_a_call_only_one_run_made_and_the_endings(self):
         a = [self.tool("requests_get"), self.tool("access_grant"), {"type": "end", "terminal_reason": "done"}]

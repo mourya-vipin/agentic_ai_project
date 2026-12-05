@@ -101,7 +101,10 @@ def previous(current: str | None = None, root: Path = ROOT) -> str | None:
 
 def diff(old: str, new: str) -> dict:
     """What changes from release `old` to `new`: files added, removed and changed, and whether every change is
-    to our own prompts and tool definitions (own_only)."""
+    to our own prompts and tool definitions (own_only). With one release kept there is no `old` (game day round 1,
+    finding 5): a ValueError that says so, which the command prints."""
+    if not old or not new:
+        raise ValueError("no earlier release is kept, so there is nothing to compare with")
     a, b = _manifest_of(old)["files"], _manifest_of(new)["files"]
     added, removed = sorted(set(b) - set(a)), sorted(set(a) - set(b))
     changed = sorted(p for p in set(a) & set(b) if a[p] != b[p])
