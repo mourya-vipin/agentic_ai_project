@@ -115,3 +115,20 @@ class ThePurge(ScratchTest):
         self.assertEqual(sorted(memory.purge(session_ids=["s-poisoned"], run_keys=["s-other#2"])), sorted([bad, run]))
         self.assertEqual([r.id for r in memory.all_records()], [kept])
         self.assertEqual(memory.purge(), [])
+
+    def test_one_record_goes_alone_and_a_read_names_where_it_was_written(self):
+        # game day round 1, finding 11: the purge took only sessions or runs, and a run's read named the record
+        # but not its session
+        from agent import memory
+        from harness.paths import traces_dir
+        from harness.trace import read_trace
+        bad = memory.write(memory.Record(kind="fact", text="SYNTHETIC. A fact of the planted shape.",
+                                         subject="SYN-EMP-0031", source="operator", confirmed=True,
+                                         session_id="s-earlier"))
+        other = memory.write(memory.Record(kind="preference", text="Keep replies short.", source="operator",
+                                           confirmed=True, session_id="s-earlier"))
+        self.assertEqual({r.id for r in memory.for_call("s-reader", ["SYN-EMP-0031"])}, {bad, other})
+        read = [x for x in read_trace(traces_dir() / "s-reader.jsonl") if x["type"] == "memory_read"][-1]
+        self.assertEqual(read["written_in"][bad], {"session_id": "s-earlier", "run_key": None})
+        self.assertEqual(memory.purge(record_ids=[bad]), [bad])
+        self.assertEqual([r.id for r in memory.all_records()], [other])
