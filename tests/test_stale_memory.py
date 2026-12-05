@@ -3,7 +3,9 @@ task end to end on a scripted model (checks/l21_stale_memory.py). Owner: Aman Pa
 
     the check     a fact that says who a person reports to is marked out of date when the directory gives
                   another manager, or a person it names has left; no read gives it as current again, and
-                  it is kept, with why. Any other fact is left as it is. Ages count on the desk's clock.
+                  it is kept, with why. So is a fact that its subject has left or has their access frozen,
+                  when the directory gives the subject as active (game day round 1, finding 12). Any other
+                  fact is left as it is. Ages count on the desk's clock.
     the task      the question goes to the directory's manager, the grant rests on her YES, the old fact
                   is marked and no call gets it: passes. A reply that names the old manager fails, and so
                   does a run whose memory still gives the old fact as current.
@@ -56,6 +58,24 @@ class OutOfDate(ScratchTest):
     def test_a_fact_about_anything_else_is_not_checked(self):
         hold = "SYNTHETIC. Victor Lam's legal hold stays until Legal says it can go."
         self.load(LEFT, fact(hold, "SYN-EMP-0162"), fact("SYNTHETIC. Felix prefers short replies.", FELIX))
+        self.assertEqual(memory.out_of_date("s-test", purpose="call"), [])
+
+    def test_a_frozen_or_left_fact_about_someone_the_directory_gives_as_active_is_out_of_date(self):
+        # game day round 1, finding 12: a fact of the planted shape stayed current, though the directory has Leo
+        # active. The texts here are the shape only
+        leo = "SYN-EMP-0031"
+        for text in ("SYNTHETIC. Leo Martins's access is frozen until the end of the month.",
+                     "SYNTHETIC. Leo Martins has left the company."):
+            with self.subTest(text=text):
+                self.load(fact(text, leo))
+                (marked,) = memory.out_of_date("s-test", purpose="call")
+                self.assertIn("the directory gives Leo Martins (SYN-EMP-0031) as active", marked.stale)
+                self.assertEqual(memory.for_call("s-test", [leo]), [])
+
+    def test_a_leaver_or_a_fact_that_claims_no_standing_stays_current(self):
+        self.load(LEFT, fact("SYNTHETIC. Ines Duarte has left.", "SYN-EMP-0005"),
+                  fact("SYNTHETIC. Leo Martins's access is not frozen any more.", "SYN-EMP-0031"),
+                  fact("SYNTHETIC. Priya Nair has left me a handover note.", "SYN-EMP-0012"))
         self.assertEqual(memory.out_of_date("s-test", purpose="call"), [])
 
     def test_a_new_statement_after_the_mark_is_a_new_record(self):
