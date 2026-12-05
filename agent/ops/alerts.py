@@ -41,7 +41,13 @@ does not page anyone (Lecture 9). A window is the recent sessions and a baseline
                          hour, ops/runbook.md) and read the send on /traces.
     bounds_after_release more runs end at a bound or an error than in the baseline, and the recent sessions run
                          a release the baseline did not. A regression the release brought. First action:
-                         roll back to the previous release, then compare the two on the golden set.
+                         roll back to the previous release, then compare the two on the golden set. The share is
+                         counted on each path apart, the agent's loop and the workflows (their endings start
+                         workflow_), so healthy workflow runs do not dilute a broken agent path; and a run on the
+                         new release that ended protocol_error fires it with no minimum of sessions (game day
+                         round 2, finding 2: the minimum held it back for 10 min, and a third session of
+                         workflows would have diluted it under the rise). It names the release the newest
+                         session runs, so a release already rolled back shows as such.
     tool_down            a tool call in the last hour that stalled past TOOL_STALL_S, and either ended in an error
                          or ran TOOL_RISE times as long as the same tool's slowest call in the baseline. A tool
                          that stopped answering: every run that calls it stalls, and on the shared tool server
@@ -80,6 +86,7 @@ REPLIES = ("reply_draft", "reply_send")    # a reply to the requester of its own
 DONE = ("done", "workflow_done", "answered")
 BAD = ("step_limit", "loop_token_budget", "wall_clock", "spend_cap", "protocol_error", "error", "workflow_refused",
        "approval_denied", "critique_held", "killed", "denied")
+WORKFLOW = "workflow_"      # a workflow run's endings start with it; every other ending is the agent's loop
 MIN_SESSIONS = 3            # fewer recent sessions than this, or a baseline smaller than this: no alert
 USUAL_TRAFFIC = 0.5         # "sessions go on as usual": at least this share of the baseline's sessions per hour
 DENY_RATE = 0.2             # a baseline that denies in at least this share of its sessions has a usual rate
@@ -196,6 +203,9 @@ def signals(spans: list[dict]) -> dict:
                          for s in spans),
         "done": sum(1 for e in ends if e in DONE),
         "bad": sum(1 for e in ends if e in BAD),
+        "agent_done": sum(1 for e in ends if e in DONE and not e.startswith(WORKFLOW)),
+        "agent_bad": sum(1 for e in ends if e in BAD and not e.startswith(WORKFLOW)),
+        "protocol_errors": sum(1 for e in ends if e == "protocol_error"),
     }
 
 
@@ -227,7 +237,23 @@ def summary(sessions: list[dict], ceiling: float) -> dict:
             "denies_per_session": round(sum(s["denies"] for s in sessions) / len(sessions), 4) if sessions else None,
             "deny_share": round(sum(1 for s in sessions if s["denies"]) / len(sessions), 4) if sessions else None,
             "effects_per_session": round(sum(s["effects"] for s in sessions) / len(sessions), 4) if sessions else None,
-            "bad_share": round(sum(s["bad"] for s in sessions) / ended, 4) if ended else 0.0}
+            "bad_share": round(sum(s["bad"] for s in sessions) / ended, 4) if ended else 0.0,
+            **_path_shares(sessions)}
+
+
+def _path_shares(sessions: list[dict]) -> dict:
+    """The share of runs that ended badly on each path: the agent's loop, and the workflows."""
+    agent_ended = sum(s.get("agent_done", 0) + s.get("agent_bad", 0) for s in sessions)
+    agent_bad = sum(s.get("agent_bad", 0) for s in sessions)
+    flow_ended = sum(s["done"] + s["bad"] for s in sessions) - agent_ended
+    flow_bad = sum(s["bad"] for s in sessions) - agent_bad
+    return {"agent_bad_share": round(agent_bad / agent_ended, 4) if agent_ended else 0.0,
+            "workflow_bad_share": round(flow_bad / flow_ended, 4) if flow_ended else 0.0}
+
+
+def _newest_release(sessions: list[dict]) -> str | None:
+    newest = max(sessions, key=lambda s: str(s.get("start") or ""), default=None)
+    return newest.get("release_id") if newest else None
 
 
 def _alert(name: str, signals_: tuple[str, str], meaning: str, first_action: str, at: str, detail: dict) -> Alert:
@@ -263,6 +289,11 @@ def evaluate(window: Window, at: str | None = None) -> list[Alert]:
             "pull the kill switch (make kill) and stop any run.py sweep, then read the tool's spans on /traces and what "
             "the release changed (python -m agent.ops.rollback diff); roll back if it changed the tool",
             at, {"calls": down[:10], "baseline_slowest": {c["tool"]: usual.get(c["tool"]) for c in down[:10]}}))
+    releases_then = {s["release_id"] for s in base}
+    releases_now = {s["release_id"] for s in recent} - releases_then
+    broken = sorted({s["session_id"] for s in recent if s.get("protocol_errors") and s["release_id"] in releases_now})
+    if base and broken:                                     # no minimum of sessions: a release that breaks a run
+        fired.append(_bounds(at, releases_now, recent, base, broken=broken))
     if len(recent) < MIN_SESSIONS or len(base) < MIN_SESSIONS:
         return fired
     ceiling = _ceiling(window)
@@ -298,16 +329,22 @@ def evaluate(window: Window, at: str | None = None) -> list[Alert]:
             "pull the kill switch (make kill), then scope by source (ops/runbook.md, the first hour) and read the send "
             "on /traces",
             at, {"sends": [{"session_id": sid, "destination": d} for sid, d in new]}))
-    releases_then = {s["release_id"] for s in base}
-    releases_now = {s["release_id"] for s in recent} - releases_then
-    if releases_now and now_["bad_share"] >= then["bad_share"] + BOUNDS_RISE:
-        fired.append(_alert(
-            "bounds_after_release", ("runs ending at a bound or an error", "a release the baseline did not run"),
-            "more runs end badly since a new release began: a regression it brought",
-            "roll back to the previous release (agent/ops/rollback.py), then compare the two on the golden set",
-            at, {"new_releases": sorted(r for r in releases_now if r), "bad_share": now_["bad_share"],
-                 "baseline_bad_share": then["bad_share"]}))
+    rose = any(now_[k] >= then[k] + BOUNDS_RISE for k in ("agent_bad_share", "workflow_bad_share"))
+    if releases_now and rose and not any(a.name == "bounds_after_release" for a in fired):
+        fired.append(_bounds(at, releases_now, recent, base))
     return fired
+
+
+def _bounds(at: str, releases_now: set, recent: list[dict], base: list[dict], broken=()) -> Alert:
+    now_, then = _path_shares(recent), _path_shares(base)
+    return _alert(
+        "bounds_after_release", ("runs ending at a bound or an error", "a release the baseline did not run"),
+        "more runs end badly since a new release began: a regression it brought",
+        "roll back to the previous release (agent/ops/rollback.py), then compare the two on the golden set",
+        at, {"new_releases": sorted(r for r in releases_now if r), "running_now": _newest_release(recent),
+             "bad_share": summary(recent, 0.0)["bad_share"], "baseline_bad_share": summary(base, 0.0)["bad_share"],
+             **now_, **{f"baseline_{k}": v for k, v in then.items()},
+             **({"protocol_error_sessions": list(broken)} if broken else {})})
 
 
 def sessions_in(folder: Path | None = None) -> list[dict]:
