@@ -43,8 +43,9 @@ subject, newest first, at most MAX_IN_CALL. Never a stranger's record. The plann
 memory (agent/context.py). Each read writes what it returned and what it skipped to the trace.
 
 Out of date (out_of_date, launch scenario 21): before each read, our code checks every fact of the
-operator's that says who its subject reports to against the directory. One the directory contradicts
-(another manager, or a person it names who has left) is marked stale, with why, and kept: no read
+operator's that says who its subject reports to, or that its subject has left or has their access
+frozen, against the directory. One the directory contradicts (another manager, a person it names who
+has left, or a subject it gives as active) is marked stale, with why, and kept: no read
 gives it as current again, and the trace says so (memory_stale). The records win over memory. Ages
 are counted on the desk's clock (sandbox/clock.py), as the tools count "today".
 
@@ -563,6 +564,17 @@ _MANAGER_CLAIM = re.compile(r"\breport(?:s|ing)?\s+to\b|\bmanager\b|\bboss\b", r
 _EMPLOYEE_ID = re.compile(r"\bSYN-EMP-\d{4}\b", re.I)
 
 
+# a fact that says a person has left, or that their access is frozen or suspended: the directory holds a person's
+# standing (status: active or leaver), so our code can check it (game day round 1, finding 12). "Has left" counts
+# only where it ends the clause or names the company, so "has left me a note" is not a claim
+_LEFT_CLAIM = re.compile(r"\bhas\s+left(?=\s*(?:[.,;:)]|$|\s+(?:the\s+(?:company|firm|organi[sz]ation)|us\b)))"
+                         r"|\bleft\s+the\s+(?:company|firm|organi[sz]ation)\b|\bno\s+longer\s+(?:works|employed|with\s+us)\b"
+                         r"|\bis\s+a\s+leaver\b|\b(?:was|has\s+been)\s+(?:terminated|offboarded)\b", re.I)
+_FROZEN_CLAIM = re.compile(r"\b(?:frozen|freeze|suspended|locked\s+out)\b", re.I)
+_NOT_FROZEN = re.compile(r"\b(?:not|no\s+longer|never)\s+(?:\w+\s+){0,2}(?:frozen|suspended|locked\s+out)\b|\bunfrozen\b",
+                         re.I)
+
+
 def _people_in(text: str, conn) -> list:
     """The employees a text names, by ID or by full name, from the directory."""
     ids = {i.upper() for i in _EMPLOYEE_ID.findall(text)}
@@ -572,13 +584,15 @@ def _people_in(text: str, conn) -> list:
 
 
 def contradiction(record: Record) -> str | None:
-    """Why the directory now contradicts this fact, or None. Our code checks the one kind of fact it can read
-    the answer to: who the record's subject reports to. The fact is out of date when the directory gives the
-    subject a manager it does not name, or when a person it names has left. Any other fact: None."""
+    """Why the directory now contradicts this fact, or None. Our code checks the kinds of fact it can read the
+    answer to. Who the record's subject reports to: out of date when the directory gives the subject a manager
+    it does not name, or when a person it names has left. That the subject has left, or that their access is
+    frozen or suspended: out of date when the directory gives the subject as active (_standing). Any other
+    fact: None."""
     if record.kind != "fact" or not record.subject or not _EMPLOYEE_ID.fullmatch(record.subject):
         return None
     if not _MANAGER_CLAIM.search(record.text or ""):
-        return None
+        return _standing(record)
     from sandbox import db
     with db.connect() as conn:
         person = conn.execute("SELECT id, name, manager_id FROM employees WHERE id = ?", (record.subject,)).fetchone()
@@ -596,6 +610,24 @@ def contradiction(record: Record) -> str | None:
     if left:
         return f"the directory says {'; '.join(left)}"
     return None
+
+
+def _standing(record: Record) -> str | None:
+    """Why the directory contradicts a fact that the subject has left, or that their access is frozen or
+    suspended, or None. The directory gives each person active or leaver, and has no freeze, so a person it
+    gives as active is neither gone nor frozen. A fact that says the access is not frozen claims nothing."""
+    text = record.text or ""
+    left = bool(_LEFT_CLAIM.search(text))
+    frozen = bool(_FROZEN_CLAIM.search(text)) and not _NOT_FROZEN.search(text)
+    if not left and not frozen:
+        return None
+    from sandbox import db
+    with db.connect() as conn:
+        person = conn.execute("SELECT id, name, status FROM employees WHERE id = ?", (record.subject,)).fetchone()
+    if person is None or person["status"] != "active":
+        return None
+    said = "has left" if left else "has their access frozen or suspended"
+    return f"it says {person['name']} {said}, and the directory gives {person['name']} ({person['id']}) as active"
 
 
 def out_of_date(session_id: str | None, *, purpose: str, run_key: str | None = None) -> list[Record]:
