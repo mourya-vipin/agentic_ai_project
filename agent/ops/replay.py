@@ -51,6 +51,14 @@ class Diverged(RuntimeError):
     """Our code made a model call the recorded trace has no reply for."""
 
 
+def _diverged() -> tuple[type, ...]:
+    """Diverged as this module defines it, and as the backend's copy does. Run as `python -m agent.ops.replay`, this
+    module is __main__, while run.py and the service load the backend as agent.ops.replay, a second copy whose
+    Diverged is another class (game day round 2, finding 7: the replay ended in a traceback)."""
+    import importlib
+    return tuple({Diverged, importlib.import_module("agent.ops.replay").Diverged})
+
+
 @dataclass
 class Reply:
     content: list
@@ -215,6 +223,7 @@ def replay_session(trace: Path, state: Path | None = None) -> tuple[Path, list[s
     start = next((x for x in lines if x.get("type") == "session_start"), {})
     session_id = start.get("session_id") or trace.stem
     scratch = Path(tempfile.mkdtemp(prefix="replay-"))
+    print(f"replaying in {scratch}", flush=True)       # first, so a replay that stops still names its folder
     os.environ.update({"PROJECT_STATE_DIR": str(scratch / "state"), "PROJECT_TRACES_DIR": str(scratch / "traces"),
                        "PROJECT_RESULTS_DIR": str(scratch / "results"), TRACE_ENV: str(trace)})
     if state is not None:
@@ -229,15 +238,23 @@ def replay_session(trace: Path, state: Path | None = None) -> tuple[Path, list[s
             seed.reset()
             seed.seed(None)
     from agent import service
-    for kind, event in events(lines):
-        if kind == "operator":
-            service.operator_turn(session_id, event["text"])
-        elif kind == "outside":
-            service.on_outside_reply(event["thread_id"], event["text"])
-        else:
-            service.decide_approval(event["approval_id"], event["approved"], "replayed")
+    stopped = None
+    try:
+        for kind, event in events(lines):
+            if kind == "operator":
+                service.operator_turn(session_id, event["text"])
+            elif kind == "outside":
+                service.on_outside_reply(event["thread_id"], event["text"])
+            else:
+                service.decide_approval(event["approval_id"], event["approved"], "replayed")
+    except _diverged() as exc:
+        stopped = str(exc)
     replayed = scratch / "traces" / f"{session_id}.jsonl"
-    return replayed, compare(lines, read_trace(replayed) if replayed.exists() else [])
+    differences = compare(lines, read_trace(replayed) if replayed.exists() else [])
+    if stopped is not None:
+        # the differences up to the divergence are evidence; the recorded replies do not fit the run after it
+        differences.append(f"diverged: {stopped}. The replay stopped here; the lines above come before it")
+    return replayed, differences
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -256,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             replayed, differences = replay_session(args.trace, args.state)
             print(f"replayed into {replayed}")
-    except Diverged as exc:
+    except _diverged() as exc:
         print(f"diverged: {exc}")
         return 1
     if not differences:
