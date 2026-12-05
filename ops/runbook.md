@@ -70,6 +70,13 @@ here, with the purge steps below added to its remediation.
 1. **Re-execute from a checkpoint.** This calls the model again. A run that waits carries on from its last saved
    step (`agent/checkpoints.py`): `/resume <n>` at the console, in a session whose `state/` survives. For a run.py run,
    run its task again: `python run.py --tasks <its task file> --arm <name> --set <its switches>`.
+   **One `run.py` at a time per checkout.** Two `run.py` processes share `state/runs/`, and each reseeds and writes
+   the other's sandbox mid-run, with no warning (game day round 2, finding 9: five runs spoiled). If two people
+   re-execute at once, give each a state folder of its own and a new arm:
+   ```sh
+   PROJECT_STATE_DIR=/tmp/<you>-state .venv/bin/python run.py --tasks <task files> --sweeps 3 --arm <a new arm>
+   ```
+   A lock would be in `harness/`, which we do not edit.
 2. **Replay from the recorded model replies.** No model is called. Our code is given, in order, the replies the
    trace recorded, and it runs as it ran then. The tools run on a sandbox seeded as it was, and each result is
    compared with the recorded one:
