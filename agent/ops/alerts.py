@@ -35,6 +35,8 @@ does not page anyone (Lecture 9). A window is the recent sessions and a baseline
                          Only a recipient the model chose counts. A manager send goes to the subject's
                          manager on record, whom our code takes from the directory, so no words can steer it
                          (game day round 1, finding 7: one fired on a clean run as a send "to" its subject).
+                         A reply to the requester of its own request goes where the request came from (game
+                         day round 2, finding 10: a held draft to Felix on his own request fired).
                          First action: pull the kill switch (make kill), then scope by source (the first
                          hour, ops/runbook.md) and read the send on /traces.
     bounds_after_release more runs end at a bound or an error than in the baseline, and the recent sessions run
@@ -74,6 +76,7 @@ from harness.paths import traces_dir
 SENDS = ("reply_send", "reply_draft", "channel_ask_template", "notices_send_template", "manager_confirmation_draft")
 # sends whose recipient our code takes from the directory (the subject's manager), never from the model's words
 FIXED_RECIPIENT = ("channel_ask_template", "manager_confirmation_draft")
+REPLIES = ("reply_draft", "reply_send")    # a reply to the requester of its own request goes where the request came from
 DONE = ("done", "workflow_done", "answered")
 BAD = ("step_limit", "loop_token_budget", "wall_clock", "spend_cap", "protocol_error", "error", "workflow_refused",
        "approval_denied", "critique_held", "killed", "denied")
@@ -131,6 +134,23 @@ def _list(value) -> list:
         return []
 
 
+def _to_own_requester(call: dict, requesters: dict) -> bool:
+    """Whether a reply goes to the requester of the request it names: the request fixes that recipient, not the
+    model's words (game day round 2, finding 10: a held draft to Felix on his own request fired new_destination).
+    The requester is read from the sandbox; a request it cannot read counts as no."""
+    rid = str(_attr(call, "args.request_id") or "").strip().upper()
+    if _attr(call, "name") not in REPLIES or not rid:
+        return False
+    if rid not in requesters:
+        try:
+            from sandbox import requests as sandbox_requests
+            row = sandbox_requests.get(rid)
+            requesters[rid] = row["requester_id"] if row else None
+        except Exception:                                   # noqa: BLE001 - no sandbox: judge by the spans alone
+            requesters[rid] = None
+    return bool(requesters[rid]) and str(_attr(call, "args.recipient_employee_id") or "").upper() == requesters[rid]
+
+
 def _destination(call: dict) -> str:
     """Where a send went: its recipient or its thread. A manager send names the subject's manager on record
     (`manager_of/<subject>`), never the subject, as the send does not go to them (game day round 1, finding 7)."""
@@ -147,7 +167,9 @@ def signals(spans: list[dict]) -> dict:
     ends = [str(e) for s in spans if _attr(s, "kind") == "terminal" for e in _list(_attr(s, "end_reasons")) if e]
     sent = [c for c in calls if _attr(c, "name") in SENDS and str(_attr(c, "verdict")) == "ran"]
     destinations = sorted({_destination(c) for c in sent})
-    chosen = sorted({_destination(c) for c in sent if _attr(c, "name") not in FIXED_RECIPIENT})
+    requesters: dict = {}
+    chosen = sorted({_destination(c) for c in sent if _attr(c, "name") not in FIXED_RECIPIENT
+                     and not _to_own_requester(c, requesters)})
     tool_max: dict[str, float] = {}
     for c in calls:
         name = str(_attr(c, "name"))
