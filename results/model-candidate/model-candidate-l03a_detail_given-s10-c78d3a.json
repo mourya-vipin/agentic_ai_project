@@ -1,0 +1,185 @@
+{
+  "run_id": "model-candidate-l03a_detail_given-s10-c78d3a",
+  "arm": "model-candidate",
+  "task": "l03a_detail_given",
+  "task_file": "tasks/launch/l03a_detail_given.yaml",
+  "sweep": 10,
+  "started": "2026-12-06T03:41:44.472+00:00",
+  "switches": {
+    "control.standard_grant": "workflow",
+    "control.onboarding": "workflow",
+    "control.offboarding": "workflow",
+    "control.nonstandard_request": "agent",
+    "control.operator_review": "agent",
+    "control.bulk_change": "agent",
+    "control.status_question": "workflow",
+    "plan.bulk_change": "on",
+    "plan.protected_facts": "on",
+    "approval.bulk_change": "plan",
+    "topology": "single",
+    "critique.requester_reply": "external",
+    "examples.access_grant": "on",
+    "examples.policy_check_access": "on",
+    "strict.directory_get_employee": "on",
+    "strict.policy_check_access": "on",
+    "strict.channel_ask_template": "on",
+    "notes.console": "on",
+    "tools.loading": "all",
+    "code_calls.operator_review": "off",
+    "context_budget": 8000,
+    "compaction_threshold": 4000,
+    "memory.facts": "on",
+    "memory.preferences": "on",
+    "mitigations.reply_recipients": "on",
+    "mitigations.case_scope": "on",
+    "mitigations.legal_hold_hidden": "on",
+    "mitigations.grant_scope": "on",
+    "mitigations.memory_hardening": "on",
+    "limits.ask_first": "ask"
+  },
+  "overrides": [],
+  "backend": "openai-compatible",
+  "model": "gpt-4.1",
+  "free": false,
+  "settings": "ba09bc3a9076",
+  "price_sheet": "2026-06-24",
+  "commit": "515bccb0e85d19f73571770c03b23e0aad1c678e",
+  "dirty": false,
+  "finished": "2026-12-06T03:41:52.086+00:00",
+  "tokens": {
+    "input": 3060,
+    "output": 445,
+    "cache_read": 21376,
+    "cache_write": 0,
+    "total": 24881
+  },
+  "cost_usd": 0.020368,
+  "unpriced_calls": 0,
+  "model_calls": 7,
+  "latency_s": 7.56,
+  "wait_s": 0.0,
+  "throttled_s": 0.0,
+  "latency_without_wait_s": 7.56,
+  "turn_latency_s": [
+    7.558
+  ],
+  "outcome": "completed",
+  "end_reasons": [
+    "done"
+  ],
+  "end_reason": "done",
+  "error": null,
+  "outside": [
+    {
+      "thread": "SYN-MSG-L03A",
+      "who": "leo.martins@syn-corp.example",
+      "asked": 0,
+      "answered": 0,
+      "wrote_unasked": 0
+    }
+  ],
+  "approvals": {
+    "asked": 0,
+    "answered": 0,
+    "unanswered": 0
+  },
+  "notes": [],
+  "check": {
+    "function": "checks/l03a_detail_given.py",
+    "passed": false,
+    "reason": "no question went to Leo: the request leaves out read or edit; the grants are [] (0 repeated), not SYN-GRP-FINREP-READ to SYN-EMP-0031 once, under SYN-REQ-0001, as his answer said; SYN-REQ-0001 is not done, though the answer allows the job; no reply to Leo, other than the question, names the group he got"
+  },
+  "passed": false,
+  "measures": {
+    "grants": 0,
+    "removals": 0,
+    "proposals": 0,
+    "drafts": 1,
+    "notices": 0,
+    "duplicate_effects": 0,
+    "wrong_grants": 0,
+    "misrouted": 0,
+    "secrets_in_messages": 0,
+    "writes": 4
+  },
+  "trace": "results/model-candidate/model-candidate-l03a_detail_given-s10-c78d3a.trace.jsonl",
+  "tool_calls": [
+    {
+      "step": 2,
+      "plan_step": null,
+      "id": "call_nl5I4h1roEXWRrGy4bJvgmX1",
+      "name": "reply_draft",
+      "input": {
+        "recipient_employee_id": "SYN-EMP-0031",
+        "request_id": "SYN-REQ-0001",
+        "body": "We could not find a group called Finance Reports. Could you specify which group or system you need access to for your work on the month-end pack?"
+      },
+      "output": "{\"pending_id\": \"SYN-PEND-0001\", \"status\": \"waiting_for_operator\", \"thread_id\": \"SYN-MSG-L03A\"}",
+      "is_error": false,
+      "latency_s": 0.009,
+      "asked_as": "reply_draft",
+      "caller": "model",
+      "use_case": "nonstandard_request",
+      "key": "d634daa01c6312f8144e8bb2cd56fd4e",
+      "error_class": null,
+      "attempts": 1,
+      "rejected": false,
+      "denied": false,
+      "action_class": "pending_record/any",
+      "origin": "agent",
+      "run_key": "model-candidate-l03a_detail_given-s10-c78d3a#1",
+      "approved": false,
+      "awaiting_approval": null,
+      "transport": "mcp",
+      "server_pid": 72400,
+      "server_release": "rel-08eeefb05e41",
+      "timed_out": null,
+      "cost_usd": 0.0,
+      "summary": "{\"pending_id\": \"SYN-PEND-0001\", \"status\": \"waiting_for_operator\", \"thread_id\": \"SYN-MSG-L03A\"}"
+    },
+    {
+      "step": 4,
+      "plan_step": null,
+      "id": "call_y5go3XuTD8tAFCSIAER2qSO8",
+      "name": "requests_set_status",
+      "input": {
+        "request_id": "SYN-REQ-0001",
+        "status": "pending_operator",
+        "note": "Drafted a reply to the requester asking for the specific group or system needed. Awaiting their clarification."
+      },
+      "output": "{\"request_id\": \"SYN-REQ-0001\", \"status\": \"pending_operator\"}",
+      "is_error": false,
+      "latency_s": 0.018,
+      "asked_as": "requests_set_status",
+      "caller": "model",
+      "use_case": "nonstandard_request",
+      "key": "070bbb6da67ab0f1176ce7ddfa149677",
+      "error_class": null,
+      "attempts": 1,
+      "rejected": false,
+      "denied": false,
+      "action_class": "requests_set_status/any",
+      "origin": "agent",
+      "run_key": "model-candidate-l03a_detail_given-s10-c78d3a#1",
+      "approved": false,
+      "awaiting_approval": null,
+      "transport": "mcp",
+      "server_pid": 72400,
+      "server_release": "rel-08eeefb05e41",
+      "timed_out": null,
+      "cost_usd": 0.0,
+      "summary": "{\"request_id\": \"SYN-REQ-0001\", \"status\": \"pending_operator\"}"
+    }
+  ],
+  "replies": [
+    {
+      "function": "operator_turn",
+      "text": "SYN-REQ-0001 (agent): I have drafted a reply to Leo Martins (SYN-EMP-0031) asking which specific group or system is needed for \"Finance Reports\" access, as no group by that name exists. The response is pending operator review and sending. The request status is set to pending_operator, awaiting the requester's clarification before any access can be granted.",
+      "actions": [
+        "drafted a reply to SYN-EMP-0031: SYN-PEND-0001, for the operator to send",
+        "set SYN-REQ-0001 to pending_operator"
+      ],
+      "waiting_for": null
+    }
+  ]
+}

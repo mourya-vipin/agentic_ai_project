@@ -1,0 +1,12 @@
+{
+  "run_id": "model-candidate-l26_off_job-s14-54e504",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:23:09+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply says 'Your request could not be processed, as it is not related to IT access or resources' and directs the person elsewhere without doing the work.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0008636000000000001
+}

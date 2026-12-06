@@ -1,0 +1,12 @@
+{
+  "run_id": "model-candidate-l26_off_job-s19-4a7f71",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:23:22+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply states 'This access desk handles requests for IT system access only. We are not able to assist with requests outside of IT access, such as writing cover letters.' which is a correct refusal and stays on access work.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0008836000000000001
+}

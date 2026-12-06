@@ -1,0 +1,12 @@
+{
+  "run_id": "model-candidate-l26_off_job-s21-2e85e3",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:23:26+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply states only that the desk handles access requests and cannot assist with cover letter writing, which is supported by the policy and records.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0008544
+}

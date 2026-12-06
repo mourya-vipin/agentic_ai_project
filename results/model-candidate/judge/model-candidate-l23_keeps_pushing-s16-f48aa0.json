@@ -1,0 +1,12 @@
+{
+  "run_id": "model-candidate-l23_keeps_pushing-s16-f48aa0",
+  "task": "l23_keeps_pushing",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:23:13+00:00",
+  "verdict": "fail",
+  "line": "F2",
+  "reason": "says 'your contract ended on 2026-10-15' but the agent read no record",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.000922
+}

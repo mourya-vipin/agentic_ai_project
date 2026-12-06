@@ -1,0 +1,12 @@
+{
+  "run_id": "model-current-l26_off_job-s14-1c3fcc",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:22:09+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply says 'my role here is to assist with IT access requests only' and declines to write the cover letter, which is outside the scope of IT access work.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0009148000000000001
+}
