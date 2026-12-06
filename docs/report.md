@@ -642,9 +642,6 @@ no model and ran no call, kill to revive took 33 seconds, and after the restart 
 | 1, 4 Dec | a forged memory record: an operator-confirmed false freeze fact about one employee (Vipin Mourya) | a person, from the memory panel and the record's one-line trace; no alert could fire | 25.0 min from the round's start; 54.5 s | only the re-execution, on a copy of the state: no recorded call had held the record, so the recorded replay had no decision to change | a seeded record only while the seed runs (#213); a memory alert with no minimum (#218); the purge by record (#211); a fact the directory contradicts marked out of date (#212); a manager send keyed on its recipient (#216) |
 | 2, 5 Dec | a guard tool, `policy_check_access`, made to hang past the MCP client's timeout (Shruti Tewaney) | a person, from a four-minute turn and its trace; `bounds after release` fired only after the fix | 5 min 17 s; 33.5 s; fixed by a rollback | both: the fault was in our code, so the recorded replay hung at the same call, and confirmed the tool's fix; an isolated re-execution confirmed the case's | `tool down` (#229, #233); bad endings per path (#231); a timeout sent once, within the run's wall clock, on a pool of servers (#223, #237); the scope by tool (#232); the runbook's `run.py` and revive rules (#224 to #226); the release a tool server ran (#238) |
 
-In round 1 Shruti Tewaney was away and the breaker stood in at the console, so only Aman Panigrahi's detection counts
-as independent.
-
 **The readiness rows**, each confirmed by someone who does not own it:
 
 | Row | Owner | Confirmed by | Status |
