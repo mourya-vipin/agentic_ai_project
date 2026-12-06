@@ -160,7 +160,10 @@ def rollback(to: str | None = None, *, root: Path = ROOT, who: str = "operator",
 
 def spans_by_release(folder: Path | None = None, since: str | None = None) -> dict[str, int]:
     """The drill's query: how many spans each release wrote, in the app's spans (traces/) or the folder given,
-    since an ISO time if one is given. After a rollback and a restart, the new spans carry the earlier release."""
+    since an ISO time if one is given. After a rollback and a restart, the new spans carry the earlier release.
+    A tool call whose server had loaded another release than its turn's (tool_release_id, from the server since
+    #223) counts under "<turn release> mixed with <server release>": a run that crossed a rollback, or an app
+    not yet restarted after one, ran the two codes under one label (game day round 2, finding 15)."""
     from agent.ops import telemetry
     from harness.paths import traces_dir
     counts: dict[str, int] = {}
@@ -168,7 +171,11 @@ def spans_by_release(folder: Path | None = None, since: str | None = None) -> di
         for span in telemetry.read(path):
             if since and str(span.get("start") or "") < since:
                 continue
-            rid = (span.get("attributes") or {}).get("release_id") or "none"
+            attrs = span.get("attributes") or {}
+            rid = attrs.get("release_id") or "none"
+            served = attrs.get("tool_release_id")
+            if served and served != rid:
+                rid = f"{rid} mixed with {served}"
             counts[rid] = counts.get(rid, 0) + 1
     return dict(sorted(counts.items()))
 
