@@ -16,7 +16,10 @@ Before every model call, in this order: the step limit, the token budget (tokens
 since this loop started, from the metered client), the wall clock. Each tool call of
 the model's gets only what is left of the wall clock (CallContext.deadline; the
 registry caps the MCP call's timeout at it), so a hung call cannot run the turn past
-its bound, and the next check ends it. The first one reached ends the loop with its own reason; the model's retries after an error count
+its bound, and the next check ends it. Each model call gets the same: what is left of
+the wall clock is its request timeout, and it is not sent again (model_call; the
+model-change arms: one model call hung for 600 s, the vendor client's default, and a
+120 s turn ran for 614 s). A model call that times out ends the turn with wall_clock. The first one reached ends the loop with its own reason; the model's retries after an error count
 as steps like any other. The loop ends early when a tool result carries an end
 reason (critique_held), or on the second protocol error in the loop.
 
@@ -79,6 +82,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import date
@@ -314,7 +318,15 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
                        exc.operator_text() + (f" Last said: {text}" if text else ""))
 
         step += 1
-        response = model_call(client, built, session_id=session_id, purpose=use_case, run_key=run_key)
+        try:
+            response = model_call(client, built, session_id=session_id, purpose=use_case, run_key=run_key,
+                                  deadline=deadline)
+        except ModelTimeout as exc:
+            trace.event("model_timeout", run_key=run_key, request_id=request_id, step=step,
+                        timeout_s=round(exc.timeout_s, 1))
+            return end(bounds.WALL_CLOCK, f"the model call of step {step} had {exc.timeout_s:.1f}s left of "
+                                          f"{bound.wall_clock_s:g}s and did not answer in it",
+                       _stopped("the time limit", text, actions))
         trace.model_call(step, response, purpose=use_case, request_id=request_id, run_key=run_key,
                          content=response.content)
         text = response.text or text
@@ -572,13 +584,77 @@ def _put_result(messages: list[dict], call_id: str, result) -> None:
             return
 
 
-def model_call(client, built: context.Assembled, *, session_id: str, purpose: str | None, run_key: str | None = None):
+class ModelTimeout(Exception):
+    """A model call that did not answer in what was left of the turn's wall clock (or had nothing left)."""
+
+    def __init__(self, timeout_s: float):
+        super().__init__(f"no answer from the model in {timeout_s:.1f}s")
+        self.timeout_s = timeout_s
+
+
+_call_timeout = threading.local()    # this thread's model-call timeout, in seconds, or None for the client's own
+
+
+class _TimedClient:
+    """Stands in for a vendor SDK client (openai.OpenAI, anthropic.Anthropic) inside a harness backend. Each
+    request made on this thread inside model_call(deadline=...) goes out with what is left of the turn as its
+    timeout and no SDK retry, so it is never sent again; any other request goes out as before. We do not edit
+    harness/backends.py, which builds the client with no timeout (the SDK's default of 600 s)."""
+
+    def __init__(self, raw):
+        self._raw = raw
+
+    def __getattr__(self, name):
+        left = getattr(_call_timeout, "seconds", None)
+        target = self._raw if left is None else self._raw.with_options(timeout=left, max_retries=0)
+        return getattr(target, name)
+
+
+def _timed(client) -> bool:
+    """Puts _TimedClient around the backend's vendor client once; whether the backend has one (a scripted
+    model has none and needs no timeout)."""
+    backend = getattr(client, "backend", None)
+    raw = getattr(backend, "client", None)
+    if isinstance(raw, _TimedClient):
+        return True
+    if raw is None or not callable(getattr(raw, "with_options", None)):
+        return False
+    backend.client = _TimedClient(raw)
+    return True
+
+
+def _is_timeout(exc: Exception) -> bool:
+    """A vendor SDK's timeout (openai.APITimeoutError, anthropic.APITimeoutError) or Python's own."""
+    return isinstance(exc, TimeoutError) or "Timeout" in type(exc).__name__
+
+
+def model_call(client, built: context.Assembled, *, session_id: str, purpose: str | None, run_key: str | None = None,
+               deadline: float | None = None):
     """One model call, as a model_call span (agent/ops/telemetry.py), charged to the session's
     spend (agent/spend.py) once it is made. The router's calls go through it too. The caller
-    checks the cap first (spend.ensure) and writes the call to the trace."""
+    checks the cap first (spend.ensure) and writes the call to the trace.
+    With a deadline (a time.time() value; the loop's wall clock), the call gets only what is left of it as its
+    request timeout and is not sent again; ModelTimeout when it does not answer in it, or when nothing is left
+    (then the call is not sent)."""
+    left = None if deadline is None else deadline - time.time()
+    if left is not None and left <= 0:
+        raise ModelTimeout(0.0)
     with telemetry.step("model_call", purpose=purpose, run_key=run_key, tools_offered=len(built.tools or []),
                         tokens_estimated=built.tokens) as span:
-        response = client.create(system=built.system, messages=built.messages, tools=built.tools)
+        capped = left is not None and _timed(client)
+        if capped:
+            _call_timeout.seconds = left
+            span.set(timeout_s=round(left, 1))
+        try:
+            response = client.create(system=built.system, messages=built.messages, tools=built.tools)
+        except Exception as exc:
+            if capped and _is_timeout(exc):
+                span.set(timed_out=True)
+                raise ModelTimeout(left) from exc
+            raise
+        finally:
+            if capped:
+                _call_timeout.seconds = None
         span.set(model=response.model, tokens_in=response.usage.prompt_tokens, tokens_out=response.usage.output_tokens,
                  cost_usd=response.cost_usd, stop_reason=response.stop_reason, text=response.text or "",
                  tool_calls=[c.name for c in response.tool_calls])
