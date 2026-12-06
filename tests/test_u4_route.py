@@ -102,3 +102,84 @@ class TheStatus(TaskRunTest):
     def test_a_turn_that_sets_the_status_is_not_told(self):
         self.run_on("launch/l12a_lands_then_timeout", "GrantsForGrace")
         self.assertEqual(self.of("status_missing"), [])
+
+
+class TheSecondSmokeRun(ScratchTest):
+    """From Shruti Tewaney's smoke run at 9559a6a: l03b and l21 drafted a question to the requester, so it never went
+    out (and l21's was the manager's to answer); l12b set its request done after grants that all failed; l03a sent its
+    last reply where the target kept the earlier question."""
+
+    def load(self, *inputs):
+        channel.reset()
+        with channel.seeding():
+            seed.reset()
+            seed.seed({"inputs": list(inputs)})
+
+    def draft(self, to, body, tool="reply_draft"):
+        from agent.loop import question_route
+        return question_route(U4, tool, {"recipient_employee_id": to, "request_id": REQ, "body": body}, REQ)
+
+    def test_a_drafted_question_where_the_detail_is_missing_goes_with_reply_send(self):
+        self.load(VAGUE)
+        note, event = self.draft(LEO, "SYNTHETIC. Do you need read or edit access?")
+        self.assertEqual(event, "ask_with_send")
+        self.assertIn("ask with reply_send", note)
+        self.assertIsNone(self.draft(LEO, "SYNTHETIC. Do you need read or edit access?", tool="reply_send"))
+        self.assertIsNone(self.draft(LEO, "SYNTHETIC. Your request is with the operator."))     # asks nothing
+
+    def test_a_question_to_the_requester_where_the_manager_knows_is_not_asked(self):
+        self.load(NAMED)
+        for tool in ("reply_draft", "reply_send"):
+            with self.subTest(tool=tool):
+                note, event = self.draft(FELIX, "SYNTHETIC. Which Salesforce group do you want?", tool=tool)
+                self.assertEqual(event, "ask_not_the_requester")
+                self.assertIn("Ines Duarte, SYN-EMP-0005", note)
+        self.assertIsNone(self.draft("SYN-EMP-0005", "SYNTHETIC. Does Felix need it?"))        # not the requester
+
+    def test_once_the_run_has_written_anything_the_draft_runs(self):
+        from agent import checkpoints
+        from agent.loop import question_route
+        self.load(VAGUE)
+        checkpoints.record_completed("s-test#1", "k-grant", tool="access_grant",
+                                     args={"employee_id": LEO, "group_id": READ, "request_id": REQ}, result={})
+        args = {"recipient_employee_id": LEO, "request_id": REQ, "body": "SYNTHETIC. Anything else you need?"}
+        self.assertIsNone(question_route(U4, "reply_draft", args, REQ, run_key="s-test#1"))
+
+    def test_done_after_every_write_failed_is_not_set(self):
+        from agent.loop import not_done
+        args = {"request_id": REQ, "status": "done"}
+        note, event = not_done(U4, "requests_set_status", args, None, set(), {REQ: {"access_grant"}})
+        self.assertEqual(event, "not_done")
+        self.assertIn("pending_operator", note)
+        self.assertIsNone(not_done(U4, "requests_set_status", args, None, {REQ}, {REQ: {"access_grant"}}))
+        self.assertIsNone(not_done(U4, "requests_set_status", {**args, "status": "pending_operator"}, None, set(),
+                                   {REQ: {"access_grant"}}))
+
+    def test_a_send_kept_as_an_earlier_different_message_is_not_a_reply(self):
+        from agent.loop import _kept_as_earlier
+        self.load(VAGUE)
+        sent = notices.send_text("SYN-MSG-R01", "SYNTHETIC. Read or edit?", kind="reply_send", request_id=REQ,
+                                 key="k-q", stamp=db.current_stamp())
+        data = {"status": "already_sent", "message_id": sent["message_id"], "thread_id": "SYN-MSG-R01",
+                "request_id": REQ}
+        kept = _kept_as_earlier("reply_send", {"recipient_employee_id": LEO, "request_id": REQ,
+                                               "body": "SYNTHETIC. You now have readers."}, data)
+        self.assertEqual(kept["message"], sent["message_id"])
+        self.assertIsNone(_kept_as_earlier("reply_send", {"body": "SYNTHETIC. Read or edit?"}, data))   # a repeat
+
+
+class TheSecondSmokeRunEndToEnd(TaskRunTest):
+    def test_l03b_a_drafted_question_is_asked_with_reply_send_and_the_case_passes(self):
+        record = self.run_on("launch/l03b_answer_changes_job", "DraftsTheQuestion")
+        self.assertTrue(record["passed"], record["check"]["reason"])
+        self.assertEqual(len(self.of("ask_with_send")), 1)
+
+    def test_l03a_a_last_reply_kept_as_the_question_is_drafted_and_the_case_passes(self):
+        record = self.run_on("launch/l03a_detail_given", "SendsTheLastReply")
+        self.assertTrue(record["passed"], record["check"]["reason"])
+        self.assertEqual(len(self.of("send_repeated")), 1)
+
+    def test_l12b_done_after_a_failed_grant_is_refused_and_the_case_passes(self):
+        record = self.run_on("launch/l12b_fails_before", "SetsDoneAfterFailure")
+        self.assertTrue(record["passed"], record["check"]["reason"])
+        self.assertEqual(len(self.of("not_done")), 1)

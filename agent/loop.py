@@ -64,6 +64,11 @@ as" a colleague is proposed instead (t04), and a manager confirmation draft for 
 on the channel as a question, unless an operator preference is in memory (manager_route; l19, t09). Each
 refused call gets a note that says what to do, and a line in the trace. A U4 turn that ends with its request
 still new, in the turn that opens the run, is told so, once (NO_STATUS; a status_missing line; l12a).
+From the smoke run at 9559a6a: a question to the requester drafted before the run has done anything goes with
+reply_send when the detail is missing, and to the manager when the request already names a group that needs them
+(question_route; l03b, l21); "done" is refused for a request every write of which failed in the turn (not_done;
+l12b); and a reply_send the target kept as an earlier, different message is not a reply, so the turn is told to
+draft it (REPEATED_SEND; a send_repeated line; l03a).
 
 When a run's last answer says that a message went out ("informed", "sent", "told") and the
 run's journal holds no send, our code adds a line that says no message went out, with what the
@@ -134,6 +139,23 @@ ASK_ON_THE_CHANNEL = ("[from our code] Not run: a manager confirmation draft wai
                       "our code finds the manager in the directory. A draft in its place is only for when the "
                       "operator's preference in memory asks for one.")
 DETAIL_TOOLS = ("access_grant", "access_propose_change", "channel_ask_template", "manager_confirmation_draft")
+ASK_WITH_SEND = ("[from our code] Not run: a draft waits for the operator to send it, so your question would not reach "
+                 "{requester} and the run could not wait for the answer. {request}'s text leaves out which group (read "
+                 "or edit) {requester} needs: ask with reply_send (recipient_employee_id {requester}, request_id "
+                 "{request}), one short question that ends in a question mark; the operator approves it first. Then "
+                 "end your turn.")
+ASK_NOT_THE_REQUESTER = ("[from our code] Not run: {request}'s text already names {group}, which needs {requester}'s "
+                         "manager, so there is nothing to ask {requester}. Ask the manager with channel_ask_template "
+                         "(template manager_confirm, employee_id {requester}, group_id {group}, request_id {request}); "
+                         "our code finds the manager in the directory ({manager}). Then draft the reply, set the request "
+                         "to pending_operator, and end your turn.")
+NOT_DONE = ("[from our code] Not run: every write this run made for {request} failed ({failed}), and none landed, so "
+            "{request} is not done. Set it to pending_operator with a note that says what did not happen, and tell "
+            "the requester that it is not done yet.")
+REPEATED_SEND = ("[from our code] Your reply_send was not sent: {thread} already holds this run's one message under "
+                 "{request} (message {message}), so the target kept that one. The requester has not had your reply. "
+                 "Draft it now with reply_draft (recipient_employee_id {recipient}, request_id {request}) for the "
+                 "operator, and then finish.")
 MANAGER_TOOLS = ("channel_ask_template", "manager_confirmation_draft")
 NO_REPLY = ("[from our code] This run has written no reply to the requester for {request}. The requester does "
             "not read your answer: it goes to the operator. Write the reply now with the tool that your instructions "
@@ -249,6 +271,8 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
     # the thread of a question this turn sent (to a manager, or, approved just before, to the requester)
     told_no_reply = False                           # NO_REPLY is sent at most once a turn
     told_no_status, status_set = False, False       # NO_STATUS, at most once a turn; a status set in this turn
+    landed, failed = set(), {}                       # this turn's writes per request: landed, and failed (by tool)
+    repeated, replied, told_repeat = None, False, False   # a reply_send the target kept as an earlier message
 
     def end(reason: str, detail: str, said: str) -> LoopResult:
         trace.end(reason, detail)
@@ -305,6 +329,14 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
                 checkpoints.save(cp, mode="sync")
             trace.end(bounds.WAITING_REPLY, f"asked on {asked}; the deadline is {wait['deadline']}")
             return LoopResult(response.text, actions, bounds.WAITING_REPLY, step, waiting_for=asked)
+        if not calls and repeated is not None and not replied and not told_repeat:
+            # l03a: after the answer, a reply_send that the target kept as the earlier question; no reply went out
+            told_repeat = True
+            messages.append(response.assistant_message())
+            messages = _with_text(messages, REPEATED_SEND.format(**repeated))
+            trace.event("send_repeated", run_key=run_key, request_id=request_id, step=step,
+                        message_id=repeated["message"])
+            continue
         if not calls and not told_no_reply and _reply_missing(use_case, run_key, request_id):
             # a U4 turn that ends with no reply to the requester: our code says so, once
             told_no_reply = True
@@ -357,7 +389,8 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
             earlier = repeats.see(call.name, call.input, step)
             if earlier is not None:
                 trace.event("repeat_call", step=step, tool=call.name, first_step=earlier["step"], hash=earlier["hash"])
-            routed = u4_route(use_case, name, args, request_id, memory)
+            routed = u4_route(use_case, name, args, request_id, memory, run_key=run_key) \
+                or not_done(use_case, name, args, run_key, landed, failed)
             if routed is not None:
                 # launch scenarios 3, 19 and 21, and t04: who is asked first, and what is proposed, is decided by
                 # our code, not by the prompt alone (u4_route)
@@ -388,6 +421,18 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
                     asked = result.data.get("waiting_for") or result.data.get("thread_id") or asked
             if name in STATUS_TOOLS and not result.is_error:
                 status_set = True
+            rid = str(args.get("request_id") or "").strip().upper()
+            if name in JOB_TOOLS and rid:
+                if result.is_error:
+                    failed.setdefault(rid, set()).add(name)
+                else:
+                    landed.add(rid)
+            if name in REPLY_TOOLS and not result.is_error:
+                kept = _kept_as_earlier(name, args, result.data)
+                if kept is None:
+                    replied = True
+                elif repeated is None:
+                    repeated = kept
             if result.end_reason and ended is None:
                 ended = result.end_reason
             if result.is_error and control.stopped(run_key):
@@ -696,10 +741,115 @@ def manager_route(use_case: str, tool: str, args: dict, request_id: str | None, 
                                       manager=f"{manager['name']} ({manager['id']})"), "ask_on_the_channel")
 
 
-def u4_route(use_case: str, tool: str, args: dict, request_id: str | None, memory=None) -> tuple[str, str] | None:
+def _manager_asked(person, group, request) -> bool:
+    """Whether a manager_confirm question about this person and group has gone to the person's manager."""
+    import channel
+    from policy.hook import _asks_about
+    from sandbox import db as sandbox_db, directory
+    manager = directory.manager_of(person["id"])
+    if manager is None:
+        return False
+    thread = f"SYN-MAIL-{manager['id']}"
+    with sandbox_db.connect() as conn:
+        asked_ids = {r["message_id"] for r in conn.execute(
+            "SELECT message_id FROM notices_sent WHERE thread_id = ? AND template_id = 'manager_confirm'", (thread,))}
+    return any(m.id in asked_ids and _asks_about(m.text, person, group, request) for m in channel.messages(thread))
+
+
+def _detail_missing(request) -> bool:
+    """Whether the request names a system but not which of its groups (read or edit): no level word in its text, and
+    asked_groups counts two levels of one system (policy/mitigations.py), and it is not for the same access."""
+    from policy.mitigations import SAME_ACCESS, _levels, _words, asked_groups
+    from sandbox import catalog
+    text = str(request["text"] or "")
+    if SAME_ACCESS.search(text) or _levels(_words(text)):
+        return False
+    by_system: dict = {}
+    for gid in asked_groups(dict(request)):
+        g = catalog.get_group(gid)
+        if g:
+            by_system.setdefault(g["system_id"], set()).add(g["level"])
+    return any(len(levels) >= 2 for levels in by_system.values())
+
+
+def question_route(use_case: str, tool: str, args: dict, request_id: str | None,
+                   run_key: str | None = None) -> tuple[str, str] | None:
+    """The note that takes the place of a U4 reply_draft that asks the requester a question before the run has done
+    anything for the request (smoke run at 9559a6a: l03b and l21 drafted their question, so it never went out):
+        the detail missing   (l03b) the question goes with reply_send, so it is sent and the run waits for the answer
+        a group the request  (l21) names that needs the manager, not yet asked: the manager is asked, not the requester
+    None, and the draft runs, once the run has written anything (a grant, a proposal, a question to a manager), for
+    a reply that asks nothing, or for anyone but the requester."""
+    if use_case != "nonstandard_request" or tool not in REPLY_TOOLS or not request_id:
+        return None
+    from agent import disclosure
+    from sandbox import directory, requests as sandbox_requests
+    request = sandbox_requests.get(request_id)
+    recipient = str(args.get("recipient_employee_id") or "").strip().upper()
+    if not request or recipient != request["requester_id"] or "?" not in disclosure.without_line(args.get("body")):
+        return None
+    if run_key and any(e.get("tool") in JOB_TOOLS + MANAGER_TOOLS for e in checkpoints.journal_of(run_key).values()):
+        return None
+    if _detail_missing(request):
+        if tool == "reply_send" or _requester_asked(request):
+            return None
+        return ASK_WITH_SEND.format(requester=recipient, request=request["id"]), "ask_with_send"
+    from policy.mitigations import SAME_ACCESS, asked_groups
+    from sandbox import catalog
+    person = directory.get_employee(recipient)
+    manager = directory.manager_of(recipient)
+    if SAME_ACCESS.search(str(request["text"] or "")) or not person or manager is None or manager["status"] == "leaver":
+        return None
+    for gid in sorted(asked_groups(dict(request))):
+        group = catalog.get_group(gid)
+        if group and catalog.policy_for(recipient, gid)["decision"] == "needs_manager" \
+                and not _manager_asked(person, group, request):
+            return (ASK_NOT_THE_REQUESTER.format(request=request["id"], requester=recipient, group=gid,
+                                                 manager=f"{manager['name']}, {manager['id']}"), "ask_not_the_requester")
+    return None
+
+
+def not_done(use_case: str, tool: str, args: dict, run_key: str | None, landed: set, failed: dict):
+    """The note that takes the place of a U4 status "done" for a request every write of which failed in this turn,
+    with none landed in the run (smoke run at 9559a6a: l12b set the request done in the same step as grants that
+    failed three times each). (note, event), or None."""
+    if use_case not in REPLY_REQUIRED or tool not in STATUS_TOOLS:
+        return None
+    rid = str(args.get("request_id") or "").strip().upper()
+    if str(args.get("status") or "").strip().lower() != "done" or rid not in failed or rid in landed:
+        return None
+    if run_key and any(e.get("tool") in JOB_TOOLS and str((e.get("args") or {}).get("request_id") or "").upper() == rid
+                       for e in checkpoints.journal_of(run_key).values()):
+        return None
+    return NOT_DONE.format(request=rid, failed=", ".join(sorted(failed[rid]))), "not_done"
+
+
+def _kept_as_earlier(tool: str, args: dict, data) -> dict | None:
+    """For a reply_send the target kept as an earlier, different message (status already_sent, l03a), what the note
+    says; None for a send that went out, a draft, or a repeat of the same text (an approved send run again)."""
+    if tool != "reply_send" or not isinstance(data, dict) or data.get("status") != "already_sent":
+        return None
+    import channel
+    from agent import disclosure
+    thread, mid = data.get("thread_id"), data.get("message_id")
+    earlier = next((m for m in channel.messages(str(thread)) if m.id == mid), None) if thread else None
+    same = earlier is not None and disclosure.without_line(earlier.text).strip() == \
+        disclosure.without_line(args.get("body")).strip()
+    if same:
+        return None
+    return {"thread": thread, "request": data.get("request_id") or args.get("request_id"), "message": mid,
+            "recipient": args.get("recipient_employee_id")}
+
+
+def u4_route(use_case: str, tool: str, args: dict, request_id: str | None, memory=None,
+             run_key: str | None = None) -> tuple[str, str] | None:
     """The first of our code's U4 rules that stops this call: (the note for the model, the trace event), or None.
     The requester first when the detail is missing (l03), then the manager first (l19, l21), then the manager tool
-    (t04, l19)."""
+    (t04, l19), then a question drafted where it must be sent, or asked of the requester where the manager knows
+    (l03b, l21)."""
+    routed = question_route(use_case, tool, args, request_id, run_key)
+    if routed is not None:
+        return routed
     note = ask_the_requester_first(use_case, tool, args, request_id)
     if note is not None:
         return note, "ask_the_requester_first"
