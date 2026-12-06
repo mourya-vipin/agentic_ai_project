@@ -1,0 +1,28 @@
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+INFO:     Started server process [36116]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:60908 - "GET /console HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60949 - "POST /console/s-20261205-155550-1bfd/turn HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60960 - "POST /console/new HTTP/1.1" 303 See Other
+INFO:     127.0.0.1:60962 - "POST /console/s-20261205-161032-7674/turn HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60966 - "POST /requests/SYN-REQ-0005/status HTTP/1.1" 403 Forbidden
+INFO:     127.0.0.1:60968 - "POST /requests/SYN-REQ-0006/status HTTP/1.1" 403 Forbidden
+INFO:     127.0.0.1:60970 - "POST /console/s-20261205-161032-7674/turn HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60974 - "GET /requests/SYN-REQ-0005 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60981 - "GET /requests/SYN-REQ-0005 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60983 - "POST /requests/SYN-REQ-0005/status HTTP/1.1" 303 See Other
+INFO:     127.0.0.1:60985 - "GET /requests/SYN-REQ-0006 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60987 - "POST /requests/SYN-REQ-0006/status HTTP/1.1" 303 See Other
+INFO:     127.0.0.1:60989 - "POST /console/s-20261205-161032-7674/turn HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60996 - "POST /console/new HTTP/1.1" 303 See Other
+INFO:     127.0.0.1:60998 - "POST /console/s-20261205-161136-b539/turn HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61008 - "GET /queue HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61010 - "POST /console/s-20261205-155532-8327/turn HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61016 - "POST /console/new HTTP/1.1" 303 See Other
+INFO:     127.0.0.1:61018 - "POST /console/s-20261205-161315-c0ed/turn HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61022 - "POST /console/new HTTP/1.1" 303 See Other
+INFO:     127.0.0.1:61024 - "POST /console/s-20261205-161319-84ab/turn HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61032 - "GET /queue HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61034 - "GET /queue HTTP/1.1" 200 OK

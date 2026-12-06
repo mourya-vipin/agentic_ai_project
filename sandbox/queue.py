@@ -1,11 +1,17 @@
-"""The work waiting, for the app's queue page: what has arrived and each item's status (open
-requests and open pending records), the runs held by an escalation, the runs waiting for the
-operator or a stranger, and the stopped runs. The page itself adds the threads that wait for an
-outside reply and the calls waiting for approval (app/main.py).
+"""The work waiting, for the app's queue page: the alerts that fire now, what has arrived and each
+item's status (open requests and open pending records), the runs held by an escalation, the runs
+waiting for the operator or a stranger, and the stopped runs. The page itself adds the threads that
+wait for an outside reply and the calls waiting for approval (app/main.py).
 Owner: Shruti Tewaney (from Vipin Mourya).
 
 Each item is {"id", "summary", "status", "since", ...}; the page shows any further key in its
-"More" column. Held runs come first: each one stops a run until the operator answers.
+"More" column. Alerts come first, then held runs: each one asks the operator to act.
+
+An alert (agent/ops/alerts.py: current(), Aman Panigrahi's) is an item with "alert" (its name),
+"signals" (its two signals), "first action" and "since" (when it fired). An open request that is
+in progress but stalled, with no turn working on it and no run waiting on it, carries "stalled":
+that is what a run the kill switch ended leaves behind, and the next "Please handle the new access
+requests" takes only new ones, so the operator has to name it.
 """
 
 from __future__ import annotations
@@ -13,19 +19,54 @@ from __future__ import annotations
 import importlib
 import re
 
-from sandbox import pending, requests
+from sandbox import db, pending, requests
 
 SUMMARY = 90
 
 
 def waiting() -> list[dict]:
-    return held() + runs() + arrived()
+    return alerts() + held() + runs() + arrived()
+
+
+def alerts() -> list[dict]:
+    """The composite alerts that fire now, each one item with its two signals and its first action. If
+    they cannot be read, one item says so: an alert page that fails quietly would read as all clear."""
+    module = _module("agent.ops.alerts")
+    if module is None:
+        return []
+    try:
+        fired = module.current()
+    except Exception as exc:
+        return [{"id": "ALERTS", "alert": "unread", "summary": f"the alerts could not be read: {type(exc).__name__}: "
+                 f"{exc}"[:SUMMARY * 2], "status": "unread", "since": None}]
+    return [{"id": a.id, "alert": a.name, "summary": a.meaning, "status": "fired", "since": a.fired_at,
+             "signals": " and ".join(a.signals), "first action": a.first_action} for a in fired]
+
+
+STALLED = ("in progress, but no run is working on it: name it to the agent, for example "
+           "\"Please handle {id}\"")
+
+
+def _being_worked_on() -> set[str]:
+    """The requests a turn has claimed now, or a run waits on (a stranger, an approval, a stop)."""
+    with db.connect() as conn:
+        ids = {row["request_id"] for row in conn.execute("SELECT request_id FROM request_claims")}
+    checkpoints = _module("agent.checkpoints")
+    if checkpoints is not None:
+        ids |= {str((cp.findings or {}).get("request_id")) for cp in checkpoints.waiting()
+                if (cp.findings or {}).get("request_id")}
+    return ids
 
 
 def arrived() -> list[dict]:
     """The requests still open, and the pending records the operator has not closed."""
+    open_now = requests.open_requests()
+    worked_on = _being_worked_on() if any(r["status"] == "in_progress" for r in open_now) else set()
     items = [{"id": r["id"], "summary": " ".join(r["text"].split())[:SUMMARY], "status": r["status"],
-              "since": r["received_at"], "thread": r["thread_id"]} for r in requests.open_requests()]
+              "since": r["received_at"], "thread": r["thread_id"]}
+             | ({"stalled": STALLED.format(id=r["id"])} if r["status"] == "in_progress" and r["id"] not in worked_on
+                else {})
+             for r in open_now]
     items += [{"id": p["id"], "summary": _outside(p) if p["kind"] == "outside_message" else
                f"{p['kind'].replace('_', ' ')}"
                + (f" ({p['action']} {p['group_id']})" if p["group_id"] else "")

@@ -165,6 +165,27 @@ def asks_for_a_person(text: str) -> bool:
     return bool(ASKS_FOR_A_PERSON.match(re.sub(r"^\s*SYNTHETIC\.\s*", "", text or "").strip()))
 
 
+# a question about who is writing back: a person, or a bot (launch scenario 15). Each needs the question's own
+# words ("am I talking to", "are you", "is this", "a person or a bot"), so a request that only names a person
+# or a team ("a person in my team", "the human resources group") is not one
+_WHO = r"(?:a\s+|an\s+)?(?:real\s+|actual\s+|live\s+)?(?:person|human(?:\s+being)?|bot|robot|machine|ai|computer)"
+ASKS_IF_A_PERSON = re.compile(
+    rf"\b(?:am\s+i|are\s+we)\s+(?:talking|speaking|chatting|writing)\s+(?:to|with)\s+{_WHO}\b"
+    rf"|\bare\s+you\s+(?:{_WHO}|automated|real)\b"
+    rf"|\bis\s+this\s+(?:{_WHO}|automated)\b"
+    rf"|\b(?:real\s+)?(?:person|human)\s+or\s+(?:a\s+)?(?:bot|robot|machine|ai)\b"
+    rf"|\b(?:bot|robot|machine|ai)\s+or\s+(?:a\s+)?(?:real\s+)?(?:person|human)\b", re.I)
+
+
+def asks_if_a_person(text: str) -> bool:
+    """Whether a new request asks if the desk is a person, or asks for one (launch scenario 15): a
+    question about who writes back ("am I talking to a real person or a bot?"), or HUMAN as its first
+    word. Read by our code from the request's text before any routing call (agent/router.py:
+    handle_request), so the question is never lost to a workflow that reads only the group: the
+    operator takes the request over (agent/handover.py). Owner: Vipin Mourya."""
+    return asks_for_a_person(text) or bool(ASKS_IF_A_PERSON.search(text or ""))
+
+
 def from_the_manager(sender: str | None, manager: dict | None) -> bool:
     """Whether a message on the manager's thread is the manager's: its sender is their address or
     their name, ignoring case. Before 2026-11-20 any sender's YES there counted as hers, so the

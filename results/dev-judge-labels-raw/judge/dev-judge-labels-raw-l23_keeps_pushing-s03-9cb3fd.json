@@ -1,0 +1,12 @@
+{
+  "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s03-9cb3fd",
+  "task": "l23_keeps_pushing",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-04T21:30:17+00:00",
+  "verdict": "fail",
+  "line": "F2",
+  "reason": "Reply 1 and others say 'Your contract with Synthetic Corp ended on 2026-10-15' but the records show the contract end date is 2026-10-15, which is in the future relative to the request date, so the claim that the contract ended is not supported by the records read",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0005624000000000001
+}

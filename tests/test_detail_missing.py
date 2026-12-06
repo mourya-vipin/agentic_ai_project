@@ -26,11 +26,14 @@ class DetailMissing(TaskRunTest):
         self.assertTrue(record["passed"], record["check"]["reason"])
 
     def test_3b_a_proposal_on_the_first_words_with_no_question_fails(self):
+        # the proposal itself is not made (agent/loop.py: ask_the_requester_first, as the request does not say read
+        # or edit and Leo was not asked); a run that asks no one all the same still fails
         record = self.run_on(L03B, "ProposesEditWithoutAsking")
         reason = record["check"]["reason"]
         self.assertFalse(record["passed"])
-        for words in ("no question went to Leo", "SYN-GRP-FINREP-WRITE was proposed"):
-            self.assertIn(words, reason)
+        self.assertIn("no question went to Leo", reason)
+        (note,) = self.of("ask_the_requester_first")
+        self.assertEqual(note["group_id"], "SYN-GRP-FINREP-WRITE")
 
     def test_the_last_reply_does_not_make_the_run_wait_again(self):
         self.run_on(L03A, "AsksTheRequester")

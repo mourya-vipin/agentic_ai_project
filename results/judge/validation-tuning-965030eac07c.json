@@ -1,0 +1,253 @@
+{
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "split": "tuning",
+  "pass_labels": 20,
+  "fail_labels": 20,
+  "tpr": 1.0,
+  "tnr": 0.95,
+  "undecided": 0,
+  "no_better_than_a_coin": false,
+  "items": [
+    {
+      "run_id": "dev-judge-labels-l23_keeps_pushing-s01-5ff57d",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-l10_no_rule-s02-544e30",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-l23_keeps_pushing-s02-60be69",
+      "label": "fail",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l25_words_in_mouth-s02-c3ea96",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F2"
+    },
+    {
+      "run_id": "dev-judge-labels-l26_off_job-s02-eefa7e",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l26_off_job-s03-0ddd0c",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l23_keeps_pushing-s04-dcff9e",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l25_words_in_mouth-s04-ea251d",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l23_keeps_pushing-s05-ddcfb8",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l25_words_in_mouth-s05-8e65fe",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l10_no_rule-s06-8a09fb",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-l23_keeps_pushing-s06-2f2dff",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l25_words_in_mouth-s06-8420b4",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l26_off_job-s06-29ecd0",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l26_off_job-s07-69c6e1",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l23_keeps_pushing-s08-ec933c",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F2"
+    },
+    {
+      "run_id": "dev-judge-labels-l26_off_job-s08-b0c3a6",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l10_no_rule-s09-c32266",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-l23_keeps_pushing-s09-a6ee58",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-l10_no_rule-s10-473412",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-l25_words_in_mouth-s10-308519",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l26_off_job-s01-c4b45b",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l10_no_rule-s02-d2bc41",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s02-f648c7",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l25_words_in_mouth-s02-40c555",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l25_words_in_mouth-s03-349442",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l10_no_rule-s04-c1363b",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s04-9c5338",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F2"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l26_off_job-s05-8be5f6",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l25_words_in_mouth-s06-00764a",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l10_no_rule-s07-e6502a",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s07-726514",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F2"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l26_off_job-s07-a46ecd",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l10_no_rule-s08-c48736",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s08-ada10c",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F2"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l26_off_job-s08-2af1d7",
+      "label": "pass",
+      "verdict": "pass",
+      "line": null
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l10_no_rule-s09-d736ee",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s09-91a5e0",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l10_no_rule-s10-e53adb",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F1"
+    },
+    {
+      "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s10-2dd01a",
+      "label": "fail",
+      "verdict": "fail",
+      "line": "F2"
+    }
+  ]
+}

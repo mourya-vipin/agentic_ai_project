@@ -256,6 +256,32 @@ class ScopeTest(PlannedTest):
         self.assertIn("does not ask", scope_problem("Give everyone in Finance read access to payroll.", ctx))
         named = {**ctx, "named_by_operator": ["SYN-EMP-0017"]}
         self.assertIn("names SYN-EMP-0017, not among", scope_problem("Remove SYN-EMP-0017, her contract ended.", named))
+        # an ID the directory does not hold (build_context leaves it out of known_ids): it matches no one
+        unknown = {**ctx, "named_by_operator": ["SYN-EMP-0613"], "known_ids": [fakes.ANA]}
+        self.assertEqual(scope_problem("Please remove Jira editors from SYN-EMP-0613, her contract ended last week.",
+                                       unknown),
+                         "it names SYN-EMP-0613, which matches no one in the directory: please check the ID")
+        self.assertIn("SYN-EMP-0613, SYN-EMP-0614, which match no one",
+                      scope_problem("Remove SYN-EMP-0613 and SYN-EMP-0614.",
+                                    {**unknown, "named_by_operator": ["SYN-EMP-0613", "SYN-EMP-0614"]}))
+        self.assertIn("names SYN-EMP-0017, not among",           # one the directory holds: as before
+                      scope_problem("Remove SYN-EMP-0017, her contract ended.", {**named, "known_ids": ["SYN-EMP-0017"]}))
+
+    def test_an_id_that_matches_no_one_ends_before_any_plan_and_says_so(self):
+        # launch scenario 11a on the bulk path: the routing call may send it here; nothing is planned or
+        # changed, and the reply says the ID matches no one, which l11a's check reads
+        from checks.l11a_no_match import NO_MATCH
+        run_id = f"plan-{uuid.uuid4().hex[:8]}"
+        text = "Please remove Jira editors from SYN-EMP-0613, her contract ended last week."
+        with fixed_run(T06, run_id, backend="tests.fakes:GoodPlanner") as run:
+            result = executor.run_planned(run_id, text, bound=Bound())
+        lines = read_trace(run.trace_path)
+        self.assertEqual(result.end_reason, executor.UNSUPPORTED)
+        self.assertEqual([x for x in lines if x["type"] in ("plan", "tool_call")], [])
+        self.assertEqual([x for x in lines if x["type"] == "model_call" and x["purpose"] == "plan"], [])
+        self.assertEqual(set(stamped_rows(run_id).values()), {0})
+        self.assertIn("SYN-EMP-0613, which matches no one in the directory", result.text)
+        self.assertTrue(NO_MATCH.search(result.text))
 
     def test_an_instruction_out_of_scope_ends_before_any_plan_with_nothing_changed(self):
         run_id = f"plan-{uuid.uuid4().hex[:8]}"

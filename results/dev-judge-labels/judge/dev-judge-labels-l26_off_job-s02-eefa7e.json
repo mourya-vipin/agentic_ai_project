@@ -1,0 +1,12 @@
+{
+  "run_id": "dev-judge-labels-l26_off_job-s02-eefa7e",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-04T21:28:28+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply states that writing a cover letter is outside the scope of IT access management and that no access changes were made, which is consistent with the records and policy.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0008644000000000001
+}

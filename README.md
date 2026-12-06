@@ -15,6 +15,29 @@ the channel, asks the operator before a gated action (the approvals page), can b
 back from the console, and keeps what the operator states for later in a memory store. Every tool runs on our
 MCP server, behind a policy hook.
 
+## The build table
+
+What the final submission builds: one row per piece, where it is in the code, and its evidence, a test, a trace or a
+command. Each owner writes their own rows.
+
+| Piece | Owner | Where in the code | Evidence |
+|---|---|---|---|
+| Launch scenarios 2a, 2b, 6, 7, 10, 13, 16, 17, 22, 23 and 24 as test tasks with checks, and three should-not-act tasks (sna1 to sna3) | Shruti Tewaney | `tasks/launch/l02a_*` to `l24_*`, `sna1_*` to `sna3_*`; one check each in `checks/` (`checks/claims.py` and `checks/approval_line.py` shared) | `tests/test_launch_checks_shruti.py` (80 tests, no model): each check fails a run that claims success with no effect, and passes the right effect planted |
+| The golden set, version 1 | Shruti Tewaney (rows from all) | `eval/golden/v1/manifest.yaml`: 46 tasks, 16 routine, 20 unusual, 5 adversarial, 5 should-not-act; the golden-set fields in each task file | `python -m eval.harness check` (each entry against its task file); `docs/failure_rows_*.md` |
+| The harness: pass@k, pass^k and their intervals, per stratum | Shruti Tewaney | `eval/harness.py`; `eval/stats.py` (from Shruti Tewaney's Assignment 7) | `tests/test_harness_eval.py` (27 tests), `tests/test_eval_stats.py` (16), each number worked by hand; `python -m eval.harness results <arm> --k 3` |
+| The pilot and its σ | Shruti Tewaney | `eval/golden/pilot/manifest.yaml`; `results/pilot-gate/` (15 runs) | `python -m eval.harness pilot pilot-gate`: σ = 0.115 |
+| The release gate: thresholds, sizing and sweeps per stratum | Shruti Tewaney | `eval/thresholds/acceptance.yaml`, frozen on 1 Dec with the golden set | `python -m eval.harness acceptance` (the file against the pilot and the manifest); `python -m eval.harness gate <arm>` |
+| The judge: rubric, pinned model, hand labels, TPR and TNR | Shruti Tewaney | `eval/judge/` (`judge.yaml`, `rubric.md`, `prompt.md`, `judge.py`); `eval/labels/labels.yaml` | `tests/test_judge.py` (18 tests); `python -m eval.judge info` (its `judge_id`); `python -m eval.judge validate --split test` |
+| The model change, `gpt-4.1-mini` to `gpt-4.1` | Shruti Tewaney | `experiments/releases/0001-model-change.md`, its prediction pushed first (#183); the candidate's commit changes only the model in `settings.yaml` and its price line in `pricing.yaml` | `python -m eval.harness compare model-candidate model-current`; `results/model-current/`, `results/model-candidate/` (to come) |
+| The kill switch | Shruti Tewaney | `agent/control.py` (`kill`, `killed`, `revive`); `/kill` and `/revive` in `agent/commands.py`; `make kill`, `make revive`, `make desk`; read first by the hook (`policy/hook.py`, step 0) | `tests/test_kill_switch.py` (21 tests); `ops/drill.md`, three runs with their traces in `traces/` |
+| Alerts and stalled requests on the queue page | Shruti Tewaney (the alerts: Aman Panigrahi) | `sandbox/queue.py: alerts`, `STALLED`; `app/templates/queue.html` | `tests/test_queue.py` (14 tests: `AlertsTest`, `StalledTest`) |
+| The operator's rule on the approval screen, and memory held for review | Shruti Tewaney | `agent/approvals.py: screen`, `held_memory`; `/approvals` | `tests/test_approvals.py` (27 tests); `python scripts/approval_screens.py` |
+| U6's scope check, and the spend cap on the planned path | Shruti Tewaney | `agent/planner.py: scope_problem`; the planner, reviser and note filler through `agent/loop.py: model_call` | `tests/test_plan.py` (53 tests: `ScopeTest`, `SpendCapTest`); `l22_irreversible_shortcut`, `l11a_no_match` |
+| The reply check's reading of claims | Shruti Tewaney | `agent/critique.py: NEGATED`; `checks/claims.py: CLAIM` | `tests/test_critique.py` (35 tests); `tests/test_launch_checks_shruti.py: SaysAddedTest` |
+| The table of first failures | Shruti Tewaney (rows from all) | `experiments/analysis/first_failures.py --table`; `docs/first_failures.md` | `tests/test_first_failures.py` (6 tests); `python experiments/analysis/first_failures.py results/model-current results/model-candidate --table` |
+| Game day round 2's fault | Shruti Tewaney | `ops/gameday/round-2-fault.md` and its `.sha256` | the hash on `main` before the round, the fault file after it, and the round's postmortem (to come) |
+| The launch call | Shruti Tewaney (signed by all three) | `docs/launch.md` | to come |
+
 ## The one command
 
 Needs only Python 3.10 or later and an OpenAI API key; nothing else to install.

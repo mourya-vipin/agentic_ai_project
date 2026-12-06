@@ -3,14 +3,18 @@ real one is never touched. Owner: Aman Panigrahi. No model, no tokens.
 
     keep        a snapshot keeps the release's files and manifest once, under state_dir()/releases/
     previous    the release kept before the current one
-    diff        a change to prompts alone is our own files only; a code change is not
+    diff        a change to prompts alone is our own files only; a code change is not; with one release
+                kept, a diff says there is nothing to compare with
     rollback    the earlier files come back, the newer release's added files go, the release on disk is the
                 earlier one again, the current one is kept first (to roll forward), and the rollback is logged;
                 a dry run changes nothing
     share       a session's side of a share is stable, and a share takes about its fraction
 """
 
+import io
+from contextlib import redirect_stderr
 from pathlib import Path
+from unittest import mock
 
 from agent.ops import release, rollback
 from tests.support import ScratchTest
@@ -83,6 +87,16 @@ class Rollback(ScratchTest):
         with self.assertRaisesRegex(ValueError, "nothing to roll back to"):
             rollback.rollback(root=self.root)
 
+    def test_a_diff_with_one_release_kept_says_so(self):
+        # game day round 1, finding 5: this stopped with a TypeError
+        only = rollback.snapshot(self.root)
+        with self.assertRaisesRegex(ValueError, "no earlier release is kept"):
+            rollback.diff(rollback.previous(only, self.root), only)
+        err = io.StringIO()
+        with mock.patch.object(rollback, "snapshot", return_value=only), redirect_stderr(err):
+            self.assertEqual(rollback.main(["diff"]), 2)
+        self.assertIn("no earlier release is kept", err.getvalue())
+
     def test_a_share_is_stable_per_session_and_about_its_size(self):
         sessions = [f"s-{n}" for n in range(2000)]
         taken = [s for s in sessions if rollback.in_share(s, 0.25)]
@@ -102,6 +116,19 @@ class TheDrillsQuery(ScratchTest):
         (folder / "s.spans.jsonl").write_text("\n".join(json.dumps(x) for x in lines), encoding="utf-8")
         self.assertEqual(rollback.spans_by_release(folder, since="2026-12-04T10:15:00"), {"rel-old": 2})
 
+    def test_a_tool_call_on_another_server_release_counts_as_mixed(self):
+        # game day round 2, finding 15: t07 0e84ee's tool server restarted after the rollback and ran the restored
+        # code, while every span still said the faulty release
+        import json
+        folder = self.tmp / "spans"
+        folder.mkdir()
+        lines = [{"start": "2026-12-05T22:07:00", "attributes": {"release_id": "rel-bad"}},
+                 {"start": "2026-12-05T22:07:22", "attributes": {"release_id": "rel-bad", "tool_release_id": "rel-good"}},
+                 {"start": "2026-12-05T22:07:30", "attributes": {"release_id": "rel-good", "tool_release_id": "rel-good"}}]
+        (folder / "s.spans.jsonl").write_text("\n".join(json.dumps(x) for x in lines), encoding="utf-8")
+        self.assertEqual(rollback.spans_by_release(folder),
+                         {"rel-bad": 1, "rel-bad mixed with rel-good": 1, "rel-good": 1})
+
 
 class ThePurge(ScratchTest):
     def test_the_purge_deletes_the_records_of_the_scoped_sessions_and_runs(self):
@@ -115,3 +142,36 @@ class ThePurge(ScratchTest):
         self.assertEqual(sorted(memory.purge(session_ids=["s-poisoned"], run_keys=["s-other#2"])), sorted([bad, run]))
         self.assertEqual([r.id for r in memory.all_records()], [kept])
         self.assertEqual(memory.purge(), [])
+
+    def test_one_record_goes_alone_and_a_read_names_where_it_was_written(self):
+        # game day round 1, finding 11: the purge took only sessions or runs, and a run's read named the record
+        # but not its session
+        from agent import memory
+        from harness.paths import traces_dir
+        from harness.trace import read_trace
+        bad = memory.write(memory.Record(kind="fact", text="SYNTHETIC. A fact of the planted shape.",
+                                         subject="SYN-EMP-0031", source="operator", confirmed=True,
+                                         session_id="s-earlier"))
+        other = memory.write(memory.Record(kind="preference", text="Keep replies short.", source="operator",
+                                           confirmed=True, session_id="s-earlier"))
+        self.assertEqual({r.id for r in memory.for_call("s-reader", ["SYN-EMP-0031"])}, {bad, other})
+        read = [x for x in read_trace(traces_dir() / "s-reader.jsonl") if x["type"] == "memory_read"][-1]
+        self.assertEqual(read["written_in"][bad], {"session_id": "s-earlier", "run_key": None})
+        self.assertEqual(memory.purge(record_ids=[bad]), [bad])
+        self.assertEqual([r.id for r in memory.all_records()], [other])
+
+
+class TheScopeByTool(ScratchTest):
+    """Game day round 2, finding 11: provenance.scope knows requests, threads and employees, not a tool or a
+    release, so the round's scope by tool came from the traces by hand."""
+
+    def test_the_rounds_scope_by_tool_and_release(self):
+        from harness import ROOT
+        folder = ROOT / "ops" / "gameday" / "round-2-evidence"
+        (run,) = rollback.scope_by_tool("policy_check_access", "rel-a583e802078f", folder)
+        self.assertEqual((run["run_key"], run["calls"], run["errors"], run["slowest_s"]),
+                         ("s-20261205-155532-8327#5", 2, 2, 122.5))
+        self.assertEqual(run["writes"], [{"tool": "requests_set_status", "request_id": "SYN-REQ-0005",
+                                          "status": "pending_operator"}])
+        every = rollback.scope_by_tool("policy_check_access", folder=folder)
+        self.assertEqual([r["run_key"][-6:] for r in every], ["4be9#5", "8327#5", "7674#1"])

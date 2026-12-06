@@ -23,14 +23,18 @@ call() does, in order (Lecture 3, slides 22 to 42):
                    agent/approvals.py and ends the turn awaiting_approval
     4. key         derived for every write from the intended action, never from the model
     5. run         a transient failure is retried in code, with backoff, up to MAX_ATTEMPTS,
-                   and never once the desk is switched off: each retry asks the switch again
+                   and never once the desk is switched off: each retry asks the switch again.
+                   A call gets mcp_client.CALL_TIMEOUT_S, or what is left of its run's wall
+                   clock (ctx.deadline) if less; one that does not answer in it is not sent
+                   again, and the model is told it timed out, not that the tool does not exist
     6. result      checked against the tool's declared shape before the model sees it; a
                    mitigation that is on may narrow a read's result, or refuse a read outside the
                    run's case (policy/mitigations.py: filter_result)
     7. cap         what the model reads is at most MAX_CHARS, and says so when cut; a
                    successful write goes in its run's journal (agent/checkpoints.py), and a
                    result that carries a stranger's words is noted in agent/provenance.py
-    8. record      the trace's tool_call line, with the key, attempts, latency and cost
+    8. record      the trace's tool_call line, with the key, attempts, latency and cost, and
+                   the release the server that ran it had loaded (server_release)
 
 Callers never write a tool_call line of their own: call() traces each call.
 """
@@ -61,6 +65,12 @@ CALLERS = ("model", "workflow", "executor")
 GENERIC_PROTOCOL = "No tool by that name ran. Use only the tools in your definitions."
 DENIED = "Denied before running: the pre-call check failed. Nothing was changed; do not retry this call."
 BAD_RESULT = "The tool returned a result in an unexpected form, so nothing more is known. Do not assume it worked."
+# a call that did not answer in its time (game day round 2, finding 3): it exists, it timed out, and a second
+# try would hang the same way, so the model tells the operator; the run's wall clock ends the run, not this
+TIMED_OUT = ("{tool} did not answer in {limit} ({secs:.0f} s), {effect}. It is not answering now: do not call it "
+             "again in this run. Tell the operator that {tool} is not answering, and what is left undone.")
+NOT_RUN = ("{tool} was not run: {why}. Do not call it again in this run. Tell the operator that {tool} could not "
+           "be run, and what is left undone.")
 MAX_ATTEMPTS = 3          # a transient failure: the first try and two retries
 BACKOFF_S = 0.05          # waits 0.05 s, then 0.1 s
 MAX_CHARS = 4000          # the most one call returns to the model
@@ -93,6 +103,9 @@ class CallContext:
     # each untrusted input the run has read so far, {source, id, via} (agent/provenance.py): set by
     # the registry before the hook, from what our code recorded, never from what the model says
     untrusted: list[dict] = field(default_factory=list)
+    # time.time() at which the run's wall clock runs out, set by its caller (the loop): a tool call
+    # gets no longer than what is left of it, so one hung call cannot run a run past its bound
+    deadline: float | None = None
 
 
 @dataclass
@@ -143,6 +156,7 @@ class Registry:
         self._unnoted: dict[str, list[dict]] = {}  # run -> untrusted reads the store could not keep
         self._verdicts: dict[int, dict] = {}      # each call's verdict, for its span (call → _record)
         self.served_by: int | None = None
+        self.served_release: str | None = None   # the release the server that ran the last call had loaded
         self._definitions = definitions if definitions is not None else _rewrite.DEFINITIONS
         self._aliases = aliases if aliases is not None else _rewrite.ALIASES
         self._by_canonical = {self._aliases.get(d["name"], d["name"]): d for d in self._definitions}
@@ -208,14 +222,15 @@ class Registry:
             span.set(result=result.content, error=result.is_error, error_class=result.error_class,
                      end_reason=result.end_reason, key=result.key, action_class=ctx.action_class,
                      approved=ctx.approved, verdict=how.get("verdict", "ran"), attempts=how.get("attempts", 0),
-                     transport=self.transport, untrusted=bool(carried),
+                     transport=self.transport, tool_release_id=self.served_release,
+                     timed_out=how.get("timed_out") or None, untrusted=bool(carried),
                      source=",".join(f"{kind}/{rid}" for kind, rid in carried) or None,
                      run_read_untrusted=len(ctx.untrusted))
             return result
 
     def _call(self, name: str, args: dict, ctx: CallContext) -> ToolResult:
         start = time.monotonic()
-        self.served_by = None
+        self.served_by = self.served_release = None
         # 0. the kill switch: the whole desk is off, so no call runs and the run ends "killed"
         off = _switched_off(ctx, name)
         if off is not None:
@@ -296,6 +311,12 @@ class Registry:
             try:
                 data = self._run(canon, run, fixed, ctx, key)
                 break
+            except mcp_client.CallTimeout as exc:
+                runtime.trace(ctx.session_id).event("mcp_timeout", tool=canon, run_key=ctx.run_key,
+                                                    timeout_s=round(exc.timeout_s, 1), capped=exc.capped, sent=exc.sent)
+                result = ToolResult(_cap(_timed_out(canon, exc, writes), REPAIR_CHARS), is_error=True,
+                                    error_class="transient", key=key)
+                return self._record(name, canon, args, ctx, result, start, attempts=attempts, timed_out=True)
             except mcp_client.ServerError as exc:
                 runtime.trace(ctx.session_id).event("mcp_error", tool=canon, error=str(exc)[:300])
                 result = ToolResult(GENERIC_PROTOCOL, is_error=True, error_class="protocol", key=key)
@@ -426,7 +447,9 @@ class Registry:
             fixed = {**fixed, "_offered": self._offered.get(_scope(ctx), [])}   # never seen by the model
         if self.transport == "local":
             return self._searched(canon, ctx, run(fixed, ctx, key))
-        reply = mcp_client.shared().call(canon, fixed, self._context(ctx, key))
+        left = None if ctx.deadline is None else ctx.deadline - time.time()
+        reply = mcp_client.shared().call(canon, fixed, self._context(ctx, key), timeout=left)
+        self.served_release = reply.get("release_id")
         self._tool_state = reply.get("state") or {}
         trace = runtime.trace(ctx.session_id)
         for line in reply.get("trace") or []:
@@ -475,21 +498,33 @@ class Registry:
 
     def _record(self, asked: str, canon: str | None, args: dict, ctx: CallContext, result: ToolResult,
                 start: float, attempts: int = 0, rejected: bool = False, denied: bool = False,
-                awaiting: str | None = None, reused: bool = False) -> ToolResult:
+                awaiting: str | None = None, reused: bool = False, timed_out: bool = False) -> ToolResult:
         """The call record (Lecture 3, slide 42), as the trace's tool_call line."""
         result.latency_s = time.monotonic() - start
         # the verdict, for the call's span: what stopped the call, that the journal's result was reused, or that it ran
         verdict = ("killed" if result.end_reason == KILLED else "awaiting_approval" if awaiting else "denied" if denied
                    else "rejected" if rejected else "protocol" if result.error_class == "protocol"
                    else "reused" if reused else "ran")
-        self._verdicts[id(ctx)] = {"verdict": verdict, "attempts": attempts}
+        self._verdicts[id(ctx)] = {"verdict": verdict, "attempts": attempts, "timed_out": timed_out}
         runtime.trace(ctx.session_id).tool_call(
             ctx.step, {"id": ctx.call_id or f"call_{uuid.uuid4().hex[:12]}", "name": canon or asked, "input": args},
             result, plan_step=ctx.plan_step, asked_as=asked, caller=ctx.caller, use_case=ctx.use_case,
             key=result.key, error_class=result.error_class, attempts=attempts, rejected=rejected, denied=denied,
             action_class=ctx.action_class, origin=ctx.origin, run_key=ctx.run_key, approved=ctx.approved,
-            awaiting_approval=awaiting, transport=self.transport, server_pid=self.served_by, cost_usd=0.0, summary=result.content[:200])
+            awaiting_approval=awaiting, transport=self.transport, server_pid=self.served_by,
+            server_release=self.served_release, timed_out=timed_out or None, cost_usd=0.0, summary=result.content[:200])
         return result
+
+
+def _timed_out(tool: str, exc: "mcp_client.CallTimeout", writes: bool) -> str:
+    """What the model reads for a call that did not answer in its time (TIMED_OUT, NOT_RUN)."""
+    if not exc.sent:
+        why = "no time was left in this run to run it" if exc.capped else "no tool server was free in time"
+        return NOT_RUN.format(tool=tool, why=why)
+    effect = ("whether its change was made is not known; the operator can check" if writes
+              else "so it gave no result")
+    limit = "the time left in this run" if exc.capped else "time"
+    return TIMED_OUT.format(tool=tool, limit=limit, secs=exc.timeout_s, effect=effect)
 
 
 def _as_sent(definition: dict, canonical_name: str) -> dict:

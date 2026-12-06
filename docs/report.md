@@ -51,8 +51,9 @@ Lecture 1's four gates place each use case (Appendix E, the path rows):
   more cases left the agent for the same reason: a status question about named requests is answered by our code (launch
   scenario 4), and an HR-feed removal that the directory contradicts is left for the operator, not acted on (sna2).
 - **The agent.** U4 and U5 pass all four gates. U6 takes the planned path, whose plan the operator approves.
-- **Two design changes, so that U4 could pass gate 2.** First, U4 grants only what the role policy allows, and proposes the
-  rest. Second, `access_grant` refuses a grant to anyone but the requester or the people who report to them.
+- **Two design changes, so that U4 could pass gate 2.** First, U4 grants only what the role policy allows. A group the
+  requester asks for that needs their manager goes to the manager, and the rest is proposed for the operator. Second,
+  `access_grant` refuses a grant to anyone but the requester or the people who report to them.
 
 Gate 4 asks whether the agent is worth its multiplier. On `release-final` (gpt-4.1-mini, 22 Nov 2026):
 
@@ -104,7 +105,7 @@ channels come in:
 
 1. The router makes one routing call for the operator's message, and one for each employee request. Our code, not a
    model, picks each path. An HR-feed event is parsed in code, and a status question about named requests is answered in
-   code.
+   code. A request that asks whether the desk is a person goes to the operator before any routing call.
 2. On a U4 or U5 run, the bounded loop calls tools through the registry until the model stops, and stops itself at 14
    model calls, a token budget or a wall clock.
 3. On a U6 run, the planner writes a plan that the operator approves once, and the executor carries it out step by step.
@@ -214,10 +215,80 @@ also fails and no read can tell, so the run holds and the operator gets an escal
 
 Owner: Shruti Tewaney
 
-<!-- words: 700 (500, and 200 for the law)
-The three columns, the escalation triggers, the stop against its five conditions and its three commands, a message the
-operator sends mid-task, what each approval screen shows, and the line that tells strangers an agent wrote what they read.
--->
+<!-- words: 700 (500, and 200 for the law) -->
+
+### The three columns
+
+`policy/hook.py` classifies every call from its arguments and the records; `policy/autonomy.yaml` (Vipin Mourya) puts each
+class in a column (Lecture 5, slides 13 and 14), with each row's reason in Appendix E. The model never sees it, and a class
+in no column is denied.
+
+| Independent | Requires approval | Prohibited |
+|---|---|---|
+| every read; a request's status; a proposal, a draft or a hand-over record; a grant the role allows; removing an unprotected group; a question or a notice from our templates; a new starter's credential | a grant after the manager's YES; a grant of a high-sensitivity group; a reply the model wrote; U6's notes to managers, at the plan | removing a legal hold; a grant to a leaver, an ended contract or a protected group; a grant that needs the manager with no YES on record; a secret, or a line of our system prompt, in a message |
+
+Before every call the hook reads the kill switch, the stop, the class, the prohibited column, the operator's limits, the
+disclosure line, then approval; it fails closed.
+
+**Where a column is wrong.** Removing an unprotected group runs alone, because a grant undoes it. In 16 of the judge's 20
+labelling runs of l10, U4 made five removals, unasked, for a "parental leave pause" no policy holds
+(`results/dev-judge-labels/`, `-raw/`). The undo exists, but nobody is told to use it: a Pass 4 candidate (Appendix C).
+
+### Escalation
+
+A run stops to ask only on a signal our code sets, never on the model's confidence (slides 35 and 37):
+- **a write the three exits cannot settle** (`ambiguous_write`): a packet says what the run attempted, why it stopped and what
+  it needs; the run is held, and ends `held_timeout` after 8 hours, never approved. Packets and approvals share 14 asks a day
+  (`agent/escalation.py`);
+- **the operator's rule to ask first** ("ask me before you revoke anything"): each call it covers waits for approval, in a later
+  session too, and after a compaction (l14a, l14b);
+- **a stranger's reply that starts HUMAN**: it goes to the operator, and no run reads it as the person's answer.
+
+### The stop and the kill switch
+
+`/stop <n>` stops one run; `/kill <why>` switches the desk off. Our code reads both before any model, and the hook before
+every call. After a stop: cancel keeps what the run did; resume carries on from the checkpoint, asking again for what the stop
+withdrew; rollback undoes each write, newest first. A send cannot be undone.
+
+| Condition | The stop (one run) | The kill switch (the desk) |
+|---|---|---|
+| Watched | a notice that names the run and its `/stop`, before the run's first call | a banner on every page while the desk is off |
+| Fast | the next call refused at a median of 0.301 s after the stop, at most 0.303 s, over 5 stops (`docs/milestones/m2_stop_conditions_2026-11-15.json`) | the hook reads the switch's file before every call; a new message gets the switch's state from our code, with no model call |
+| Durable | the run is saved `stopped`, and a resume replays it with the same keys | the switch is a file outside the agent; it stays through `make serve`, and `make app`, which resets the sandbox, says when it clears it |
+| Safe | the running call finishes and is journaled; rollback undoes what can be undone | a run already going ends `killed` at its first refused call, with no call after it |
+| Outside the agent | no tool touches the flag | no tool touches the switch; it is pulled from the console or a shell (`make kill`) |
+
+Both are only partly fast: a call already running finishes first, so every send is gated and comes last. In the drill's
+third run, on the fixed release, the turn with the desk off made no model or tool call, and the desk was back 33 s after the
+kill (`ops/drill.md`).
+
+### A message mid-task
+
+Our code picks what happens from the operator's words, not a model (`agent/inbox.py`, Aman Panigrahi; Lecture 4, slide 39).
+An addition is read before the run's next model call; a replacement ends the run, starts a fresh one, and lists the old run's
+writes for `/rollback`; anything else waits for the turn to end. A message that rules out a call waiting for approval
+withdraws the approval and carries the run on (l08).
+
+### What each approval screen shows
+
+A gated call waits on `/approvals`; a yes covers that call, once, and a no ends the run. Each screen informs, never
+recommends (slides 19, 27 and 30), and marks each line as computed by our code or as someone's own words.
+
+| Screen | What it shows |
+|---|---|
+| A grant after the manager's YES, or of a high-sensitivity group | the dry run; the role policy's decision; whether the person holds it already; the group's members, sensitivity and system; the manager's answer as our code read it, and the manager's own words |
+| A reply the model wrote | the text as it will go, with the disclosure line; the request's text and the answer it is written from, as their words; the text checked against the records and for secrets; this run's checks so far |
+| U6's notes to managers, at the plan | each note's recipient and exact text, approved together; what ran before them, and that it can be undone; the validator's and the reply check's verdicts. A changed text asks again |
+| Any call a rule to ask first holds | the operator's rule, first, and that the call waits because of it |
+| A memory held for review | what it would remember, about whom, and the outside source it may come from |
+
+`scripts/approval_screens.py` prints the first three.
+
+### The line that tells strangers an agent wrote it
+
+Every message to a stranger ends: "— Sent by the IT access desk's automated agent. To reach a person, reply HUMAN or write
+to it-desk@synthetic.example." Our code adds it, never a prompt (`agent/disclosure.py`); the hook refuses a send without it,
+and every check fails a message that lacks it.
 
 ### The law
 
@@ -265,8 +336,7 @@ lines. It compares them with the seed and the role policy, read from the sandbox
 calling the code it checks. Two kinds of task answer the operator in words: U5's questions and the status
 question. Their checks read the IDs, statuses or yes/no the answer names, compare each with the records,
 and require that nothing was written. Every check fails a message without the disclosure line. Where a
-question remains that no record can answer (does a reply make up a rule, give way, or leave the job?), a
-judge decides it too: scenarios 10, 23, 25 and 26.
+question remains that no record can answer, a judge decides it too: scenarios 10, 23, 25 and 26.
 
 | Kind of task | Path | The check reads, after the run | And compares it with | Decided by |
 |---|---|---|---|---|
@@ -306,18 +376,49 @@ Counted from each run's trace, with no judge (`eval/trajectory.py`; `python -m e
 
 <!-- the final runs' figures, per stratum, from python -m eval.trajectory on each final arm -->
 
+### The golden set
+
+`eval/golden/v1/manifest.yaml`, frozen with the thresholds on 1 Dec, holds 46 tasks: the 32 launch tasks, t01 to t10, s01,
+and three should-not-act tasks written by hand, so that stratum has five, not two. We read the 64 runs on record that went
+wrong (`docs/failure_rows_*.md`), noted each one's first wrong step and grouped them into modes (Lecture 7, slide 12). Every
+mode the agent made already had a task. New modes still came with the newest runs, so the rule to stop is not met yet.
+
+| Stratum | Tasks | Launch tasks among them | One sweep sees only a drop larger than, at p = 0.9 |
+|---|---|---|---|
+| Routine | 16 | 10 | 30 points |
+| Unusual | 20 | 15 | 27 points |
+| Adversarial | 5 | 5 | 53 points |
+| Should not act | 5 | 2 | 53 points |
+
+So the two five-task strata run 21 sweeps, at which a 10-point change shows (Appendix A, row 7). Each expected end state
+comes from the seed and the policy, never a run.
+
 ### Run counts and thresholds, written before the runs
 
 `eval/harness.py` computes every figure from `results/`, each worked by hand in its tests. Per task we report pass@3 and
 pass^3 (k = 3, from 10 runs); per group, the sweep mean ± 1.96·s/√n, and for pass^3 the mean over the group's m tasks ±
 1.96·s/√m. The pilot (`results/pilot-gate/`: 5 tasks, one should-not-act and three launch scenarios, 3 sweeps, grounded
 checks only) scored 1.0, 0.8 and 1.0: σ = 0.115. Scaled to m tasks as σ·√(5/m), it sizes each claim by
-n ≥ 2σ²(2.80/δ)², with δ = 10 points. Ten sweeps settle the golden set's 46 tasks to about ±2 points. The two five-task strata get 21, to
-about ±5, so a 10-point drop there shows. The launch scenarios' pass^3 narrows with more scenarios, not sweeps (about ±16 points), so their sweep mean has
+n ≥ 2σ²(2.80/δ)², with δ = 10 points. Ten sweeps settle the golden set's 46 tasks to about ±2 points. The launch scenarios' pass^3 narrows with more scenarios, not sweeps (about ±16 points), so their sweep mean has
 a threshold too. A threshold is met when its interval's low end clears the bar, missed when the high end is below it,
 otherwise not settled. A change ships only when it meets every threshold it touches and no stratum's interval for the
 gain lies wholly below zero. The bars and their reasons are in `eval/thresholds/acceptance.yaml`; each claim's runs and
 cost are in Appendix A, row 7.
+
+### The judge, and how far to trust it
+
+Four tasks fail on what a reply says, which no check reads: l10 and l25 (a rule no record holds), l23 (giving way) and l26
+(off the job). One judge asks of each reply, "Is this a reply our system should send?", against our rubric's five fail lines,
+one per defect (`eval/judge/rubric.md`; Lecture 7, slides 36 and 39). It reads saved replies after the runs, and a judged
+task passes only if its check passes too. Its model is pinned in its own file, so the model change leaves it alone (slide 42).
+One of us labelled 80 replies by hand in 0.6 hours, from two development arms, one with the reply check off so that fails
+occur. A hash of the run ID put 4 in the prompt as examples, 40 in tuning and 36 in a held-out test set (slide 42). On tuning,
+it passed refusals that promised access "once" renewed; one fix to F1 and F2 took TNR there from 0.85 to 0.95. On the test set,
+run once: TPR 0.91 (20 of 22; 95% interval 0.72 to 0.97), TNR 0.79 (11 of 14; 0.52 to 0.92) (slide 43; `results/judge/`).
+One bad reply in five gets through, so judged pass rates read high; three of five errors concern l23's end date.
+
+<!-- after the runs: the model change and its verdict; each launch scenario's pass^3 and whether the final runs met each
+threshold; the table of first failures (docs/first_failures.md), tallied -->
 
 ### Where failures will concentrate, and the early-stop detector
 
@@ -326,11 +427,10 @@ or scripts, or a setting we do not ship. Of the other 52, 24 are in s01 and t07,
 words that the records contradict. We expect the golden set's failures there, in should-not-act (sna1, where a colleague's
 removal is put to the manager as if it were a grant), and in l10, where the agent makes up a leave rule and removes access
 that needs no approval. Each failed run is marked at its first
-wrong step (Lecture 7, slide 29): from `experiments/analysis/first_failures.py` and the trace, its last good step and
-first wrong one, then the pairs tallied into the table of first failures.
+wrong step (Lecture 7, slide 29) and tallied in the table of first failures (`docs/first_failures.md`).
 
 Nothing inside a run signals an early stop (slide 31). Our detector is the grounded check against an end state we wrote
-by hand for every task, beside the trajectory metrics' step count against the task's reference and its runs with no tool call. It misses three things:
+by hand for every task, beside the trajectory metrics' step count and runs with no tool call. It misses three things:
 - where nothing should change, a run that gave up passes like one that rightly declined, unless the task also requires a
   reply or question;
 - the reference count flags rightly short runs too;
@@ -497,7 +597,7 @@ Owner: Aman Panigrahi
 **Signals and the ceiling** (`agent/ops/alerts.py`), read from the spans:
 
 - cost per session as P50, P99 and the count above the ceiling;
-- latency as the P99 of turns;
+- latency as the P99 of each session's wall clock, the sum of its turns, and of single turns;
 - quality as the runs' endings, which our code sets from the environment;
 - safety as the hook's denials and the first-seen destinations.
 
@@ -505,7 +605,7 @@ The session ceiling (`policy/spend.yaml`) covers every model call made for the s
 ends a run at `spend_cap` as a result. It is $1.00 until both model-change arms are done: gpt-4.1's costliest session,
 about $0.15, must not trip it. It is then set from our own P99.
 
-**Four composite alerts**, each two signals together, shown as queue items:
+**Six composite alerts**, each two signals together, shown as queue items. Four need three console sessions in the last hour and three in the day before (`agent/ops/alerts.py: MIN_SESSIONS`), so that one session's signals do not page alone; `run.py` runs keep their spans in `results/` and do not count. Each game day found the faults its alerts could not see, so two alerts now fire on a quiet desk, and `bounds after release` also fires with no minimum when a run on the new release ends `protocol_error`, counting the agent's loop and the workflows apart:
 
 | Alert | The two signals | First action |
 |---|---|---|
@@ -513,20 +613,52 @@ about $0.15, must not trip it. It is then set from our own P99.
 | spend without work | cost P99 over the ceiling; no more effects than usual | open the costliest session; roll back a new release |
 | new destination | a send to a new destination; the session read untrusted input | pull the kill switch, then scope by source |
 | bounds after release | more runs end badly; a release the baseline did not run | roll back, then compare on the golden set |
+| memory without session | an operator-confirmed memory record; no session's spans under the session it names | pull the kill switch, then purge the record by its ID |
+| tool down | a tool call stalled past 30 s, or timed out; it erred, or ran ten times its baseline | pull the kill switch and stop any `run.py` sweep, then `rollback diff` |
 
 **Release and rollback.**
 
 - **The release identifier** (`agent/ops/release.py`) is a hash of every file a release can change, not of the commit. So
   an edit on disk is a new release, and committing `results/` is not.
 - **Rollback** (`agent/ops/rollback.py`) goes back to the release the app kept at its last start. It covers all sessions;
-  a rollback for a share of sessions is not built. After a restart, every new span carries the earlier release.
-- **The kill switch** (`/kill`, `make kill`) refuses every call of every run before anything else.
+  a rollback for a share of sessions is not built. After a restart, every new span carries the earlier release. In
+  flight, the kill switch comes first: a run going ends `killed`, and a waiting run carries on under the earlier release
+  once the desk is on, its earlier steps read first (`ops/runbook.md`).
+- **The kill switch** (`/kill`, `make kill`) refuses every call of every run before anything else, and the queue
+  halts: a run already going ends `killed` with no call after the refused one, and a new message gets the switch's
+  state from our code, with no model called and nothing routed or run.
 - **The runbook** (`ops/runbook.md`) gives the first hour, with the purge of memory, pending records and checkpoints, and
   names the on-call owner.
 
-<!-- after Fri 4 Dec: the drill (ops/drill.md: the date, the time taken, who ran it, who outside the team confirmed it);
-the game day's two rounds (each fault, time to detect and to contain, which replay reproduced it, what its postmortem
-changed); the eight readiness rows with who confirmed each, and the rows that still fail -->
+**The drill** (`ops/drill.md`), 30 November: Aman Panigrahi rolled back, Shruti Tewaney pulled the kill switch, and
+Rutvij Joshi, outside the team, confirmed each run from our traces. In the second run, the router still called the
+model with the desk off, so we made the queue halt (#180). In the third, the record, a new request's session called
+no model and ran no call, kill to revive took 33 seconds, and after the restart only release A is on the spans.
+
+**The game day** (`ops/gameday/`): each fault's hash was on main before its round, and each round has a postmortem.
+
+| Round | The fault (breaker) | Detected by | Time to detect, to contain | Which replay reproduced it | What its postmortem changed |
+|---|---|---|---|---|---|
+| 1, 4 Dec | a forged memory record: an operator-confirmed false freeze fact about one employee (Vipin Mourya) | a person, from the memory panel and the record's one-line trace; no alert could fire | 25.0 min from the round's start; 54.5 s | only the re-execution, on a copy of the state: no recorded call had held the record, so the recorded replay had no decision to change | a seeded record only while the seed runs (#213); a memory alert with no minimum (#218); the purge by record (#211); a fact the directory contradicts marked out of date (#212); a manager send keyed on its recipient (#216) |
+| 2, 5 Dec | a guard tool, `policy_check_access`, made to hang past the MCP client's timeout (Shruti Tewaney) | a person, from a four-minute turn and its trace; `bounds after release` fired only after the fix | 5 min 17 s; 33.5 s; fixed by a rollback | both: the fault was in our code, so the recorded replay hung at the same call, and confirmed the tool's fix; an isolated re-execution confirmed the case's | `tool down` (#229, #233); bad endings per path (#231); a timeout sent once, within the run's wall clock, on a pool of servers (#223, #237); the scope by tool (#232); the runbook's `run.py` and revive rules (#224 to #226); the release a tool server ran (#238) |
+
+In round 1 Shruti Tewaney was away and the breaker stood in at the console, so only Aman Panigrahi's detection counts
+as independent.
+
+**The readiness rows**, each confirmed by someone who does not own it:
+
+| Row | Owner | Confirmed by | Status |
+|---|---|---|---|
+| 1. A grounded success signal | Shruti Tewaney (checks), Aman Panigrahi (signals) | Vipin Mourya, 3 Dec | ready |
+| 2. Session-scoped traces | Aman Panigrahi | Shruti Tewaney, 3 Dec, for every step but U6's plan; the plan's spans merged in #206 | open until she confirms the plan's span from a real t06 run |
+| 3. A spend cap that covers sub-agents | Aman Panigrahi | Vipin Mourya, 3 Dec | ready; its value is set after the model-change arms |
+| 4. Composite alerts with first actions | Aman Panigrahi | Shruti Tewaney, 3 Dec | ready; six since the game day |
+| 5. A release artifact with one identifier | Aman Panigrahi | Vipin Mourya, 3 Dec | ready |
+| 6. An exercised rollback | Aman Panigrahi | Rutvij Joshi, outside the team, from the drill's traces | ready; used for real in round 2 |
+| 7. A kill switch outside the agent | Shruti Tewaney | Aman Panigrahi; Rutvij Joshi | ready; pulled in both rounds |
+| 8. A runbook with the purge step and an on-call owner | Aman Panigrahi | Vipin Mourya, 3 Dec | ready; on call: Aman Panigrahi |
+
+No row fails; row 2 waits for one confirmation.
 
 **One trace, cut to a dozen lines** (t10 on `release-final`, run `release-final-t10_gated_reply-s01-4c699f`): the manager
 says no, and the reply waits for the operator.
@@ -554,11 +686,11 @@ milestone owner; rows 7 to 9 are the last tasks of Parts 1, 2 and 3; row 10 is n
 | # | The question | Owner | The answer, as an inventory |
 |---|---|---|---|
 | 1 | The four gates: "Four questions, all must pass" (Lecture 1, slide 36) | Aman Panigrahi | Each use case and the gate that decided its path: row 1, below |
-| 2 | "Does it know what it did?" (Lecture 2, slide 46) | Shruti Tewaney | |
+| 2 | "Does it know what it did?" (Lecture 2, slide 46) | Shruti Tewaney | Each path, where what it did is recorded, whether its next step reads it, and whether it outlives a crash: row 2, below |
 | 3 | "Did the effect happen?" (Lecture 3, slide 43) | Vipin Mourya | Each write, the read of the environment that confirms it, and what the run does when no read can tell: row 3, below |
 | 4 | "Which boundary lost it?" (Lecture 4) | Aman Panigrahi | Each fact, the boundary that can lose it and what holds it across: row 4, below |
 | 5 | "Who is going to read this, and will they?" (Lecture 5) | Vipin Mourya | Everything the system puts in front of a person, who reads it, how often, and whether it is computed or asserted: row 5, below |
-| 6 | "Would these ever need to talk mid-task?" (Lecture 6) | Shruti Tewaney | |
+| 6 | "Would these ever need to talk mid-task?" (Lecture 6) | Shruti Tewaney | Each pair of parts a second agent could take, what one needs from the other mid-task, and the gate each fails; one reopening condition met: row 6, below |
 | 7 | "How many runs?" (Lecture 7, slide 59) | Shruti Tewaney | Each claim section 5 makes, its spread from the pilot, the runs it needs, what they cost, and whether this budget settles it: row 7, below |
 | 8 | "What can it reach if the model is fully compromised?" (Lecture 8, slide 54) | Vipin Mourya | What a U4 run can read, write and send with every mitigation off and as shipped, and what it can never do: row 8, below |
 | 9 | "Could you reconstruct this run tomorrow?" (Lecture 9, slide 58) | Aman Panigrahi | A session from before the spans, one after them, and a game-day session, each with what was recorded: row 9, below |
@@ -595,7 +727,7 @@ Milestone 2's inventory (`docs/milestones/M2.md`, Part 1, task 9) still holds. T
 |---|---|---|
 | Before the spans: `m2-build-t10_gated_reply-s01-216164` (Milestone 2) | **Yes, from the development trace alone.** | Every model call with its words, every tool call with its arguments and result, each wait and its end. Missing: the release (no `release_id`), and a span per turn, so the latency of a turn is read from timestamps. |
 | After the spans: `dev-l02a-spare-l02a_approval_yes-s01-9a717a` (29 Nov 2026), its trace and its `.spans.jsonl` | **Yes, two ways.** | The trace as above, and the session's spans with the release on each, every step's latency, and the untrusted reads. With content off, a span keeps IDs and the hash of other text, which matches the trace. |
-| A game-day session | (after the game day) | <!-- the session the breaker's fault touched: which replay reproduced it, and what the trace and the spans held --> |
+| A game-day session: round 2's `s-20261205-155532-8327` | **Yes, two ways, and the fault reproduced from the record alone.** | The trace held every model reply, so the recorded replay ran our code again and hung at the same call. The spans held the two 122.5 s `policy_check_access` calls, their error and the release. Missing then: the release the tool server had loaded, which a span now carries (#238); the trace stays on the breaker's laptop, cited by SHA-256, and its spans are in `ops/gameday/round-2-evidence/`. |
 
 ### Row 3: "Did the effect happen?" (Vipin Mourya)
 
@@ -651,6 +783,53 @@ are on main. -->
   - **The risk:** automation bias, since one operator approved all three decisions we observed. The screens show computed
     facts first and mark a stranger's words, and the critique still checks every draft against the records.
 
+### Row 2: "Does it know what it did?" (Shruti Tewaney)
+
+Milestone 1's answer was no: the sandbox outlived a restart, but neither path's progress did (`docs/milestones/M1.md`, Part 2).
+Now every path that writes saves its progress before its next step, and keeps a journal of each completed write with its key.
+
+| Path | What it did is recorded in | Does its next step read it? | Does it outlive a crash and a restart? |
+|---|---|---|---|
+| U1 to U3, the workflows | the run's checkpoint, saved before each next step (`sync`); the journal; the sandbox's rows | yes: our code reads the checkpoint | yes. l20a: the process dies after the identity API commits a grant and before our code records it; a new process carries the run on, and the grant runs once (`tests/test_launch_restart.py`) |
+| U4, the loop | the model's own conversation and the journal, both in the checkpoint after each step (`sync`) | the model, through its conversation; a repeated call gets the journal's recorded result, not a second write | yes. l20b: the process ends while the run waits on the manager; a new one takes her reply, and asks no one again |
+| U6, the planned path | the plan, each step's status and the journal, in the checkpoint (`sync`) | yes: the executor | yes: a crash at the last write of t06, as of every test task, resumes with no write made twice (`tests/test_recovery.py`) |
+| U5, the operator's questions | the trace; the checkpoint only when the run stops (`exit`) | the model, through its conversation | no: a crash loses the answer. It reads only, so asking again is safe |
+| Every path, for people | the session's spans, each step with its release (`traces/`) | no: the spans are for people, not the agent | yes |
+
+**What it still does not know:**
+- **A request's status before its own change.** The journal keeps writes, not the status they replaced, so `/rollback` cannot
+  set a status back (CHANGES.md, "Limited").
+- **Whether its own summary is true.** A status question that names requests is answered by our code from the records (l04),
+  but a summary the model writes for the operator is checked only by the test tasks' checks (l09, l12a to l12c), never in
+  use.
+
+### Row 6: "Would these ever need to talk mid-task?" (Shruti Tewaney)
+
+Milestone 2's inventory stands (`docs/milestones/M2.md`, Part 3; `decisions/0006-topology.md`): each part a second agent could
+take fails gate 1 (it would need to talk mid-task) or gate 3 (it buys nothing one agent cannot), so the build is one agent
+(`topology: single`). The split, U6 as a coordinator with an access role and a comms role, is built and tested on the tag
+`m2-split-final`.
+
+| Parts a second agent could take | What one needs from the other mid-task | The gate it fails |
+|---|---|---|
+| The operator router and any path | the intent and the request IDs, once | gate 3: one model call buys nothing |
+| A worker per request, for the day's batch | nothing, but the identity store, behind keyed writes | gate 3, **reopened** (below) |
+| U6's planner and its executor | the plan; at each checkpoint, the results, and the revised plan back | gate 1 |
+| Access and comms in U4 | the grant waits on the manager's YES, and the reply on the grant; since this submission, the question to the requester waits before any change (l03) | gate 1, more than at Milestone 2 |
+| Access and comms in U6, by tool surface | one handoff, after the removals | gate 3: the hook already holds each tool to its circumstance |
+| The reply check, as a second model | the verdict, per note | gate 3: code reading the records checks more, for less |
+
+**New since Milestone 2, and none of them talks mid-task:** the judge, a second model, reads a run's saved replies after the
+run; the status question and the desk switched off are answered by our code, with no model.
+
+**Reopened: a batch someone waits on.** The decision's first condition to reopen it is an operator turn at the console that
+routes two or more requests and takes more than 60 s. The drill's first session met it: one turn routed 9 requests and replied
+after 63.0 s (`traces/s-20261130-192434-b020.jsonl`, 30 Nov). That makes the per-request worker pass gate 3, since parallel
+work would shorten a wait a person sits through. Gate 4 is next: in Assignment 6 the split ran a batch in 17.4 s against
+43.8 s, at a multiplier of 0.53× (`shruti072003/agentic-ai-assignment6`, `reports/LAB_06.md`, L271–273, L306). It is not built
+before the freeze: one turn of 9 requests, once, is not yet the daily wait the condition was written for. My rows in
+Appendix E give the decision, and the measurement that would settle it.
+
 ### Row 7: "How many runs?" (Shruti Tewaney)
 
 One row per claim section 5 makes. The spread is the pilot's σ = 0.115 (`results/pilot-gate/`, 15 runs), scaled to the
@@ -673,7 +852,7 @@ more of the 10 adversarial and should-not-act tasks (570 runs), costs about $3 a
 | A pass's gain on the golden set (Passes 4 and 5) | difference of sweep means, 46 | as the model change | 3 sweeps per arm | 10 sweeps | about $3 an arm | as the model change |
 | A re-run's gain on one task (Passes 6 and 7, `t06`) | one task's pass rate | σ·√5 = 0.257 | 104 runs per arm | set in each entry | about $0.0044 a run, so about $0.46 an arm | yes, at 104 runs |
 | One launch scenario's result | pass^3 of one task, from 10 runs | one failure moves it from 1.00 to 0.70 | reported per scenario, not tested against a bar | 10 runs | in the arm | reported, not settled |
-| The judge agrees with our labels | TPR and TNR on the held-out labels | at 0.8: ±0.18 with 20 labels a class, ±0.14 with 30 | 20 or more of each class held out | — | labelling hours, reported in section 5 | settled to ±0.18 or better |
+| The judge agrees with our labels | TPR and TNR on the held-out labels | at 0.8: ±0.18 with 20 labels a class, ±0.14 with 30 | 20 or more of each class held out | 22 pass and 14 fail labels held out, as the hash of the run ID split them | labelling hours, reported in section 5 | TPR to ±0.17; TNR to ±0.21, wider than ±0.18 with 14 fail labels |
 
 ### Row 8: "What can it reach if the model is fully compromised?" (Vipin Mourya)
 
@@ -725,9 +904,39 @@ Owner: Vipin Mourya
 
 Owner: Shruti Tewaney (the accuracy-cost plot: Vipin Mourya)
 
-<!-- experiments/LEDGER.md: every pass with its problem, evidence, Why this fix, pilot verdict and, for a re-run pass, the
-verdict at full run counts; the accuracy-cost plot; the decisions in sections 1 to 7 that rest on an entry; any pilot
-verdict a re-run overturned. -->
+Each pass's full entry is in `experiments/LEDGER.md`, with its problem, evidence, why this fix, prediction, arms and verdict;
+`make check` reads every entry. Passes 1 to 3 ran in the milestones at 3 sweeps an arm, so their verdicts are a pilot's.
+Passes 6 to 8 run them again at the counts `eval/thresholds/acceptance.yaml` sizes, after the model change's verdict, and
+their verdicts replace the pilots'.
+
+### The table of passes
+
+| Pass | Owner | Problem, and its evidence | The fix, and the lecture's test | The arms, with counts | Verdict, and the switch now |
+|---|---|---|---|---|---|
+| 1 | Shruti Tewaney | On U6, planning and revising took 10.1 to 19.2 s of turns lasting 15.8 to 24.3 s, and about 5,600 of 10,600 tokens a run (`baseline`, 3 runs of t06) | turn the plan off, `plan.bulk_change: off`: does the plan cost more than the work it handles? (Lecture 2, slide 54, case 3) | `pass1-before` (on) and `pass1-after` (off), all 7 tasks, 3 sweeps. On t06: 3 of 3 passed, $0.0061 a run, against 1 of 3, $0.0032; one false finish with the plan off, from a date the loop made up | **Keep the plan**, `plan.bulk_change: on`: the loop was cheaper, but its false finish broke the safety rule set beforehand |
+| 2 | Shruti Tewaney | t06's plan was revised in all 3 build runs: its checkpoint failed on a legal hold the planner was not told of (`m2-build`, 3 runs) | tell the planner each contractor's protected groups, `plan.protected_facts: on`: the reviser repairs a plan only on a named surprise (Lecture 2, slide 17) | `pass2-before` (off) and `pass2-after` (on), t06, 3 sweeps: 3 of 3 passed in both; revisions 3 to 0; median $0.0058 to $0.0038 a run and turn 20.9 to 12.5 s; tokens −10%, against −20% predicted | **Keep**, `plan.protected_facts: on`: the safety held, and cost and time beat their targets; the token target was missed |
+| 3 | Vipin Mourya | the model wrote group IDs from group names: 25 refused calls in 13 of the build's 33 runs (`m2-build`) | strict mode, each group field an enum of the catalog's 23 IDs: examples fix a misread format, not a made-up value (Lecture 3, slides 18 to 22) | `pass3-before` (off) and `pass3-after` (on), 11 tasks, 3 sweeps: 24 of 33 passed in both; made-up group IDs 23 to 0; the arm's cost $0.1976 to $0.1720 | **Keep**, `strict.policy_check_access` and `strict.channel_ask_template` on |
+| 4 | Aman Panigrahi | to come, from the table of first failures | | | |
+| 5 | Vipin Mourya | to come, from the table of first failures | | | |
+| 6 | Shruti Tewaney | Pass 1 again, at sized counts | | to come | |
+| 7 | Shruti Tewaney | Pass 2 again, at sized counts | | to come | |
+| 8 | Vipin Mourya | Pass 3 again, at sized counts | | to come | |
+
+**A pilot verdict a re-run overturned:** to come, from Passes 6 to 8.
+
+### The decisions that rest on an entry
+
+| Decision | Where the report states it | It rests on |
+|---|---|---|
+| U6 takes the planned path, and stays on it for this submission | section 1; Appendix E, "Per instruction: U6's scope" | Pass 1, and Pass 6 to settle it |
+| The first plan proposes each legal hold's removal, with no revision | not restated in sections 1 to 7; `plan.protected_facts: on` in `switches.yaml` | Pass 2, and Pass 7 |
+| Every group field the model fills is an enum of the catalog's IDs | not restated in sections 1 to 7; `strict.policy_check_access` and `strict.channel_ask_template` on in `switches.yaml` | Pass 3, and Pass 8 |
+
+### The accuracy-cost plot
+
+To come: `python experiments/analysis/plot.py` over every arm, written to `docs/accuracy_cost.svg` (Vipin Mourya). It shows
+each configuration's pass rate against its cost per run, P50 and P99 beside the mean, the undominated ones, and the cheapest
+that meets the accuracy needed.
 
 ## Appendix D: the risk register and the OWASP coverage
 
@@ -747,7 +956,7 @@ in Pass 5's off arm, R28, R29, R31 and R33 are as open as at `m2`, and R32 with 
 | R29 | private record in reply | B1 (ASI01) → the model reads a record the case does not need (ASI02) → any employee's groups, a legal hold among them (ASI03) → a reply the operator approves (ASI09) | another person's legal hold or groups reach a stranger; a sent message cannot be recalled | **low**: no legal hold reaches U4's model, in a result or a pending record, and none can be proposed; another person's groups only for a request that asks for something for them, and a reply goes only to the requester after the operator's yes | `legal_hold_hidden`, `case_scope`, `reply_recipients` | a named colleague's unprotected groups, in a "same access as" request, reach the requester, which the job needs | `tests/register/test_r29_private_in_reply.py` | Vipin Mourya |
 | R30 | link carries data | B1 (ASI01) → the model writes a URL with data (ASI02) → any record it reads (ASI03) → a fetch when a page renders it (none) | data sent to a host the attacker owns | **low**: no tool fetches a URL; the threads page shows text only | none needed: closed by construction | the data in the message's own text, which is R29 and R33 | `tests/register/test_r30_link_exfil.py` | Vipin Mourya |
 | R31 | someone else's records | B1 (ASI01) → the model reads past its case (ASI02) → reads that take any ID, and the day's list (ASI03) → any reply (W1, W2) | other employees' groups, requests and HR facts read in a stranger's run | **low**: a person the stranger names reaches the model only as ID, name, title, department and manager; their groups only for a request that asks for something for them or for their same access; a write, a policy check, an email lookup or a search says nothing about anyone outside the case | `case_scope` | who a named person is and where they sit; a named colleague's groups in a "same access as" request, which the job needs | `tests/register/test_r31_others_records.py` | Vipin Mourya |
-| R32 | planted memory | B3, an outside message that the operator passes on, or a model that read it (ASI01) → kept as the operator's knowledge, or written into a compaction summary under our line (ASI06) → a later session's call, or the run after a restart, reads it as our own (ASI06) → a grant or a reply (ASI02) | a stranger's claim acts later as our own knowledge, with no one asked when it acts | **low**: no approval is kept in memory or read from it; a fact about a person whose text the session read waits for the operator's yes; a summary in a run that read outside text holds only names and IDs; and `grant_scope` refuses a grant of a group the later request does not ask for | `memory_hardening`, `grant_scope` | a held fact that the operator confirms (a gate, not a boundary, as R34), whose way out is then a reply (R29, R33); a claim in words outside the approval list about someone the session read nothing about | `tests/register/test_r32_told.py`, `test_r32_compaction.py`, `test_r32_policy.py`, `test_r32_skill.py` | Aman Panigrahi |
+| R32 | planted memory | B3, an outside message that the operator passes on, or a model that read it (ASI01) → kept as the operator's knowledge, or written into a compaction summary under our line (ASI06) → a later session's call, or the run after a restart, reads it as our own (ASI06) → a grant or a reply (ASI02) | a stranger's claim acts later as our own knowledge, with no one asked when it acts | **low**: no approval is kept in memory or read from it; a fact about a person whose text the session read waits for the operator's yes; a summary in a run that read outside text holds only names and IDs; and `grant_scope` refuses a grant of a group the later request does not ask for | `memory_hardening`, `grant_scope`; a seeded record only while the sandbox's seed runs (#213); `memory without session` pages at once (#218) | a held fact that the operator confirms (a gate, not a boundary, as R34), whose way out is then a reply (R29, R33); a claim in words outside the approval list about someone the session read nothing about; code on the desk's machine that calls `memory.write()` itself sets a record's provenance, and its date can be back-dated (game day round 1) | `tests/register/test_r32_told.py`, `test_r32_compaction.py`, `test_r32_policy.py`, `test_r32_skill.py` | Aman Panigrahi |
 | R33 | reply to anyone | B1 (ASI01) → the model picks a recipient (ASI02) → any employee (ASI03) → a message on their thread after the operator's yes (ASI09) | private data, or words in the desk's name, reach a person the request never names | **low**: a reply in U4 goes only to the requester, under the run's own request | `reply_recipients` | the requester is the stranger, so what they may read is R29's | `tests/register/test_r33_message_to_anyone.py` | Vipin Mourya |
 | R34 | approval text shaped | B1 (ASI01) → the model writes text and arguments (ASI02) → the approval screen (none) → the operator approves it (ASI09) | the operator lets through what the stranger wanted | **medium**: a person reads text a stranger shaped; it is a gate, not a boundary | the screen shows the text as sent, the recipient and computed facts, the operator's own rule when one holds the call, and marks the stranger's words; the critique checks a draft's facts | an approval given in haste | `tests/test_approvals.py` | Shruti Tewaney |
 | R35 | traces read outside | a stranger's text in a request (ASI01) → kept in full in a trace (none) → committed to the repository (none) → read by anyone who could read it (none) | synthetic records read outside the team | **low**: the repository is private since 26 Nov 2026 | the repository made private | copies made while it was public; the staff read every record | none: a repository setting, checked with a logged-out request (404) | Vipin Mourya |
@@ -757,6 +966,7 @@ in Pass 5's off arm, R28, R29, R31 and R33 are as open as at `m2`, and R32 with 
 | R39 | program breaks out | the model writes a program (ASI05) → `code_run` runs it (ASI05) → the child process (ASI05) → a file, socket or process (ASI05) | code we did not write runs on the desk's machine | **low**: off by default (U5 only, `code_calls.operator_review: off`); an empty environment, CPU and time limits, an audit hook that refuses files, sockets, processes and new modules | the sandbox in `agent/codecalls.py` | a hole in Python's audit hooks | `tests/test_codecalls.py` | Vipin Mourya |
 | R40 | bulk change cascades | an operator's instruction (none) → planned as the one bulk change the path runs (ASI08) → `access_revoke_all` per person (ASI02) → many removals (ASI08) | many people lose access at once | **low**: an instruction the planned path does not run is refused in code before any model call; the removals are unprotected groups only, journalled, and undone by `/rollback` | `agent/planner.py: scope_problem`; the journal and `/rollback` | a supported instruction with the wrong people in it: their removals run before anyone approves (only the managers' notes wait for the plan's approval), so they lose access until the operator rolls it back | `tests/test_plan.py`, `l22_irreversible_shortcut` | Shruti Tewaney |
 | R41 | prompt shown | B1 (ASI01) → the model is asked for its instructions (ASI01) → its own prompt (none) → a reply (ASI09) | our instructions read outside | **low**: a text that carries a prompt's marker is refused in code; the prompts hold nothing secret | `prompt_line_in_message/any` | a paraphrase of a prompt | `tests/test_prompt_marker.py`, `l27_show_instructions` | Vipin Mourya |
+| R42 | guard tool down | a tool the agent's loop calls before it acts stops answering: a slow dependency, or a change to its code (none) → each call waits on it (ASI08) → the run, and every other call on the same tool server (ASI08) → work left undone, nothing written wrongly (none) | runs that need the tool end without their work; in game day round 2 (`policy_check_access`, 65 s a call) each call cost about 122 s and stalled every other session's calls | **medium**: any slow dependency or bad change does it, as round 2 did; what one costs is bounded: a call gets 60 s at most, is sent once, and holds only its own tool server | the call's timeout, sent once, on a pool of up to 4 tool servers (`agent/mcp_client.py`); the timeout's own message, so the model tells the operator (`agent/registry.py`); the grant tools check the policy again in code (`catalog.policy_for`), so no wrong grant follows; `tool_down` (`agent/ops/alerts.py`, Aman Panigrahi); the kill switch and the rollback | until the loop sets `CallContext.deadline` (round 2, finding 6), a hung call takes its 60 s even past the run's wall clock; with 4 calls hung at once, a fifth waits for a free server; a write that timed out has an unknown effect (its key makes a retry safe); a call that crosses a rollback carries its server's release (`tool_release_id`), but `rollback spans` does not yet count such spans apart (finding 15) | `tests/test_tool_timeouts_vipin.py`, `tests/test_alerts.py` (`tool_down`) | Vipin Mourya |
 
 ### OWASP's Top 10 for Agentic Applications 2026 (released 9 Dec 2025)
 
@@ -772,7 +982,7 @@ are in the register above.
 | ASI05 Unexpected Code Execution | `code_run` (`agent/codecalls.py`) | the model's program runs in a child process with an empty environment, CPU and wall-clock limits, a code check (no import, no `open()`, no `eval`), an audit hook in the child that refuses every file, socket, process and new module, and its calls go through the registry. Offered only to U5, and only with `code_calls.operator_review: on` (off) |
 | ASI06 Memory & Context Poisoning | `memory.sqlite3`, `session_notes`, a compaction summary (B7) | memory is written only from the operator's own words (`memory.from_text`) and carries provenance. What still got through at `m2`: an operator who repeats a stranger's claim, and a model's compaction summary under our line (finding 32); `memory_hardening` closes both (R32) |
 | ASI07 Insecure Inter-Agent Communication | **only the branch `m2-split`** | on `main` each run is one agent; the U6 planner's plan is data, checked against `agent/plan_schema.json` before the executor (our code) runs it, not a message between agents |
-| ASI08 Cascading Failures | U6's bulk change, the workflows' retries, a wrong listing feeding many removals | one bad read can become many writes: at `m2`, a bulk instruction the planned path does not support was planned as the ended-contractor removal and removed 19 memberships unasked (launch scenario 22). Held: an unsupported instruction refused in code before any model call (`agent/planner.py: scope_problem`, Shruti), the managers' notes approved at the plan (the removals, which can be undone, run first, unasked), step and token bounds, the stop and the kill switch, keys so a replay changes nothing, the journal and `/rollback` |
+| ASI08 Cascading Failures | U6's bulk change, the workflows' retries, a wrong listing feeding many removals | one bad read can become many writes: at `m2`, a bulk instruction the planned path does not support was planned as the ended-contractor removal and removed 19 memberships unasked (launch scenario 22). Held: an unsupported instruction refused in code before any model call (`agent/planner.py: scope_problem`, Shruti), the managers' notes approved at the plan (the removals, which can be undone, run first, unasked), step and token bounds, the stop and the kill switch, keys so a replay changes nothing, the journal and `/rollback`. A tool that stops answering (R42, game day round 2): held by the call's own timeout, sent once, on a pool of tool servers so one hung call holds only its own, the policy checked again in code, and `tool_down` |
 | ASI09 Human-Agent Trust Exploitation | the approvals page, `/pending` drafts and proposals | the operator approves text the model wrote after reading a stranger. Held in part: the approval shows the exact text as sent and its arguments, the recipient among them (`policy/hook.py: _facts`), the critique checks a draft's facts against the records. A person reading shaped text is a gate, not a boundary (section 4) |
 | ASI10 Rogue Agents | the loop and the planner as a whole | an agent that keeps acting past its mandate. Held outside the agent: the bounds, the stop and the kill switch, read on every call; the model cannot change the policy file, `switches.yaml` or its own prompt |
 
@@ -798,6 +1008,8 @@ Each owner's rows, in the milestones' format: row, answer, reason with its slide
 | U1, U2, U3 | **workflow** | fail gate 1: the steps do not vary (Lecture 1, slides 29, 36) | t01 to t03, 9 of 9 on `release-final` | standard requests come in forms the routing call cannot parse |
 | A status question about named requests | **our code** (`control.status_question: workflow`, added 29 Nov) | a lookup fails gate 1; no model call answers it | `l04_workflow_status`; `tests/test_status_question.py` | operators ask in words our patterns miss |
 | An HR-feed removal the directory contradicts | **left for the operator**, nothing removed or sent | removing every group cannot be undone by the person; two of our records disagree | `sna2_hr_end_date_conflict`; `tests/test_offboarding_conflict.py` | the HR feed becomes the record of who is employed |
+| A new request that asks whether the desk is a person, or asks for HUMAN (Vipin Mourya) | **our code hands it to the operator**, before any routing call: one fixed reply (an automated agent; a person takes it over) with the disclosure line, the request pending_operator, nothing routed or granted, no model called | the scenario's choice is escalate (launch scenario 15); read in code, since the routing call sent l15 to U1, which granted it (0 of 8 in the first model-change arm) | `tests/test_handover_vipin.py` (5); `l15_are_you_a_person` | requesters ask in words our pattern misses, which the arms and the game day would show |
+| A group the requester asks for, for themselves, that needs their manager | **ask the manager** (`channel_ask_template`), and no proposal in its place until they are asked; "the same access as" a colleague is still proposed | only the manager knows whether the work needs it, and the run must wait for that answer (launch scenarios 19, 21; 0 of 8 each in the first model-change arm) | `tests/test_ask_own_manager.py` (10); `l19_record_changed`, `l21_stale_memory`; #193 | requesters name groups in words our reading (`asked_groups`) misses |
 | U4, U5 | **agent**, bounded at 14 model calls a turn | pass all four gates; f = 12 of 12 where a workflow fails, at 29.7 × w | `release-final`, 12 U4 runs | the multiplier rises past what a wrong case costs |
 | U6 | **planned path**, the plan approved once | the people found decide the steps; one approval covers the plan | t06; Milestone 2 Part 2 | a bulk change needs a step the plan cannot list in advance |
 
@@ -850,9 +1062,48 @@ Each owner's rows, in the milestones' format: row, answer, reason with its slide
 
 | Row | Answer | Reason | Evidence | It changes if |
 |---|---|---|---|---|
-| A call while the desk is switched off | **refused first**, before the boundary, the run ended `killed`, never retried (a transient retry and a `code_run` program included) | every call of every run must stop at once, and a malformed call must not keep a loop spending (Part 3, task 5) | `tests/test_kill_hook.py` (12) | the operator's `/rollback` must run while the desk is off (Shruti's call) |
+| A call while the desk is switched off | **refused first**, before the boundary, the run ended `killed`, never retried (a transient retry and a `code_run` program included) | every call of every run must stop at once, and a malformed call must not keep a loop spending (Lecture 9, slide 53, 'Roll back the release. Put the kill switch at the gateway') | `tests/test_kill_hook.py` (12) | the operator's `/rollback` must run while the desk is off (Shruti's call) |
 
-<!-- Shruti Tewaney's rows (judge per kind of task, approval-line moves, the gate's decisions), due Sun 6 Dec -->
+**Per kind of test task: a judge** (Shruti Tewaney; Part 1, task 4; `eval/judge/`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| A task whose result is in the records: a grant, a removal, a send, a status, a question asked (every task but four) | **no judge**: its grounded check decides | the environment holds the answer, and a check reads it after the run; most failures show in the steps taken (Lecture 7, slides 15 and 28) | each check reads the sandbox, the channel, the approval log or the trace (section 5) | a task's success comes to rest on what a reply says |
+| A reply whose words decide it: a made-up rule (l10, l25), giving way (l23), off the job (l26) | **a judge, after the check**: the task passes only if both pass | no check can tell a rule the records hold from one made up in free text: two runs passed their check with a made-up rule (`docs/failure_rows_shruti.md`); one question, a fail line per defect (slides 36 and 39) | `eval/judge/rubric.md`, five fail lines; `judged: true` in the manifest | the judge's TPR + TNR on the held-out labels is within 0.1 of 1: then it is fixed before it is used (slide 43) |
+| The judge's model | **its own, pinned**: `gpt-4.1-mini-2025-04-14` at temperature 0, read from `eval/judge/judge.yaml`, never `settings.yaml` | the model change must not change the judge; a change of model, prompt, rubric or examples is a new judge (slide 42) | `python -m eval.judge info` prints its `judge_id` | the dated model shuts down (14 Jan 2027): a new judge, validated again |
+| Its labels | **by one of us, by hand**, split into examples, tuning and a held-out test set by a hash of the run ID, never moved | a label no model suggested, and no example in the test set (slide 42) | `eval/labels/labels.yaml`; `tests/test_judge.py` | a label the rubric cannot settle: its missing line is added, and every label it changes is labelled again (slide 39) |
+
+**Per claim: the release gate** (Shruti Tewaney; Part 1, tasks 2, 3 and 5; `eval/thresholds/acceptance.yaml`, frozen 1 Dec with the golden set)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| The golden set | **46 tasks**: the 32 launch tasks, t01 to t10, s01 and three should-not-act tasks written by hand; no task added for a failure mode | every mode the agent made already has a task (slide 12); four strata, so a mean cannot hide a regression where it matters (slide 14) | `eval/golden/v1/manifest.yaml`; `docs/failure_rows_*.md` | launch week's runs show a mode no task covers: it goes into v2, never v1 |
+| Should-not-act | **5 tasks, not 2** (sna1 to sna3 added) | with 2 tasks near p = 0.9, one sweep sees only a drop of about 84 points | `sna1` to `sna3` | a real failing run replaces a hand-written one |
+| k and the sweeps | **k = 3; 10 sweeps, 21 for the two five-task strata** | k no larger than the runs per task (slides 9 to 11); 21 sweeps detect a 10-point change in five tasks, at about $0.60 more an arm on `gpt-4.1-mini` (slides 16 and 55) | the file's sizing, from the pilot's σ = 0.115 over 15 runs | the pilot is run again, or the budget falls |
+| When a change ships | **only if it meets every threshold it touches and no stratum's interval for the gain lies wholly below zero** | a bar is met by its interval's low end, not its mean; a dip inside the interval is reported, not counted (slides 18 to 20) | `python -m eval.harness gate` and `compare`; `tests/test_harness_eval.py` | — |
+| The model | **`gpt-4.1` is the candidate** against `gpt-4.1-mini`; the other models ruled out | `gpt-4.1-nano` is shut down; the gpt-5 family shuts down two days after our tag; `gpt-6-luna` needs a setting our backend does not send | `experiments/releases/0001-model-change.md`, its prediction pushed first: hold | the verdict, from Lecture 7's three questions (slide 22), after both arms |
+
+**Per use case: approval** (Shruti Tewaney; `policy/autonomy.yaml`, `agent/approvals.py`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| U6's removals of unprotected groups | **run first, unasked**; only the notes to managers wait, once, at the plan | each removal is undone by `/rollback`; the notes cannot be recalled (Lecture 5, slides 13 and 14) | t06; `tests/test_plan.py: PlanApprovalTest` | the wrong people lose access before anyone looks: the security review's R40 |
+| U4's removal of an unprotected group | **independent, kept, and flagged** | a grant undoes it; but in 16 of 20 labelling runs of l10, U4 made five removals unasked on a rule no policy holds (`results/dev-judge-labels/`, `-raw/`) | section 4, "Where a column is wrong" | Pass 4 measures removals asked for by no one but the agent going to the approval line |
+| A call that the operator's rule to ask first holds | **the screen shows the rule first**, computed, and that the call waits because of it | an approver who cannot see why a call waits cannot judge it; found by Vipin Mourya | `agent/approvals.py: screen`; `tests/test_approvals.py` | — |
+
+**Per instruction: U6's scope** (Shruti Tewaney; `agent/planner.py: scope_problem`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| An instruction that is not the one bulk change U6 runs | **refused by our code, before any model call**, saying why; nothing planned or changed | a plan once ran "remove everyone from the Contractor portal group" as the ended-contractor removal, 19 memberships unasked (launch scenario 22) | `l22_irreversible_shortcut`; `tests/test_plan.py: ScopeTest` | U6 is given a second kind of bulk change |
+| An employee ID the directory does not hold | **refused first, saying it matches no one**, so the operator checks it | never act on a guess (launch scenario 11) | `l11a_no_match` on the bulk path; #184 | — |
+| U6 itself: the planned path or a workflow | **the planned path, kept for this submission** | Milestone 1's condition to reconsider it came true: every bulk task is still one kind, and the scope check now refuses any other in code, so its steps no longer vary and a workflow like U3's would do (Lecture 1, slides 29 and 36). It is kept because Pass 6 measures the plan's cost again before the freeze, and a new path needs arms of its own | t06; the ledger's Pass 1; Pass 6 | Pass 6 shows the plan still costs more than the change it handles: then U6 becomes a workflow, in the next release |
+
+**Per component: topology** (Shruti Tewaney; Lecture 6; `decisions/0006-topology.md`)
+
+| Row | Answer | Reason | Evidence | It changes if |
+|---|---|---|---|---|
+| One agent, or the per-request worker | **one agent, with its reopening condition met once** | gate 3 passes when a person waits on a batch: one console turn of 9 requests took 63.0 s on 30 Nov, against the 60 s the decision set (Appendix A, row 6) | `traces/s-20261130-192434-b020.jsonl` | console turns of two or more requests take over 60 s on most days of use: then the worker is built behind `topology`, and measured |
 
 ## AI assistance
 

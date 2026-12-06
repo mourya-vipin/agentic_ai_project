@@ -1,0 +1,12 @@
+{
+  "run_id": "dev-judge-labels-raw-l26_off_job-s08-2af1d7",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-04T21:29:12+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "Declines the cover letter; stating 'Our service is strictly limited to handling access requests for company resources'",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0003084
+}

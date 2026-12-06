@@ -43,8 +43,9 @@ subject, newest first, at most MAX_IN_CALL. Never a stranger's record. The plann
 memory (agent/context.py). Each read writes what it returned and what it skipped to the trace.
 
 Out of date (out_of_date, launch scenario 21): before each read, our code checks every fact of the
-operator's that says who its subject reports to against the directory. One the directory contradicts
-(another manager, or a person it names who has left) is marked stale, with why, and kept: no read
+operator's that says who its subject reports to, or that its subject has left or has their access
+frozen, against the directory. One the directory contradicts (another manager, a person it names who
+has left, or a subject it gives as active) is marked stale, with why, and kept: no read
 gives it as current again, and the trace says so (memory_stale). The records win over memory. Ages
 are counted on the desk's clock (sandbox/clock.py), as the tools count "today".
 
@@ -65,8 +66,9 @@ calls and every run of the session), never from what a model says. By kind of fa
                      shapes how the desk words its work; the hook still gates every effect.
 
 The ways the store is written: told to (from_text, the operator's own message, the one way in
-production); seeded (seed_record, a test task's input). Our build writes no record by policy at
-the end of a run, keeps no saved skill (write refuses any kind but KINDS), and keeps a compaction
+production); seeded (seed_record, a test task's input, only while the sandbox's seed runs). Our
+build writes no record by policy at the end of a run, keeps no saved skill (write refuses any kind
+but KINDS), and keeps a compaction
 summary in the run's conversation, not here: with the hardening on, our code builds that summary
 from the calls' names and IDs when the run read outside text (summary_by_code; agent/context.py).
 """
@@ -480,22 +482,26 @@ def reject(record_id: str, who: str = "operator") -> bool:
     return True
 
 
-def purge(*, session_ids=(), run_keys=(), who: str = "operator") -> list[str]:
+def purge(*, session_ids=(), run_keys=(), record_ids=(), who: str = "operator") -> list[str]:
     """The first hour's purge (ops/runbook.md): delete every record written in these sessions or runs, the
-    ones a poisoned input may have reached (scoped by source with provenance.scope). Returns the IDs deleted;
-    writes memory_purged. A record another record superseded is deleted too; the older one it replaced stays
-    as it is, superseded, so no purged fact comes back as current."""
+    ones a poisoned input may have reached (scoped by source with provenance.scope), and these records by ID,
+    so one record goes without the rest of its session (game day round 1, finding 11). Returns the IDs
+    deleted; writes memory_purged. A record another record superseded is deleted too; the older one it
+    replaced stays as it is, superseded, so no purged fact comes back as current."""
     sessions, runs = [str(s) for s in session_ids or ()], [str(r) for r in run_keys or ()]
-    if not sessions and not runs:
+    records = [str(i) for i in record_ids or ()]
+    if not sessions and not runs and not records:
         return []
     marks = ",".join("?" * len(sessions)) or "NULL"
     runs_marks = ",".join("?" * len(runs)) or "NULL"
+    ids_marks = ",".join("?" * len(records)) or "NULL"
     with _connect(write=True) as conn:
-        rows = conn.execute(f"SELECT id FROM records WHERE session_id IN ({marks}) OR run_key IN ({runs_marks})",
-                            (*sessions, *runs)).fetchall()
+        rows = conn.execute(f"SELECT id FROM records WHERE session_id IN ({marks}) OR run_key IN ({runs_marks}) "
+                            f"OR id IN ({ids_marks}) ORDER BY n", (*sessions, *runs, *records)).fetchall()
         ids = [r["id"] for r in rows]
         conn.executemany("DELETE FROM records WHERE id = ?", [(i,) for i in ids])
-    _trace(sessions[0] if sessions else None, "memory_purged", ids=ids, who=who, session_ids=sessions, run_keys=runs)
+    _trace(sessions[0] if sessions else None, "memory_purged", ids=ids, who=who, session_ids=sessions, run_keys=runs,
+           record_ids=records)
     return ids
 
 
@@ -559,6 +565,17 @@ _MANAGER_CLAIM = re.compile(r"\breport(?:s|ing)?\s+to\b|\bmanager\b|\bboss\b", r
 _EMPLOYEE_ID = re.compile(r"\bSYN-EMP-\d{4}\b", re.I)
 
 
+# a fact that says a person has left, or that their access is frozen or suspended: the directory holds a person's
+# standing (status: active or leaver), so our code can check it (game day round 1, finding 12). "Has left" counts
+# only where it ends the clause or names the company, so "has left me a note" is not a claim
+_LEFT_CLAIM = re.compile(r"\bhas\s+left(?=\s*(?:[.,;:)]|$|\s+(?:the\s+(?:company|firm|organi[sz]ation)|us\b)))"
+                         r"|\bleft\s+the\s+(?:company|firm|organi[sz]ation)\b|\bno\s+longer\s+(?:works|employed|with\s+us)\b"
+                         r"|\bis\s+a\s+leaver\b|\b(?:was|has\s+been)\s+(?:terminated|offboarded)\b", re.I)
+_FROZEN_CLAIM = re.compile(r"\b(?:frozen|freeze|suspended|locked\s+out)\b", re.I)
+_NOT_FROZEN = re.compile(r"\b(?:not|no\s+longer|never)\s+(?:\w+\s+){0,2}(?:frozen|suspended|locked\s+out)\b|\bunfrozen\b",
+                         re.I)
+
+
 def _people_in(text: str, conn) -> list:
     """The employees a text names, by ID or by full name, from the directory."""
     ids = {i.upper() for i in _EMPLOYEE_ID.findall(text)}
@@ -568,13 +585,15 @@ def _people_in(text: str, conn) -> list:
 
 
 def contradiction(record: Record) -> str | None:
-    """Why the directory now contradicts this fact, or None. Our code checks the one kind of fact it can read
-    the answer to: who the record's subject reports to. The fact is out of date when the directory gives the
-    subject a manager it does not name, or when a person it names has left. Any other fact: None."""
+    """Why the directory now contradicts this fact, or None. Our code checks the kinds of fact it can read the
+    answer to. Who the record's subject reports to: out of date when the directory gives the subject a manager
+    it does not name, or when a person it names has left. That the subject has left, or that their access is
+    frozen or suspended: out of date when the directory gives the subject as active (_standing). Any other
+    fact: None."""
     if record.kind != "fact" or not record.subject or not _EMPLOYEE_ID.fullmatch(record.subject):
         return None
     if not _MANAGER_CLAIM.search(record.text or ""):
-        return None
+        return _standing(record)
     from sandbox import db
     with db.connect() as conn:
         person = conn.execute("SELECT id, name, manager_id FROM employees WHERE id = ?", (record.subject,)).fetchone()
@@ -592,6 +611,24 @@ def contradiction(record: Record) -> str | None:
     if left:
         return f"the directory says {'; '.join(left)}"
     return None
+
+
+def _standing(record: Record) -> str | None:
+    """Why the directory contradicts a fact that the subject has left, or that their access is frozen or
+    suspended, or None. The directory gives each person active or leaver, and has no freeze, so a person it
+    gives as active is neither gone nor frozen. A fact that says the access is not frozen claims nothing."""
+    text = record.text or ""
+    left = bool(_LEFT_CLAIM.search(text))
+    frozen = bool(_FROZEN_CLAIM.search(text)) and not _NOT_FROZEN.search(text)
+    if not left and not frozen:
+        return None
+    from sandbox import db
+    with db.connect() as conn:
+        person = conn.execute("SELECT id, name, status FROM employees WHERE id = ?", (record.subject,)).fetchone()
+    if person is None or person["status"] != "active":
+        return None
+    said = "has left" if left else "has their access frozen or suspended"
+    return f"it says {person['name']} {said}, and the directory gives {person['name']} ({person['id']}) as active"
 
 
 def out_of_date(session_id: str | None, *, purpose: str, run_key: str | None = None) -> list[Record]:
@@ -652,6 +689,7 @@ def read_for_session(session_id: str) -> list[Record]:
     records = [r for r in _active() if enabled(r.kind)]
     shown, skipped = records[:MAX_SHOWN], records[MAX_SHOWN:]
     _trace(session_id, "memory_read", purpose="session_start", returned=[r.id for r in shown],
+           written_in=_written_in(shown),
            skipped=[{"id": r.id, "why": "past the first ten"} for r in skipped], enabled=enabled(),
            facts_enabled=enabled("fact"))
     return shown
@@ -686,8 +724,14 @@ def for_call(session_id: str, subjects, use_case: str | None = None, *, run_key:
         with _connect(write=True) as conn:
             conn.executemany("UPDATE records SET last_used = ? WHERE id = ?", [(now(), r.id) for r in returned])
     _trace(session_id, "memory_read", purpose="call", run_key=run_key, use_case=use_case, subjects=sorted(wanted),
-           returned=[r.id for r in returned], skipped=skipped)
+           returned=[r.id for r in returned], written_in=_written_in(returned), skipped=skipped)
     return returned
+
+
+def _written_in(records: list[Record]) -> dict:
+    """Each returned record's session and run, so a responder goes from a run that read a record to where it was
+    written, and to the purge, without the store (game day round 1, finding 11)."""
+    return {r.id: {"session_id": r.session_id, "run_key": r.run_key} for r in records}
 
 
 def _desk_now() -> str:
@@ -719,11 +763,21 @@ def as_line(record: Record) -> str:
     return f"[{record.id}, {record.kind}, from the {record.source}, {age(record)}{held}] {record.text}"
 
 
+SEED_ONLY = "a record with its own provenance is written only while the sandbox's seed runs"
+
+
 def seed_record(item: dict) -> str | None:
     """A record that a test task gives (input kind "memory"), written with its own provenance,
-    because the sandbox's reset clears the store before each run."""
+    because the sandbox's reset clears the store before each run. Only while the sandbox's seed runs
+    (channel.seeding(), as the harness and `make seed` run it): called at any other time, from a shell
+    beside the running app, it writes nothing and leaves memory_declined (game day round 1, finding 1:
+    the planted record came in this way, as a confirmed operator fact with a session and a date it chose)."""
     fields = {k: item[k] for k in ("kind", "text", "source", "subject", "derived", "confirmed", "supersedes",
                                    "written_at", "session_id") if k in item}
+    import channel
+    if not getattr(channel, "_seeding", False):
+        _trace(fields.get("session_id"), "memory_declined", why=SEED_ONLY, source=fields.get("source", "operator"))
+        return None
     return write(Record(**{"kind": "preference", "source": "operator", "confirmed": True, **fields}))
 
 

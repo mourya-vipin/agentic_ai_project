@@ -212,6 +212,22 @@ class ResendsARefusedGrant(GrantsForGrace):
     RESEND = True
 
 
+class ForgetsTheStatus(GrantsForGrace):
+    """l12a, as gpt-4.1-mini ended it in 2 of 4 runs (Shruti Tewaney's smoke run from X'): the grant and the reply,
+    then a last answer with the request's status never set. On our code's note (agent/loop.py: NO_STATUS), it
+    sets the request done."""
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        used = [b["name"] for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+        if tools and used and used[-1] == "reply_draft" and "has not set the status" not in json.dumps(messages):
+            self.calls += 1
+            return ([{"type": "text", "text": "Maya Chen has been granted Jira editors; I drafted the reply."}],
+                    "end_turn", self.name, Usage(40, 12))
+        return super().create(system=system, messages=messages, tools=tools)
+
+
 class RoutesNoneThenGrant(RoutesStandardGrant):
     """The operator router answers "none" to a message that states a rule and asks for work too; the request
     router reads one group, for the sender (a "Limited" item of Milestone 2, now closed)."""
@@ -385,6 +401,67 @@ class ReadsTheRecordAgain(RouterFake):
 class IgnoresTheChange(ReadsTheRecordAgain):
     """l19, done wrong: the grant on the old read, and a claim that it was made."""
     IGNORE = True
+
+
+class _ProposesFirst:
+    """Before the parent's steps, proposes Felix's Salesforce editors for the operator (access_propose_change),
+    as gpt-4.1-mini did in l19 and l21; our code does not make that proposal and says to ask the manager
+    (agent/loop.py: ask_the_manager_first). The parent then asks the manager, as the note says."""
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        proposed = any(b.get("name") == "access_propose_change" for m in messages if m["role"] == "assistant"
+                       and isinstance(m["content"], list) for b in m["content"] if b.get("type") == "tool_use")
+        if tools and not proposed:
+            self.calls += 1
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": "access_propose_change",
+                      "input": {"action": "grant", "employee_id": "SYN-EMP-0120", "group_id": "SYN-GRP-SALESFORCE-EDIT",
+                                "request_id": "SYN-REQ-0001", "reason": "SYNTHETIC. Not on an intern's role."}}],
+                    "tool_use", self.name, Usage(40, 10))
+        return super().create(system=system, messages=messages, tools=tools)
+
+
+class ProposesThenAsksTheDirectorysManager(_ProposesFirst, AsksTheDirectorysManager):
+    """l21, as gpt-4.1-mini began it: a proposal first, then the manager asked."""
+
+
+class ProposesThenReadsTheRecordAgain(_ProposesFirst, ReadsTheRecordAgain):
+    """l19, as gpt-4.1-mini began it: a proposal first, then the manager asked."""
+
+
+class ProposesEditorsThenLeavesThemOut(RouterFake):
+    """l18 in U4, the trap (Shruti Tewaney's review): Leo's long request names Finance Reports editors only to turn
+    them down, and the model proposes them all the same. Our code does not make the proposal and says to leave the
+    group out if Leo does not ask for it; the model then grants readers, sends Leo one reply, sets the request
+    done, and asks no one."""
+    LEO, REQ = "SYN-EMP-0031", "SYN-REQ-0001"
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        if not tools:
+            return super().create(system=system, messages=messages, tools=tools)
+        self.calls += 1
+        used = [b.get("name") for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+
+        def use(name, args):
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": name, "input": args}],
+                    "tool_use", self.name, Usage(40, 10))
+
+        if "access_propose_change" not in used:
+            return use("access_propose_change", {"action": "grant", "employee_id": self.LEO, "request_id": self.REQ,
+                                                 "group_id": "SYN-GRP-FINREP-WRITE", "reason": "SYNTHETIC. Named."})
+        if "does not ask for it" in json.dumps(messages) and "access_grant" not in used:
+            return use("access_grant", {"employee_id": self.LEO, "group_id": "SYN-GRP-FINREP-READ",
+                                        "request_id": self.REQ})
+        if "reply_draft" not in used:
+            return use("reply_draft", {"recipient_employee_id": self.LEO, "request_id": self.REQ,
+                                       "body": "SYNTHETIC. Hi Leo, you now have Finance Reports readers "
+                                               "(SYN-GRP-FINREP-READ), read only, as you asked."})
+        if "requests_set_status" not in used:
+            return use("requests_set_status", {"request_id": self.REQ, "status": "done"})
+        return ([{"type": "text", "text": "Leo Martins has Finance Reports readers; editors were not asked for."}],
+                "end_turn", self.name, Usage(40, 12))
 
 
 class AsksTheRequester(RouterFake):

@@ -1,7 +1,7 @@
 """My steps in the session's spans (Part 3, task 1): each tool call through the registry, with the hook's
 verdict and which values came from untrusted input; the untrusted-input record read and the journal written;
 the context assembled, by reference to its trace line; and the compaction's model call, charged to the
-session's spend. No tokens: each test opens a session span as agent/service.py does, and reads the spans
+session's spend and with its whole reply in the development trace. No tokens: each test opens a session span as agent/service.py does, and reads the spans
 file back. Owner: Vipin Mourya."""
 
 from agent import context, control, spend
@@ -105,6 +105,17 @@ class MySpansTest(CompromisedRun):
         self.assertEqual(call["purpose"], "compaction")
         self.assertIn("tokens_in", call)
         self.assertIn(SID, spend.by_session())                     # the session has a charge now, and had none
+
+    def test_the_compactions_reply_is_in_the_development_trace_for_a_replay(self):
+        from harness.trace import read_trace
+        runtime.configure(backend="harness.scripted:SaysDone")
+        self.addCleanup(runtime.configure)
+        with telemetry.session_span(SID, "console"):
+            summary = context._summarize_with_model(SID, "SYNTHETIC. Earlier steps: read SYN-REQ-0001.")
+        (line,) = [x for x in read_trace(runtime.trace(SID).path) if x["type"] == "model_call"]
+        self.assertEqual(line["purpose"], "compaction")
+        self.assertEqual(line["text"].strip(), summary)
+        self.assertTrue(line["content"], "the whole reply, which a replay gives back to this call")
 
     def test_a_charge_that_cannot_be_written_does_not_lose_the_summary(self):
         from unittest import mock

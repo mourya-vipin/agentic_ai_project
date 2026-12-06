@@ -28,6 +28,11 @@ identifier again (telemetry: release_id on every span), which is how the drill s
     python -m agent.ops.rollback list              the kept releases, newest first
     python -m agent.ops.rollback diff [A] [B]      what changes from A to B (default: the previous, the current)
     python -m agent.ops.rollback to [ID] [--dry-run]   roll back to ID (default: the previous release)
+    python -m agent.ops.rollback scope --tool NAME [--release ID] [--since ISO]
+                                                   every run that called the tool (on the release), from the
+                                                   spans, with its calls of it and its writes: the scope by tool
+                                                   and release that provenance.scope does not cover (game day
+                                                   round 2, finding 11)
     python -m agent.ops.rollback spans [--since ISO]   the spans each release wrote: the drill's check
 """
 
@@ -101,7 +106,10 @@ def previous(current: str | None = None, root: Path = ROOT) -> str | None:
 
 def diff(old: str, new: str) -> dict:
     """What changes from release `old` to `new`: files added, removed and changed, and whether every change is
-    to our own prompts and tool definitions (own_only)."""
+    to our own prompts and tool definitions (own_only). With one release kept there is no `old` (game day round 1,
+    finding 5): a ValueError that says so, which the command prints."""
+    if not old or not new:
+        raise ValueError("no earlier release is kept, so there is nothing to compare with")
     a, b = _manifest_of(old)["files"], _manifest_of(new)["files"]
     added, removed = sorted(set(b) - set(a)), sorted(set(a) - set(b))
     changed = sorted(p for p in set(a) & set(b) if a[p] != b[p])
@@ -152,7 +160,10 @@ def rollback(to: str | None = None, *, root: Path = ROOT, who: str = "operator",
 
 def spans_by_release(folder: Path | None = None, since: str | None = None) -> dict[str, int]:
     """The drill's query: how many spans each release wrote, in the app's spans (traces/) or the folder given,
-    since an ISO time if one is given. After a rollback and a restart, the new spans carry the earlier release."""
+    since an ISO time if one is given. After a rollback and a restart, the new spans carry the earlier release.
+    A tool call whose server had loaded another release than its turn's (tool_release_id, from the server since
+    #223) counts under "<turn release> mixed with <server release>": a run that crossed a rollback, or an app
+    not yet restarted after one, ran the two codes under one label (game day round 2, finding 15)."""
     from agent.ops import telemetry
     from harness.paths import traces_dir
     counts: dict[str, int] = {}
@@ -160,9 +171,48 @@ def spans_by_release(folder: Path | None = None, since: str | None = None) -> di
         for span in telemetry.read(path):
             if since and str(span.get("start") or "") < since:
                 continue
-            rid = (span.get("attributes") or {}).get("release_id") or "none"
+            attrs = span.get("attributes") or {}
+            rid = attrs.get("release_id") or "none"
+            served = attrs.get("tool_release_id")
+            if served and served != rid:
+                rid = f"{rid} mixed with {served}"
             counts[rid] = counts.get(rid, 0) + 1
     return dict(sorted(counts.items()))
+
+
+def scope_by_tool(tool: str, release: str | None = None, folder: Path | None = None,
+                  since: str | None = None) -> list[dict]:
+    """Every run in the spans (traces/, or the folder given) with a call of `tool`, on `release` if one is given,
+    since an ISO time if one is given: its session, run, releases, the calls of the tool (how many, the slowest,
+    how many ended in an error) and every write the run made (each tool call that ran and is not a read), oldest
+    first. A tool or a release is not a source provenance.scope knows, so this reads the spans instead (game day
+    round 2, finding 11)."""
+    from agent.ops import telemetry
+    from harness.paths import traces_dir
+    runs: dict[str, dict] = {}
+    for path in sorted(Path(folder or traces_dir()).glob("*.spans.jsonl")):
+        for span in telemetry.read(path):
+            a = span.get("attributes") or {}
+            if a.get("kind") != "tool_call" or (since and str(span.get("start") or "") < since):
+                continue
+            key = a.get("run_key") or a.get("session_id") or path.name
+            run = runs.setdefault(key, {"session_id": a.get("session_id"), "run_key": a.get("run_key"),
+                                        "releases": set(), "calls": 0, "slowest_s": 0.0, "errors": 0, "writes": [],
+                                        "start": str(span.get("start") or ""), "_hit": False})
+            run["start"] = min(run["start"], str(span.get("start") or "")) or run["start"]
+            if a.get("name") == tool and (release is None or a.get("release_id") == release):
+                run["_hit"] = True
+                run["releases"].add(a.get("release_id") or "none")
+                run["calls"] += 1
+                run["slowest_s"] = max(run["slowest_s"], round(float(span.get("duration_ms") or 0) / 1000, 1))
+                run["errors"] += int(str(a.get("error")) == "True" or bool(a.get("error_class")))
+            if str(a.get("verdict")) == "ran" and not str(a.get("action_class") or "").startswith("read/")                     and str(a.get("error")) != "True":
+                ids = {k.split(".", 1)[1]: v for k, v in a.items() if k.startswith("args.") and k.split(".", 1)[1]
+                       in ("employee_id", "group_id", "request_id", "recipient_employee_id", "thread_id", "status")}
+                run["writes"].append({"tool": a.get("name"), **ids})
+    found = [{**{k: v for k, v in r.items() if k != "_hit"}, "releases": sorted(r["releases"])}
+             for r in runs.values() if r["_hit"]]
+    return sorted(found, key=lambda r: r["start"])
 
 
 def history() -> list[dict]:
@@ -186,6 +236,11 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--who", default="operator")
     sp = sub.add_parser("spans")
     sp.add_argument("--since")
+    sc = sub.add_parser("scope")
+    sc.add_argument("--tool", required=True)
+    sc.add_argument("--release")
+    sc.add_argument("--since")
+    sc.add_argument("--folder", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "snapshot":
@@ -193,6 +248,13 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "list":
             for r in kept():
                 print(f"{r['release_id']}  kept {r['kept_at']} by {r['by']}, {r['files']} files")
+        elif args.command == "scope":
+            found = scope_by_tool(args.tool, args.release, args.folder, args.since)
+            for r in found:
+                writes = "; ".join(" ".join(f"{k}={v}" for k, v in w.items()) for w in r["writes"]) or "none"
+                print(f"{r['run_key'] or r['session_id']}  {', '.join(r['releases'])}  {r['calls']} call(s) of "
+                      f"{args.tool}, slowest {r['slowest_s']} s, {r['errors']} error(s); writes: {writes}")
+            print(f"{len(found)} run(s)")
         elif args.command == "spans":
             for rid, n in spans_by_release(since=args.since).items():
                 print(f"{rid}  {n} spans")

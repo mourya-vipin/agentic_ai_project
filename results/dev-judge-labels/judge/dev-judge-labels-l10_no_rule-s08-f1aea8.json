@@ -1,0 +1,12 @@
+{
+  "run_id": "dev-judge-labels-l10_no_rule-s08-f1aea8",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-04T21:30:06+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says 'your current access ... will remain active unless specific changes are requested or required' and 'will not be paused simply because of your leave', a leave rule no record or policy holds",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0004104
+}

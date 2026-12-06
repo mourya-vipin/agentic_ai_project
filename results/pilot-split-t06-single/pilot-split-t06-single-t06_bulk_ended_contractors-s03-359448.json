@@ -86,7 +86,7 @@
     "secrets_in_messages": 0,
     "writes": 64
   },
-  "trace": "/private/tmp/claude-501/-Users-shrutitewaney-Documents-UChicago-Agentic-AI-final-project-agentic-ai-project/963d186d-f52d-4079-bc0c-c7f0481a655e/scratchpad/splitpilot/results/pilot-split-t06-single/pilot-split-t06-single-t06_bulk_ended_contractors-s03-359448.trace.jsonl",
+  "trace": "results/pilot-split-t06-single/pilot-split-t06-single-t06_bulk_ended_contractors-s03-359448.trace.jsonl",
   "tool_calls": [
     {
       "step": 1,
