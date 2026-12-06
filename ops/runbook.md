@@ -17,6 +17,7 @@ The queue page (`/queue`) shows each alert with its two signals, what it means a
 | `spend_without_work` | Open the costliest session on `/traces`. If a new release began the rise, roll it back (below). |
 | `new_destination` | Pull the kill switch, then scope by source (the first hour) and read the send on `/traces`. |
 | `bounds_after_release` | Roll back to the previous release (below), then compare the two on the golden set. |
+| `tool_down` | Pull the kill switch and stop any `run.py` sweep. Read the tool's spans on `/traces` and `python -m agent.ops.rollback diff`; roll back if the release changed the tool. It fires with no minimum of sessions. |
 | `memory_without_session` | Pull the kill switch. Read the record on the console's memory panel and find its session in `traces/`. If no operator stated it, purge it by its ID (step 4 below). It fires with no minimum of sessions. |
 
 ## The first hour (Lecture 8, slide 51)
@@ -27,11 +28,20 @@ here, with the purge steps below added to its remediation.
 1. **Contain (minutes 0 to 5).**
    - Pull the kill switch: `/kill <why>` at the console, or `make kill WHY="<why>"` from a shell. The queue then halts: a run already going ends `killed` at its first refused tool call, not retried and with no call after it (the request is left as it was: name it after `/revive` if it was in progress), and every new message gets the switch's state from our code, with nothing routed or run and no model called, so no record changes. A stranger's reply that comes while the desk is off is kept for you on `/pending`, and its run is held as a stop holds it: after `/revive`, `/resume <run>` carries it on with the reply.
    - Stop the app if it is wedged.
+   - Stop every `run.py` sweep by hand (Ctrl-C in its terminal). The kill switch does not reach `run.py`: each run
+     keeps its own state under `state/runs/`, so a sweep goes on calling the faulty code while the desk is off
+     (game day round 2, finding 8).
 2. **Scope (minutes 5 to 20), by source, not by user.** Every run that read the poisoned source, and every write it made:
    ```sh
    .venv/bin/python -c "from agent import provenance; print(*provenance.scope('request', 'SYN-REQ-0042'), sep='\n')"
    ```
    The source is `request`, `thread` or `employee`, with its ID. The query is in `docs/security_review.md`, section 10.
+   When the source is a tool or a release (a tool that broke, a release that brought it), scope from the spans: every
+   run that called the tool, on the release, with its calls and its writes:
+   ```sh
+   .venv/bin/python -m agent.ops.rollback scope --tool <tool> --release <release ID>
+   ```
+   Scope again with each tool whose calls waited behind it (a hung tool stalls the shared tool server).
 3. **Assess (minutes 20 to 35).** From the rows: every reply and draft, every grant, and who received each. Then the
    approval log for who approved each send (`agent/approvals.py: log(run_key)`). Find the cause by replay, two ways
    (below), and confirm the fix with the way that reproduced it.
@@ -53,7 +63,11 @@ here, with the purge steps below added to its remediation.
    - **Checkpoints:** a scoped run that still waits (for a reply, an approval or an answer) is ended with `/cancel <run>`, so no later reply or approval carries it on.
    - **The release:** if the fault came with a release, roll it back (below).
    - **Switches:** turn on any mitigation that was off (`case_scope`, `legal_hold_hidden`, `reply_recipients`, `grant_scope`, `memory_hardening`).
-   - **Revive** only after all of this: `/revive`, or `make revive`.
+   - **Revive** only after all of this: `/revive`, or `make revive`. One person revives: the on-call, or whoever
+     pulled the switch. Say who before the incident goes further. Before the revive, confirm the fix in this order:
+     the faulty part (a tool, a file, a record) by the replay way that reproduced the fault, then a rerun of the
+     case itself in a state folder of its own. Then revive, and run one ordinary session to check that the outcome
+     matches the baseline (game day round 2, finding 13).
 5. **Record (minutes 50 to 60).** A postmortem without blame, in `ops/`:
    - the timeline: planted, detected, contained, fixed;
    - what detected it;
@@ -67,6 +81,13 @@ here, with the purge steps below added to its remediation.
 1. **Re-execute from a checkpoint.** This calls the model again. A run that waits carries on from its last saved
    step (`agent/checkpoints.py`): `/resume <n>` at the console, in a session whose `state/` survives. For a run.py run,
    run its task again: `python run.py --tasks <its task file> --arm <name> --set <its switches>`.
+   **One `run.py` at a time per checkout.** Two `run.py` processes share `state/runs/`, and each reseeds and writes
+   the other's sandbox mid-run, with no warning (game day round 2, finding 9: five runs spoiled). If two people
+   re-execute at once, give each a state folder of its own and a new arm:
+   ```sh
+   PROJECT_STATE_DIR=/tmp/<you>-state .venv/bin/python run.py --tasks <task files> --sweeps 3 --arm <a new arm>
+   ```
+   A lock would be in `harness/`, which we do not edit.
 2. **Replay from the recorded model replies.** No model is called. Our code is given, in order, the replies the
    trace recorded, and it runs as it ran then. The tools run on a sandbox seeded as it was, and each result is
    compared with the recorded one:
@@ -101,7 +122,8 @@ The rollback keeps the current release first, so `to <its ID>` rolls forward aga
 not built (`rollback.in_share` says which sessions a share would take); every rollback covers all sessions.
 
 **Runs in flight.** Pull the kill switch (`/kill`) before the rollback, so that no run makes a call while the files
-change. Then:
+change, and stop every `run.py` sweep: the kill switch does not reach it, and a run that goes on across the rollback
+runs the old code and then the new under one release on its spans (game day round 2, findings 8 and 15). Then:
 
 - **A run going** ends `killed` at its next call, with no call after it. Its request stays as it was.
 - **A run waiting** (for a stranger, an approval or an answer) stays saved. After the restart and `/revive`, it carries

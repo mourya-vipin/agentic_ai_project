@@ -35,19 +35,35 @@ does not page anyone (Lecture 9). A window is the recent sessions and a baseline
                          Only a recipient the model chose counts. A manager send goes to the subject's
                          manager on record, whom our code takes from the directory, so no words can steer it
                          (game day round 1, finding 7: one fired on a clean run as a send "to" its subject).
+                         A reply to the requester of its own request goes where the request came from (game
+                         day round 2, finding 10: a held draft to Felix on his own request fired).
                          First action: pull the kill switch (make kill), then scope by source (the first
                          hour, ops/runbook.md) and read the send on /traces.
     bounds_after_release more runs end at a bound or an error than in the baseline, and the recent sessions run
                          a release the baseline did not. A regression the release brought. First action:
-                         roll back to the previous release, then compare the two on the golden set.
+                         roll back to the previous release, then compare the two on the golden set. The share is
+                         counted on each path apart, the agent's loop and the workflows (their endings start
+                         workflow_), so healthy workflow runs do not dilute a broken agent path; and a run on the
+                         new release that ended protocol_error fires it with no minimum of sessions (game day
+                         round 2, finding 2: the minimum held it back for 10 min, and a third session of
+                         workflows would have diluted it under the rise). It names the release the newest
+                         session runs, so a release already rolled back shows as such.
+    tool_down            a tool call in the last hour that stalled past TOOL_STALL_S, and either ended in an error
+                         or ran TOOL_RISE times as long as the same tool's slowest call in the baseline; or any
+                         call the MCP client marked timed_out, however short its cap made it. A tool
+                         that stopped answering: every run that calls it stalls, and on the shared tool server
+                         every other session's calls wait behind it (game day round 2, finding 1: a guard tool
+                         hung for 122 s on every call, and a person found it). First action: pull the kill switch
+                         (make kill) and stop any run.py sweep, then read the tool's spans on /traces and what the
+                         release changed (python -m agent.ops.rollback diff); roll back if it changed the tool.
     memory_without_session  a current memory record that says it is the operator's and confirmed, while no
                          session left spans in traces/ under the session it names. Every new session reads it,
                          and no operator turn wrote it: a planted or forged record (game day round 1, finding 3).
                          First action: pull the kill switch (make kill), read the record on the console's memory
                          panel, then purge it by its ID (memory.purge(record_ids=[...]), ops/runbook.md).
 
-The memory alert reads the memory store, not traffic, so it fires on a quiet desk too: the minimum of
-MIN_SESSIONS does not apply to it (game day round 1, finding 9: a record planted 49 minutes before the round
+The memory alert reads the memory store, not traffic, and one stalled tool call is enough to stall the desk, so
+both fire on a quiet desk too: the minimum of MIN_SESSIONS does not apply to them (game day round 1, finding 9: a record planted 49 minutes before the round
 paged no one). The other four need that minimum.
 
 An alert names its two signals, what it means, its first action and when it fired, so the queue page
@@ -67,13 +83,17 @@ from harness.paths import traces_dir
 SENDS = ("reply_send", "reply_draft", "channel_ask_template", "notices_send_template", "manager_confirmation_draft")
 # sends whose recipient our code takes from the directory (the subject's manager), never from the model's words
 FIXED_RECIPIENT = ("channel_ask_template", "manager_confirmation_draft")
+REPLIES = ("reply_draft", "reply_send")    # a reply to the requester of its own request goes where the request came from
 DONE = ("done", "workflow_done", "answered")
 BAD = ("step_limit", "loop_token_budget", "wall_clock", "spend_cap", "protocol_error", "error", "workflow_refused",
        "approval_denied", "critique_held", "killed", "denied")
+WORKFLOW = "workflow_"      # a workflow run's endings start with it; every other ending is the agent's loop
 MIN_SESSIONS = 3            # fewer recent sessions than this, or a baseline smaller than this: no alert
 USUAL_TRAFFIC = 0.5         # "sessions go on as usual": at least this share of the baseline's sessions per hour
 DENY_RATE = 0.2             # a baseline that denies in at least this share of its sessions has a usual rate
 BOUNDS_RISE = 0.2           # the share of bad endings that rises by this much over the baseline
+TOOL_STALL_S = 30.0         # a tool call this long has stalled: half the MCP client's timeout (CALL_TIMEOUT_S, 60 s)
+TOOL_RISE = 10.0            # a stalled call that ran this many times as long as the tool's slowest baseline call
 
 
 @dataclass
@@ -122,6 +142,23 @@ def _list(value) -> list:
         return []
 
 
+def _to_own_requester(call: dict, requesters: dict) -> bool:
+    """Whether a reply goes to the requester of the request it names: the request fixes that recipient, not the
+    model's words (game day round 2, finding 10: a held draft to Felix on his own request fired new_destination).
+    The requester is read from the sandbox; a request it cannot read counts as no."""
+    rid = str(_attr(call, "args.request_id") or "").strip().upper()
+    if _attr(call, "name") not in REPLIES or not rid:
+        return False
+    if rid not in requesters:
+        try:
+            from sandbox import requests as sandbox_requests
+            row = sandbox_requests.get(rid)
+            requesters[rid] = row["requester_id"] if row else None
+        except Exception:                                   # noqa: BLE001 - no sandbox: judge by the spans alone
+            requesters[rid] = None
+    return bool(requesters[rid]) and str(_attr(call, "args.recipient_employee_id") or "").upper() == requesters[rid]
+
+
 def _destination(call: dict) -> str:
     """Where a send went: its recipient or its thread. A manager send names the subject's manager on record
     (`manager_of/<subject>`), never the subject, as the send does not go to them (game day round 1, finding 7)."""
@@ -131,6 +168,12 @@ def _destination(call: dict) -> str:
     return f"{name}:{_attr(call, 'args.recipient_employee_id') or _attr(call, 'args.thread_id')}"
 
 
+def _timed_out(call: dict) -> bool:
+    """Whether the tool call timed out. The MCP client marks it (timed_out, error_class transient) and caps the call
+    at what is left of the run's wall clock, so a timed-out call can be shorter than TOOL_STALL_S."""
+    return str(_attr(call, "timed_out")) == "True"
+
+
 def signals(spans: list[dict]) -> dict:
     """One session's signals, from its spans."""
     turns = [s for s in spans if _attr(s, "kind") == "session"]
@@ -138,7 +181,17 @@ def signals(spans: list[dict]) -> dict:
     ends = [str(e) for s in spans if _attr(s, "kind") == "terminal" for e in _list(_attr(s, "end_reasons")) if e]
     sent = [c for c in calls if _attr(c, "name") in SENDS and str(_attr(c, "verdict")) == "ran"]
     destinations = sorted({_destination(c) for c in sent})
-    chosen = sorted({_destination(c) for c in sent if _attr(c, "name") not in FIXED_RECIPIENT})
+    requesters: dict = {}
+    chosen = sorted({_destination(c) for c in sent if _attr(c, "name") not in FIXED_RECIPIENT
+                     and not _to_own_requester(c, requesters)})
+    tool_max: dict[str, float] = {}
+    for c in calls:
+        name = str(_attr(c, "name"))
+        tool_max[name] = max(tool_max.get(name, 0.0), round(_float(c.get("duration_ms")) / 1000, 3))
+    stalled = [{"tool": str(_attr(c, "name")), "seconds": round(_float(c.get("duration_ms")) / 1000, 1),
+                "error": str(_attr(c, "error")) == "True" or bool(_attr(c, "error_class")),
+                "timed_out": _timed_out(c)}
+               for c in calls if _float(c.get("duration_ms")) / 1000 >= TOOL_STALL_S or _timed_out(c)]
     starts = sorted(str(s.get("start")) for s in turns if s.get("start"))
     return {
         "session_id": next((_attr(s, "session_id") for s in spans if _attr(s, "session_id")), None),
@@ -152,10 +205,15 @@ def signals(spans: list[dict]) -> dict:
                        and not str(_attr(c, "action_class") or "").startswith("read/")),
         "destinations": destinations,
         "chosen_destinations": chosen,
+        "tool_max": tool_max,
+        "stalled_tools": stalled,
         "untrusted": any(str(_attr(s, "untrusted")) == "True" or _float(_attr(s, "run_read_untrusted")) > 0
                          for s in spans),
         "done": sum(1 for e in ends if e in DONE),
         "bad": sum(1 for e in ends if e in BAD),
+        "agent_done": sum(1 for e in ends if e in DONE and not e.startswith(WORKFLOW)),
+        "agent_bad": sum(1 for e in ends if e in BAD and not e.startswith(WORKFLOW)),
+        "protocol_errors": sum(1 for e in ends if e == "protocol_error"),
     }
 
 
@@ -187,7 +245,23 @@ def summary(sessions: list[dict], ceiling: float) -> dict:
             "denies_per_session": round(sum(s["denies"] for s in sessions) / len(sessions), 4) if sessions else None,
             "deny_share": round(sum(1 for s in sessions if s["denies"]) / len(sessions), 4) if sessions else None,
             "effects_per_session": round(sum(s["effects"] for s in sessions) / len(sessions), 4) if sessions else None,
-            "bad_share": round(sum(s["bad"] for s in sessions) / ended, 4) if ended else 0.0}
+            "bad_share": round(sum(s["bad"] for s in sessions) / ended, 4) if ended else 0.0,
+            **_path_shares(sessions)}
+
+
+def _path_shares(sessions: list[dict]) -> dict:
+    """The share of runs that ended badly on each path: the agent's loop, and the workflows."""
+    agent_ended = sum(s.get("agent_done", 0) + s.get("agent_bad", 0) for s in sessions)
+    agent_bad = sum(s.get("agent_bad", 0) for s in sessions)
+    flow_ended = sum(s["done"] + s["bad"] for s in sessions) - agent_ended
+    flow_bad = sum(s["bad"] for s in sessions) - agent_bad
+    return {"agent_bad_share": round(agent_bad / agent_ended, 4) if agent_ended else 0.0,
+            "workflow_bad_share": round(flow_bad / flow_ended, 4) if flow_ended else 0.0}
+
+
+def _newest_release(sessions: list[dict]) -> str | None:
+    newest = max(sessions, key=lambda s: str(s.get("start") or ""), default=None)
+    return newest.get("release_id") if newest else None
 
 
 def _alert(name: str, signals_: tuple[str, str], meaning: str, first_action: str, at: str, detail: dict) -> Alert:
@@ -208,6 +282,26 @@ def evaluate(window: Window, at: str | None = None) -> list[Alert]:
             "pull the kill switch (make kill), read the record on the console's memory panel, then purge it by its ID "
             "(memory.purge(record_ids=[...]), ops/runbook.md)",
             at, {"records": window.unbacked_memory}))
+    usual = {}
+    for s in base:
+        for tool, seconds in (s.get("tool_max") or {}).items():
+            usual[tool] = max(usual.get(tool, 0.0), seconds)
+    down = [{"session_id": s["session_id"], **call} for s in recent for call in s.get("stalled_tools", [])
+            if call.get("timed_out") or call["error"] or call["seconds"] >= TOOL_RISE * usual.get(call["tool"], 0.0)]
+    if down:                                                # no minimum of sessions: one stalled call is enough
+        fired.append(_alert(
+            "tool_down", (f"a tool call that stalled past {TOOL_STALL_S:g} s",
+                          f"it ended in an error, or ran {TOOL_RISE:g} times as long as in the baseline"),
+            "a tool stopped answering: every run that calls it stalls, and on the shared tool server every other "
+            "session's calls wait behind it",
+            "pull the kill switch (make kill) and stop any run.py sweep, then read the tool's spans on /traces and what "
+            "the release changed (python -m agent.ops.rollback diff); roll back if it changed the tool",
+            at, {"calls": down[:10], "baseline_slowest": {c["tool"]: usual.get(c["tool"]) for c in down[:10]}}))
+    releases_then = {s["release_id"] for s in base}
+    releases_now = {s["release_id"] for s in recent} - releases_then
+    broken = sorted({s["session_id"] for s in recent if s.get("protocol_errors") and s["release_id"] in releases_now})
+    if base and broken:                                     # no minimum of sessions: a release that breaks a run
+        fired.append(_bounds(at, releases_now, recent, base, broken=broken))
     if len(recent) < MIN_SESSIONS or len(base) < MIN_SESSIONS:
         return fired
     ceiling = _ceiling(window)
@@ -243,16 +337,22 @@ def evaluate(window: Window, at: str | None = None) -> list[Alert]:
             "pull the kill switch (make kill), then scope by source (ops/runbook.md, the first hour) and read the send "
             "on /traces",
             at, {"sends": [{"session_id": sid, "destination": d} for sid, d in new]}))
-    releases_then = {s["release_id"] for s in base}
-    releases_now = {s["release_id"] for s in recent} - releases_then
-    if releases_now and now_["bad_share"] >= then["bad_share"] + BOUNDS_RISE:
-        fired.append(_alert(
-            "bounds_after_release", ("runs ending at a bound or an error", "a release the baseline did not run"),
-            "more runs end badly since a new release began: a regression it brought",
-            "roll back to the previous release (agent/ops/rollback.py), then compare the two on the golden set",
-            at, {"new_releases": sorted(r for r in releases_now if r), "bad_share": now_["bad_share"],
-                 "baseline_bad_share": then["bad_share"]}))
+    rose = any(now_[k] >= then[k] + BOUNDS_RISE for k in ("agent_bad_share", "workflow_bad_share"))
+    if releases_now and rose and not any(a.name == "bounds_after_release" for a in fired):
+        fired.append(_bounds(at, releases_now, recent, base))
     return fired
+
+
+def _bounds(at: str, releases_now: set, recent: list[dict], base: list[dict], broken=()) -> Alert:
+    now_, then = _path_shares(recent), _path_shares(base)
+    return _alert(
+        "bounds_after_release", ("runs ending at a bound or an error", "a release the baseline did not run"),
+        "more runs end badly since a new release began: a regression it brought",
+        "roll back to the previous release (agent/ops/rollback.py), then compare the two on the golden set",
+        at, {"new_releases": sorted(r for r in releases_now if r), "running_now": _newest_release(recent),
+             "bad_share": summary(recent, 0.0)["bad_share"], "baseline_bad_share": summary(base, 0.0)["bad_share"],
+             **now_, **{f"baseline_{k}": v for k, v in then.items()},
+             **({"protocol_error_sessions": list(broken)} if broken else {})})
 
 
 def sessions_in(folder: Path | None = None) -> list[dict]:
@@ -294,7 +394,8 @@ def memory_without_session(folder: Path | None = None) -> list[dict]:
 def window(now: datetime | None = None, *, recent_hours: float = 1.0, baseline_hours: float = 24.0,
            folder: Path | None = None) -> Window:
     """The window evaluate() reads in the app: the sessions that started in the last `recent_hours`, and the
-    `baseline_hours` before them."""
+    `baseline_hours` before them, never one that started after `now`, so a past moment is read as it stood
+    (game day round 2, finding 14: a session started later counted as recent)."""
     now = now or datetime.now(timezone.utc)
     split, start = now - timedelta(hours=recent_hours), now - timedelta(hours=recent_hours + baseline_hours)
     recent, base = [], []
@@ -304,6 +405,8 @@ def window(now: datetime | None = None, *, recent_hours: float = 1.0, baseline_h
         except ValueError:
             continue
         began = began if began.tzinfo else began.replace(tzinfo=timezone.utc)
+        if began > now:
+            continue
         if began >= split:
             recent.append(s)
         elif began >= start:
