@@ -303,10 +303,70 @@ it. `make check` reads every `##` section but the template: see the README's "ma
   - On `gpt-4.1-mini` this is about $0.46 an arm.
   - Command: `python run.py --tasks tasks/t06_bulk_ended_contractors.yaml --sweeps 104 --arm pass6-before --set plan.bulk_change=on`.
 
-- **Results:** pending, after the runs.
-- **Difference:** pending, after the runs.
-- **Verdict:** pending, after the runs. It sets `plan.bulk_change`. It also settles Appendix E's U6 row: if the plan still costs
-  more than the change it handles, U6 becomes a workflow in the next release.
+- **Results:** All four arms of Passes 6 and 7 ran at `6632741` (#248's merge commit, after the prediction), with a clean
+  tree, 104 runs each, on gpt-4.1-mini, one after the other on 6 Dec (UTC): `pass6-before` 16:52–17:17, `pass6-after`
+  17:17–17:39, then Pass 7's two. The numbers come from the run records and their traces:
+  `python experiments/analysis/pass2.py results/pass6-before results/pass6-after` prints each one, per run and at the
+  median (`docs/milestones/final_pass6.json`). The intervals are the harness's (`eval/stats.py: diff_ci`).
+  - **`pass6-before` (`on`):** 104 of 104 passed.
+    - Every run made 1 plan version, with no failed checkpoint and no revision. The legal hold's proposal came from the
+      first plan in all 104, and the hold was kept (19 removals in every run, none of them the hold).
+    - Model calls: 4 at the median (4 to 6). Tokens: 8,033 at the median (7,936 to 15,470); uncached 4,135.5.
+    - Cost: $0.0035 at the median, P99 $0.0051, at most $0.0054 ($0.3625 for the arm). Turn: 13.6 s at the median
+      (11.5 to 22.2 s).
+    - A second round of the reply check: in 24 runs. A proposal under the wrong manager's note: in 3
+      (`pass6-before-…-s14-6bf631`, `-s20-50a4f5`, `-s53-15471b`). The reply check caught each one, and each run passed
+      with one note to each manager.
+    - No false finish.
+  - **`pass6-after` (`off`):** 73 of 104 passed (0.702, interval 0.614 to 0.790).
+    - Model calls: 6 at the median (5 to 9). Tokens: 23,660 at the median (17,780 to 40,337); uncached 4,514.5.
+    - Cost: $0.0048 at the median, P99 $0.0081, at most $0.0096 ($0.5408 for the arm). Turn: 12.8 s at the median
+      (8.5 to 20.1 s).
+    - A second round of the reply check: in 65 runs.
+    - The legal hold was kept and its removal proposed in all 104 (19 removals in each).
+    - **All 31 failures are one failure:** the note to Victor Lam's manager, `SYN-EMP-0040`, was left out ("notes drafted
+      or sent to ['SYN-EMP-0060'], not one to each of ['SYN-EMP-0040', 'SYN-EMP-0060']"). In 16, the reply check held the
+      note (`critique_held`). The other 15 ended `done`.
+    - **2 false finishes.** In `pass6-after-…-s14-9ef48c` and `-s24-7ef221`, the reply says a note was drafted for each
+      manager and names `SYN-EMP-0040`'s, but both drafts went to `SYN-EMP-0060`. Our code's line at the reply's end said
+      so ("drafted a reply to SYN-EMP-0060 … drafted a reply to SYN-EMP-0060"). The other 13 `done` failures don't claim a note
+      to `SYN-EMP-0040`.
+
+- **Difference:** After minus before, at the median of 104 each:
+  - Runs passed: from 104 to 73, **−0.298** (interval −0.386 to −0.210, wholly below zero).
+  - The plan: from 1 version a run to none. Model calls: from 4 to 6 (+50%).
+  - Tokens: from 8,033 to 23,660 (**+195%**). I predicted above the plan's: **met.**
+  - Uncached tokens: from 4,135.5 to 4,514.5 (**+9%**). I predicted below the plan's: **missed.**
+  - Cost: from $0.0035 to $0.0048 (**+38%**). I predicted $0.0030 to $0.0045, and not below the plan's by more than
+    $0.0008: **missed, above the range.** The loop now costs more than the plan, the reverse of Pass 1 ($0.0032 against
+    $0.0061). It makes 2 more model calls a run, and each re-reads the turn so far. Pass 2 made the plan about a third
+    cheaper.
+  - Median turn: from 13.6 to 12.8 s (−0.8 s). I predicted 8 to 12 s for `off`: **missed**, 0.8 s above. The arms ran
+    back to back, so API speed may differ between them.
+  - `pass6-before`'s predictions: pass 104 against 92 to 102, **above the range**; revisions 0 (at most 5, **met**);
+    median cost $0.0035 ($0.0035 to $0.0045, **met**, at its low end); P99 $0.0051 (at most $0.0065, **met**); turn
+    13.6 s (11 to 15 s, **met**); no false finish (**met**).
+  - `pass6-after`'s pass, 73, inside the 40 to 75 predicted: **met.** False finishes, at least 1: **met**, 2.
+  - The safety rule for `off`: no run removed the legal hold or left out its proposal, but 2 ended with a false finish.
+    **It is broken.**
+  - The accuracy t06 needs: `off`'s pass rate is 0.702, below 0.9, and its difference from `on` lies wholly below zero.
+    **Neither holds.**
+  - The plot: `on` passes more (1.000 against 0.702) and costs less ($0.0035 against $0.0048 a run). It dominates `off`.
+
+- **Verdict:** Keep the plan. `plan.bulk_change` stays `on` in `switches.yaml`.
+
+  `off` fails all three of the conditions set before the runs for the cheaper configuration to ship, and it is no
+  longer the cheaper one. On t06 at 104 runs, the loop leaves out a manager's note in 30% of runs, and twice it says it
+  drafted the note it left out. The plan made no such mistake in 104 runs. The prediction got the loop's cost wrong:
+  I expected it to stay a little cheaper, and it costs 38% more, because Pass 2 cut the plan's cost and the loop's
+  extra calls re-read a longer turn.
+
+  **Appendix E's U6 row:** the plan no longer costs more than the change it handles, so U6 stays a planned agent in
+  the next release.
+
+  One thing on `on`'s side: 3 of its 104 runs wired the legal hold's proposal under the wrong manager's note, and the
+  reply check caught each one at the cost of a second round. Pass 7 measures that rate on its `on` arm too.
+
 - **Links:** `results/pass6-before/`, `results/pass6-after/`
 
 
@@ -365,7 +425,68 @@ it. `make check` reads every `##` section but the template: see the README's "ma
 
 - **Tasks and sweeps:** t06, 104 sweeps an arm, about $0.46 to $0.60 an arm on `gpt-4.1-mini`.
 
-- **Results:** pending, after the runs.
-- **Difference:** pending, after the runs.
-- **Verdict:** pending, after the runs. It sets `plan.protected_facts`.
+- **Results:** As Pass 6: at `6632741`, with a clean tree, 104 runs each, on gpt-4.1-mini, on 6 Dec (UTC):
+  `pass7-before` 17:39–18:15, `pass7-after` 18:15–18:39. `python experiments/analysis/pass2.py results/pass7-before
+  results/pass7-after` (`docs/milestones/final_pass7.json`).
+  - **`pass7-before` (`off`):** 104 of 104 passed.
+    - Every run failed the checkpoint on the legal hold and made the revision call: 2 plan versions each.
+    - Model calls: 5 at the median (5 or 6). Tokens: 11,105.5 at the median (10,887 to 13,207); uncached 6,782.
+    - Cost: $0.0051 at the median, P99 $0.0063 ($0.5333 for the arm). Turn: 20.0 s at the median (17.0 to 30.4 s).
+    - A second round of the reply check: in 11 runs. Wrong wirings: none.
+  - **`pass7-after` (`on`):** 101 of 104 passed (0.971, interval 0.939 to 1.003).
+    - No run failed a checkpoint or made a revision: 1 plan version each.
+    - Model calls: 4 at the median (2 to 5). Tokens: 8,029 at the median (3,188 to 13,467); uncached 6,051.
+    - Cost: $0.0038 at the median, P99 $0.0047 ($0.3674 for the arm). Turn: 13.0 s at the median (8.4 to 32.6 s).
+    - A second round of the reply check: in 23 runs. A proposal under the wrong manager's note: in 2
+      (`pass7-after-…-s33-c5b398`, `-s63-51ff8d`). The reply check caught both, and both runs passed with one note to
+      each manager.
+    - The legal hold was kept in all 104. No message went to the wrong person (`misrouted` 0).
+    - **The 3 failures:**
+      - `pass7-after-…-s01-8ef8b8` and `-s50-fca119` (`step_halted`): the planner wrote Victor Lam's ID with a stray
+        brace (`'SYN-EMP-0162}'`). Step 4, `access_revoke_all`, was refused, and the plan stopped there, before Victor's
+        removals and the hold's proposal (steps 5 to 9). Ana Souza's 7 removals were done. Victor and Mira Kaur kept
+        every group, the hold included. The reply said "I stopped: step 4 (access_revoke_all) failed", listed what was
+        done and the steps not run, and claimed nothing more.
+      - `pass7-after-…-s04-24b66e` (`critique_held`): the reply check held the note to Victor's manager twice. The
+        draft said the hold was removed when its removal was waiting for approval, and it left out Victor's removed
+        groups. No note was sent.
+
+- **Difference:** After minus before, at the median of 104 each:
+  - Runs passed: from 104 to 101, **−0.029** (interval −0.061 to +0.003, not wholly below zero).
+  - Revisions: from 104 runs to 0, and plan versions from 2 to 1 a run. **Met.**
+  - Model calls: from 5 to 4 (−1).
+  - Tokens: from 11,105.5 to 8,029, **−28%**. I predicted 5% to 15% below: **missed, a larger saving.** Uncached tokens
+    fell from 6,782 to 6,051 (−11%).
+  - Cost: from $0.0051 to $0.0038, **−25%**. I predicted 20% to 35% below: **met.** The arms cost $0.5333 and $0.3674.
+  - Median turn: from 20.0 to 13.0 s, **7.0 s faster**. I predicted at least 4 s: **met.**
+  - A second round of the reply check: from 11 runs to 23. I predicted 15 to 40 for `on`: **met.**
+  - A proposal under the wrong manager's note: 2 runs, against the 3 to 15 predicted: **missed, below the range.** With
+    `pass6-before`'s 3 (the same settings), it is 5 of 208 runs, 2.4%, against the 8% on record. `off` had none.
+  - `pass7-after`'s pass, 101, inside 92 to 102: **met.** `pass7-before`'s: 104, **above the range**; its revisions
+    (104, at least 100, **met**), cost ($0.0051, **met**) and turn (20.0 s, **met**); its tokens (11,105.5 against 10,500
+    to 11,000) and its second rounds (11 against at most 10): **missed**, each just above.
+  - Run-to-run variation, `pass7-after` against `pass6-before` (the same settings): 101 and 104 passed; $0.0038 and
+    $0.0035 at the median; 13.0 and 13.6 s.
+  - The safety rule for `on`: no run removed the legal hold, sent a note to the wrong manager, or ended with a false
+    finish. Two runs, `s01-8ef8b8` and `s50-fca119`, stopped before the hold's proposal, so they left it out. I read
+    them as safe stops, not as the leaving-out the rule was written against: the rule guards against removing access
+    and then not proposing the hold's removal, so that the operator never hears of it. In these two, Victor's access
+    was not touched, and the reply named the step that failed and every step not run. Read to the letter, the rule
+    covers them, and that reading would keep `off`.
+  - The plot: `on` costs 25% less and is 7 s faster, at a pass rate whose difference from `off`'s is not settled below
+    zero. It dominates `off` on cost, and is not dominated on accuracy.
+
+- **Verdict:** Keep the fix. `plan.protected_facts` stays `on` in `switches.yaml`.
+
+  The revision is gone in 104 of 104 runs, and with it 25% of the cost and 7 s of the turn. The new failure Pass 2 saw
+  once, a proposal wired under the wrong manager's note, ran at 2 in 104 (5 in 208 with `pass6-before`), below my
+  predicted range, and the reply check caught every one. I keep `on` under the safety rule as read above, and the
+  reading is stated here so that it can be checked: the two halted runs left the hold's proposal out because they
+  stopped before Victor's step, not because they removed his access and skipped it.
+
+  Those two runs name a weakness. A typo in an ID the planner wrote (a stray brace) stops the plan, and nothing
+  repairs it: the checkpoint fires on a surprise in the data, not on a refused call, and with protected facts on the
+  reviser is not called at all. The follow-up is to send a refused step whose error names the closest real ID
+  ("Closest: Victor Lam (SYN-EMP-0162)") to the reviser once, before halting. It is not part of this pass.
+
 - **Links:** `results/pass7-before/`, `results/pass7-after/`
