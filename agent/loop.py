@@ -13,8 +13,10 @@ budget counts this loop's own tokens, and the repeat check, the protocol-error s
 and the progress lines are new.
 
 Before every model call, in this order: the step limit, the token budget (tokens
-since this loop started, from the metered client), the wall clock. The first one
-reached ends the loop with its own reason; the model's retries after an error count
+since this loop started, from the metered client), the wall clock. Each tool call of
+the model's gets only what is left of the wall clock (CallContext.deadline; the
+registry caps the MCP call's timeout at it), so a hung call cannot run the turn past
+its bound, and the next check ends it. The first one reached ends the loop with its own reason; the model's retries after an error count
 as steps like any other. The loop ends early when a tool result carries an end
 reason (critique_held), or on the second protocol error in the loop.
 
@@ -239,6 +241,10 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
     task = messages[0]["content"] if isinstance(messages[0].get("content"), str) else None
     system = dated(system)
     first, start, start_tokens = step, time.monotonic(), client.total_tokens
+    # the turn's wall clock, as a time.time() value: each tool call gets only what is left of it (the registry
+    # caps the MCP call's timeout at it), so one hung call cannot run the turn past its bound (game day round 2,
+    # finding 6: a 120 s run ran for 249 s)
+    deadline = time.time() + bound.wall_clock_s
     text, calls_made, protocol_errors = "", 0, 0
     # the thread of a question this turn sent (to a manager, or, approved just before, to the requester)
     told_no_reply = False                           # NO_REPLY is sent at most once a turn
@@ -362,7 +368,7 @@ def _drive(session_id: str, *, use_case: str, system: str, tools: list[str], bou
                             group_id=str(args.get("group_id") or "").upper())
                 continue
             ctx = CallContext(session_id, step, "model", use_case, request_id=request_id, call_id=call.id,
-                              run_key=run_key, origin="agent")
+                              run_key=run_key, origin="agent", deadline=deadline)
             result = registry.call(call.name, args, ctx)
             if result.is_error and result.error_class in exits.IN_DOUBT and exits.is_write(name):
                 settled = exits.settle(name, args, ctx, first=result, registry=registry)    # the three exits
