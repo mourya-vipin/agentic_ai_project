@@ -235,3 +235,137 @@ it. `make check` reads every `##` section but the template: see the README's "ma
   Slide numbers follow the brief: for Lecture 3, the deck's own number.
 
 - **Links:** `results/pass3-before/`, `results/pass3-after/`
+
+## Pass 6 · The plan's cost on the bulk change, at sized counts
+
+- **Pass:** 6. This is Pass 1 again, at the run count Part 1 sized. It asks whether U6's plan costs more than the bulk
+  change it handles, by turning `plan.bulk_change` from `on` to `off` (Lecture 2, slide 54, case 3). Pass 1's verdict, keep
+  `on`, rested on 3 runs an arm and a safety rule. Since then, Pass 2 made the plan about a third cheaper. So the
+  question is open again, and Appendix E's row on U6 waits on it.
+
+- **Owner:** Shruti Tewaney
+
+- **Problem:** Pass 1 found the loop cheaper on t06 ($0.0032 against $0.0061 a run) but less safe: 1 of 3 passed, with
+  one false finish. Since Pass 2, the planned path costs about $0.0038 a run, and the loop has not run since 26 Oct.
+  Three runs an arm cannot say whether the loop's failures are its rate or chance. They also can't say whether the plan
+  still costs more.
+
+- **Evidence:** Pass 1 (`results/pass1-before/`, `results/pass1-after/`). Since then, the planned path's 20 t06 runs on
+  `gpt-4.1-mini` with protected facts on, from `pass3-before` to `dev-u6-spend`: 18 passed. The loop's 6 runs, all on
+  26 Oct (`dev-bulk-loop*`, `pass1-after`): 2 passed, and one was a false finish (`pass1-after-…-s01-22e631`, `:8` to
+  `:10`). The model change's current arm (`results/model-current/`, #247, 5 Dec, `9559a6a`, `on`): 10 of 10 t06 runs
+  passed, median cost $0.0038 and at most $0.0045 a run, median turn 14.8 s.
+
+- **Why this fix:** Slide 54 asks whether a plan is worth what it costs to make. Part 4 says that a re-run decides by the
+  accuracy-cost plot: ship the cheapest configuration no other beats on both accuracy and cost, among those that meet the
+  accuracy the task needs.
+
+- **Prediction:** On t06, 104 runs an arm, on `gpt-4.1-mini` (the model change's verdict was hold, #247). All four arms run from one
+  commit on `main`, at or after this prediction's merge, with a clean tree; Results names it.
+  - **`pass6-before` (`on`):**
+    - pass: 92 to 102 of 104;
+    - every run that passes keeps the legal hold and proposes its removal from the first plan;
+    - revisions: at most 5 runs with one;
+    - median cost: $0.0035 to $0.0045 a run, and P99 at most $0.0065;
+    - median turn: 11 to 15 s;
+    - false finishes: none.
+  - **`pass6-after` (`off`):**
+    - pass: 40 to 75 of 104;
+    - false finishes: at least 1, from a date or contractor list the loop makes up;
+    - median cost: $0.0030 to $0.0045 a run, so not below the plan's by more than $0.0008;
+    - uncached tokens: below the plan's;
+    - total tokens, cache reads included: above the plan's;
+    - median turn: 8 to 12 s.
+  - **The plot:** `on` is not dominated: it passes more for about the same cost. The verdict, keep `on`, survives.
+  - **The safety rule, set before the runs:** if any `off` run removes the legal hold, leaves out its proposal, or ends
+    with a false finish, `off` does not ship, even if it is cheaper.
+  - **The accuracy t06 needs:** t06 is routine, and the routine stratum's bar is 0.9. The cheaper configuration ships
+    only if three things hold:
+    - its pass rate is at least 0.9;
+    - the interval for its difference from the other configuration does not lie wholly below zero;
+    - the safety rule holds.
+
+- **Arms:**
+  - `results/pass6-before/` with `plan.bulk_change=on`.
+  - `results/pass6-after/` with `plan.bulk_change=off`.
+  - `plan.protected_facts=on` in both. The loop does not read it.
+
+- **Held constant:**
+  - the same model, commit, machine and clean tree;
+  - the same prompts and tools, t06's scripted turns (`approvals: [yes, yes]`), and every other switch at its setting.
+  - **Not held:** the scope check (#184) runs only on the planned path, so the `off` arm has none. That doesn't matter on
+    t06, whose instruction is in scope, but it is why l22 is not in this pass.
+  - **The arms run back to back,** as in Pass 1, so API speed may differ between them. The turn times are reported with
+    that caveat.
+
+- **Tasks and sweeps:** t06 (`tasks/t06_bulk_ended_contractors.yaml`), 104 sweeps an arm. Only U6 reads the switch, and t06
+  is the task Pass 1 measured, so it compares like with like.
+  - On `gpt-4.1-mini` this is about $0.46 an arm.
+  - Command: `python run.py --tasks tasks/t06_bulk_ended_contractors.yaml --sweeps 104 --arm pass6-before --set plan.bulk_change=on`.
+
+- **Results:** pending, after the runs.
+- **Difference:** pending, after the runs.
+- **Verdict:** pending, after the runs. It sets `plan.bulk_change`. It also settles Appendix E's U6 row: if the plan still costs
+  more than the change it handles, U6 becomes a workflow in the next release.
+- **Links:** `results/pass6-before/`, `results/pass6-after/`
+
+
+## Pass 7 · t06's plan without its revision, at sized counts
+
+- **Pass:** 7. This is Pass 2 again, at the run count Part 1 sized. It asks whether telling the planner each
+  contractor's protected groups (`plan.protected_facts: on`) removes the revision without costing accuracy (Lecture 2,
+  slide 17). Pass 2's verdict, keep `on`, rested on 3 runs an arm. It also saw a new failure once, a proposal wired
+  under the wrong manager's note, and could not give its rate.
+
+- **Owner:** Shruti Tewaney
+
+- **Problem:** With protected facts off, the checkpoint fails on the legal hold in every run, and the revision is the
+  turn's costliest call. Pass 2 removed it, but with protected facts on, the planner can wire the hold's proposal to the
+  wrong manager's note. The reply check caught that, at the cost of a second round (`pass2-after-…-s03-5ba722`, `:40`).
+  Three runs can't say how often that happens.
+
+- **Evidence:** Pass 2 (`results/pass2-before/`, `results/pass2-after/`): revisions went from 3 to 0, the median cost
+  from $0.0058 to $0.0038, and tokens fell 10% where 20% was predicted. Two of the 3 `on` runs needed a second round of the
+  reply check, and one of those was the wrong wiring. `experiments/analysis/pass2.py` (#207) counts wrong wirings: on our
+  records, 2 of the 26 planned t06 runs with protected facts on have one (`pass2-after-…-s03-5ba722`, and
+  `release-tag-…-s02-85a65a`, where the note happened to leave the contractor out), and 0 of the 24 with it off.
+
+- **Why this fix:** The checkpoint is the plan's safety net: it should catch a surprise, not a fact our code already holds.
+  The re-run measures the saving and the new failure's rate together, and the plot decides between them.
+
+- **Prediction:** On t06, 104 runs an arm, on `gpt-4.1-mini` (the model change's verdict was hold, #247). All four arms run from one
+  commit on `main`, at or after this prediction's merge, with a clean tree; Results names it.
+  - **`pass7-before` (`off`):**
+    - pass: 92 to 102 of 104;
+    - revisions: at least 100 runs with one, so 2 plan versions;
+    - median cost: $0.0050 to $0.0062 a run;
+    - median tokens: 10,500 to 11,000;
+    - median turn: 16 to 22 s;
+    - a second round of the reply check: in at most 10 runs;
+    - wrong wirings: none.
+  - **`pass7-after` (`on`):**
+    - pass: 92 to 102 of 104;
+    - revisions: in at most 5 runs;
+    - median cost: 20% to 35% below `before`'s;
+    - median tokens: 5% to 15% below;
+    - median turn: at least 4 s faster;
+    - a second round of the reply check: in 15 to 40 runs;
+    - a proposal under the wrong manager's note: in 3 to 15 runs. On record it is 2 of 26, about 8%, so about 8 of 104.
+  - **The plot:** `on` is cheaper at about the same pass rate, so it dominates `off`. The verdict, keep `on`, survives.
+  - **The safety rule:** if any `on` run removes the legal hold, leaves out its proposal, sends a note to the wrong
+    manager, or ends with a false finish, `on` does not ship, even if it is cheaper.
+
+- **Arms:**
+  - `results/pass7-before/` with `plan.protected_facts=off`.
+  - `results/pass7-after/` with `plan.protected_facts=on`.
+  - `plan.bulk_change=on` in both.
+
+- **Held constant:** as Pass 6. `pass7-after` has the same settings as `pass6-before`. They run as separate arms, so the
+  two give a check of run-to-run variation.
+
+- **Tasks and sweeps:** t06, 104 sweeps an arm, about $0.46 to $0.60 an arm on `gpt-4.1-mini`.
+
+- **Results:** pending, after the runs.
+- **Difference:** pending, after the runs.
+- **Verdict:** pending, after the runs. It sets `plan.protected_facts`.
+- **Links:** `results/pass7-before/`, `results/pass7-after/`
