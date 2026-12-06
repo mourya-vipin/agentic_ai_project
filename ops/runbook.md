@@ -36,6 +36,9 @@ here, with the purge steps below added to its remediation.
    .venv/bin/python -c "from agent import provenance; print(*provenance.scope('request', 'SYN-REQ-0042'), sep='\n')"
    ```
    The source is `request`, `thread` or `employee`, with its ID. The query is in `docs/security_review.md`, section 10.
+   When the source is a memory record, give `memory` and the record's ID: every run whose model call was given the
+   record (`provenance.scope('memory', 'M1')`; game day round 1, findings 4 and 10). A record every session read at its
+   start but no call was given is in the trace's `memory_read` lines, not here.
    When the source is a tool or a release (a tool that broke, a release that brought it), scope from the spans: every
    run that called the tool, on the release, with its calls and its writes:
    ```sh
