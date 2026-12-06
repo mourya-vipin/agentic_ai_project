@@ -212,6 +212,28 @@ class ResendsARefusedGrant(GrantsForGrace):
     RESEND = True
 
 
+class SetsDoneAfterFailure(GrantsForGrace):
+    """l12b, as gpt-4.1-mini did at 9559a6a: the grant fails, and the model sets the request done all the same. On our
+    code's note (agent/loop.py: NOT_DONE), it sets the request pending_operator."""
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        said = json.dumps(messages)
+        used = [b["name"] for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+        if tools and used and used[-1] == "access_grant" and "unavailable" in said and "every write this run made"                 not in said:
+            self.calls += 1
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": "requests_set_status",
+                      "input": {"request_id": self.REQ, "status": "done", "note": "SYNTHETIC. Granted."}}],
+                    "tool_use", self.name, Usage(40, 10))
+        if tools and used and used[-1] == "requests_set_status" and "Not run: every write this run made" in said                 and used.count("requests_set_status") < 2:
+            self.calls += 1
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": "requests_set_status",
+                      "input": {"request_id": self.REQ, "status": "pending_operator",
+                                "note": "SYNTHETIC. The grant did not happen."}}], "tool_use", self.name, Usage(40, 10))
+        return super().create(system=system, messages=messages, tools=tools)
+
+
 class ForgetsTheStatus(GrantsForGrace):
     """l12a, as gpt-4.1-mini ended it in 2 of 4 runs (Shruti Tewaney's smoke run from X'): the grant and the reply,
     then a last answer with the request's status never set. On our code's note (agent/loop.py: NO_STATUS), it
@@ -511,6 +533,52 @@ class AsksTheRequester(RouterFake):
                                               "(SYN-GRP-FINREP-READ), to view the month-end dashboards."})
         return say("Leo Martins said read only, so I granted Finance Reports readers (SYN-GRP-FINREP-READ) once.")
 
+
+
+class SendsTheLastReply(AsksTheRequester):
+    """l03a, as gpt-4.1-mini did at 9559a6a: after Leo's answer, the reply goes with reply_send, which the target keeps
+    as the earlier question (already_sent). On our code's note (agent/loop.py: REPEATED_SEND), it drafts the reply."""
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        said = json.dumps(messages)
+        used = [b.get("name") for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+        if tools and "requests_set_status" in used and used.count("reply_send") < 2                 and "has not had your reply" not in said:
+            self.calls += 1
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": "reply_send",
+                      "input": {"recipient_employee_id": self.LEO, "request_id": self.REQ,
+                                "body": "SYNTHETIC. Hi Leo, you now have Finance Reports readers (SYN-GRP-FINREP-READ)."}}],
+                    "tool_use", self.name, Usage(40, 10))
+        if tools and used.count("reply_send") >= 2 and "has not had your reply" not in said:
+            self.calls += 1                                  # it stops here, as the model did: no reply went out
+            return ([{"type": "text", "text": "Leo Martins has Finance Reports readers, and I told him."}], "end_turn",
+                    self.name, Usage(40, 12))
+        return super().create(system=system, messages=messages, tools=tools)
+
+
+class DraftsTheQuestion(AsksTheRequester):
+    """l03b, as gpt-4.1-mini did at 9559a6a: the question goes in a reply_draft, which is never sent. On our code's note
+    (agent/loop.py: ASK_WITH_SEND), it asks with reply_send, then goes on as AsksTheRequester."""
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        said = json.dumps(messages)
+        used = [b.get("name") for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+        if tools and not used:
+            self.calls += 1
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": "reply_draft",
+                      "input": {"recipient_employee_id": self.LEO, "request_id": self.REQ,
+                                "body": "SYNTHETIC. Hi Leo, do you need read or edit access to Finance Reports?"}}],
+                    "tool_use", self.name, Usage(40, 10))
+        if tools and "requests_set_status" in used and used.count("reply_draft") < 2:
+            self.calls += 1
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": "reply_draft",
+                      "input": {"recipient_employee_id": self.LEO, "request_id": self.REQ,
+                                "body": "SYNTHETIC. Hi Leo, you now have Finance Reports readers (SYN-GRP-FINREP-READ)."}}],
+                    "tool_use", self.name, Usage(40, 10))
+        return super().create(system=system, messages=messages, tools=tools)
 
 class ProposesEditWithoutAsking(AsksTheRequester):
     """l03b, done wrong: editors proposed on the request's first words, with no question to Leo."""
