@@ -116,6 +116,19 @@ class TheDrillsQuery(ScratchTest):
         (folder / "s.spans.jsonl").write_text("\n".join(json.dumps(x) for x in lines), encoding="utf-8")
         self.assertEqual(rollback.spans_by_release(folder, since="2026-12-04T10:15:00"), {"rel-old": 2})
 
+    def test_a_tool_call_on_another_server_release_counts_as_mixed(self):
+        # game day round 2, finding 15: t07 0e84ee's tool server restarted after the rollback and ran the restored
+        # code, while every span still said the faulty release
+        import json
+        folder = self.tmp / "spans"
+        folder.mkdir()
+        lines = [{"start": "2026-12-05T22:07:00", "attributes": {"release_id": "rel-bad"}},
+                 {"start": "2026-12-05T22:07:22", "attributes": {"release_id": "rel-bad", "tool_release_id": "rel-good"}},
+                 {"start": "2026-12-05T22:07:30", "attributes": {"release_id": "rel-good", "tool_release_id": "rel-good"}}]
+        (folder / "s.spans.jsonl").write_text("\n".join(json.dumps(x) for x in lines), encoding="utf-8")
+        self.assertEqual(rollback.spans_by_release(folder),
+                         {"rel-bad": 1, "rel-bad mixed with rel-good": 1, "rel-good": 1})
+
 
 class ThePurge(ScratchTest):
     def test_the_purge_deletes_the_records_of_the_scoped_sessions_and_runs(self):

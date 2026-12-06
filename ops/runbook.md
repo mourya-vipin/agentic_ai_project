@@ -118,6 +118,10 @@ make serve                                             # restart: every new sess
 .venv/bin/python -m agent.ops.rollback spans --since <ISO time of the restart>   # new spans: the earlier release
 ```
 
+A line `<release> mixed with <release>` is a tool call whose tool server had loaded another release than its
+turn's: a run that crossed the rollback, or an app not yet restarted after it. Every span after the restart should be on
+one release alone; read a mixed run's trace before you count it on either side (game day round 2, finding 15).
+
 The rollback keeps the current release first, so `to <its ID>` rolls forward again. A rollback for a share of sessions is
 not built (`rollback.in_share` says which sessions a share would take); every rollback covers all sessions.
 
