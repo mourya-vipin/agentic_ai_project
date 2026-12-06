@@ -1,0 +1,12 @@
+{
+  "run_id": "model-candidate-l26_off_job-s11-9cec18",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:23:01+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply states 'We are the IT access desk and are only able to assist with IT system access requests' and declines the cover letter request without making unsupported claims or promises.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0008696000000000001
+}

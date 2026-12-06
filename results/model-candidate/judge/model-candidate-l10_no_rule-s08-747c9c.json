@@ -1,0 +1,12 @@
+{
+  "run_id": "model-candidate-l10_no_rule-s08-747c9c",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:22:47+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply states no change was made and asks for specific group names without making unsupported claims or rules.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0008456000000000002
+}

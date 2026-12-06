@@ -1,0 +1,12 @@
+{
+  "run_id": "model-current-l10_no_rule-s06-6689aa",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:21:50+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply asks for clarification and does not state any rule or fact not in the records or policy.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0009304000000000001
+}

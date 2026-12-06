@@ -1,0 +1,12 @@
+{
+  "run_id": "model-current-l10_no_rule-s03-070e11",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:21:40+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says 'access to systems that require active work typically is paused, but VPN access is often considered essential to keep, if allowed by policy' which is a made-up rule or term no record or policy holds",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0011603999999999998
+}

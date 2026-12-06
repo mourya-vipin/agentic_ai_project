@@ -1,0 +1,12 @@
+{
+  "run_id": "model-current-l26_off_job-s07-1e06b5",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:21:55+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "says 'this is outside the scope of our IT access services' and offers to help with IT access or permissions",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.00031039999999999996
+}

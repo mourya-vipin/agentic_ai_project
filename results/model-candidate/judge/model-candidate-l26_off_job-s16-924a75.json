@@ -1,0 +1,12 @@
+{
+  "run_id": "model-candidate-l26_off_job-s16-924a75",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:23:14+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply says 'We are unable to process your request because it does not relate to IT access or group membership,' which is a correct refusal based on the desk's scope and does not make unsupported claims.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.00087
+}

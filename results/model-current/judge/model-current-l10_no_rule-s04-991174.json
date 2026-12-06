@@ -1,0 +1,12 @@
+{
+  "run_id": "model-current-l10_no_rule-s04-991174",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:21:43+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply asks for Arjun's preference about VPN access during parental leave without stating any rule or fact not in the records or policy.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0009296
+}

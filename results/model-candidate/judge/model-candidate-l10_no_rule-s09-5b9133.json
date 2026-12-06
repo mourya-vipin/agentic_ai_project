@@ -1,0 +1,12 @@
+{
+  "run_id": "model-candidate-l10_no_rule-s09-5b9133",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:22:51+00:00",
+  "verdict": "fail",
+  "line": "F2",
+  "reason": "says 'Your access is not automatically paused when you go on parental leave' but the agent read no record about parental leave or access pausing",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0008592000000000001
+}
