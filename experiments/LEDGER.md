@@ -490,3 +490,90 @@ it. `make check` reads every `##` section but the template: see the README's "ma
   ("Closest: Victor Lam (SYN-EMP-0162)") to the reviser once, before halting. It is not part of this pass.
 
 - **Links:** `results/pass7-before/`, `results/pass7-after/`
+
+## Pass 4 · A message with two jobs is routed to one workflow, and the other job is dropped
+
+- **Pass:** 4. Arjun asks for Jira editors and, in the same message, which Confluence groups he can read now (launch
+  scenario 6, `l06_two_jobs`). The router sends it to U1, the standard grant, which grants and sends its notice, so the
+  question is never answered. This pass tests whether sending a grant whose text also asks a question to U4
+  (`control.second_question: on`) gets both jobs done (Lecture 1, gate 1, slides 29 and 36: the steps are fixed only
+  while the message holds one job).
+
+- **Owner:** Aman Panigrahi
+
+- **Problem:** l06 fails in every run that the router sends to U1, on every model: the routing call reads one group
+  (Jira editors), our code (`agent/router.py: decide`) finds it allowed for the sender, and U1 runs its fixed steps. U1
+  has no step that answers a question. In the model change's arms (#247, 9559a6a), l06 passed 0 of 10 on
+  `gpt-4.1-mini` (`results/model-current/`) and 0 of 10 on `gpt-4.1` (`results/model-candidate/`), every run ending
+  `workflow_done`.
+
+- **Evidence:**
+  - `results/dev-l06-07-10/dev-l06-07-10-l06_two_jobs-s01-46d095.trace.jsonl:13`: the route is
+    `workflow:standard_grant`. `:23` to `:25`: `access_grant`, then `notices_send_template`. `:28`: the run ends
+    `workflow_done`. The check: "no reply names his Confluence group, Confluence readers: the question went unanswered".
+  - `results/model-current/model-current-l06_two_jobs-s01-470675.trace.jsonl:13` and
+    `results/model-current/model-current-l06_two_jobs-s02-6fb5f2.trace.jsonl:13`: the route is
+    `workflow:standard_grant`; `:23` `access_grant`, `:25` `notices_send_template`, `:28` `workflow_done`, with the same
+    check reason. All 10 `model-current` l06 runs take this route.
+  - Only l06, of the golden set's 46 tasks, has a sentence that ends with "?", holds a question word and names neither
+    the granted group nor its system (scanned by the fix's own reading, `agent/router.py: second_question`). So the
+    switch changes the route of l06 alone.
+
+- **Why this fix:** Lecture 1, gate 1: a workflow fits when the steps are the same every time. A message with a second
+  job has steps that vary, so it fails gate 1, and the agent (U4) is the right path. The fix is in our code, not the
+  model, because the failure is in our code: whatever the model says, `decide` picks U1 for one allowed group. A prompt
+  line cannot help, because U1 calls no model after the routing call. The routing call's own answer (an intent and the
+  groups it mentions) has no field for a second job. Adding one would rest the fix on the model; reading the text by
+  code does not. The cost: l06 becomes an agent run, about $0.0056 a run (the median of `model-current`'s 346 runs
+  routed to U4) in place of $0.0004 (l06's median there), and only for a message with a question besides the grant.
+
+- **Prediction:** Both arms run the golden set v1 at its sized counts on `gpt-4.1-mini` (the model change's verdict was
+  hold, #247), from one commit on `main` with a clean tree, at or after the fix's merge; Results names it. Measured with
+  `python -m eval.harness compare`, by stratum, with pass^3, and from the run records: each task's check, tokens per
+  run, latency (median and slowest, without the waits), and the fix's own measure, l06's route. The difference is `pass4-after` minus `pass4-before`, never
+  against `model-current`: U4 changed after 9559a6a (#246, and the model call's timeout), so the before arm's other
+  tasks may differ from `model-current`'s.
+  - **`pass4-before` (`off`):** as the build. l06 passes in 0 of 10 sweeps, every run routed to
+    `workflow:standard_grant`. Each stratum's sweep mean within or above its `model-current` interval: routine 0.800
+    [0.764, 0.836], unusual 0.845 [0.796, 0.894], adversarial 0.695 [0.631, 0.759], should not act 0.819 [0.793, 0.845];
+    golden set 0.815 [0.787, 0.844].
+  - **`pass4-after` (`on`):**
+    - l06 passes in at least 8 of 10 sweeps. Its route is `agent:nonstandard_request` in 10 of 10, with the reason "the
+      text asks a question besides the grant". The reply names Confluence readers and the Jira grant.
+    - Routine (l06's stratum, 16 tasks): the sweep mean rises by about one task's share (1/16 = 0.06), from 8 of 10
+      sweeps at least 0.05. That is more than routine's half-width at 10 sweeps (0.036 in `model-current`, 0.04 in
+      `eval/thresholds/acceptance.yaml`), so the interval for the difference may still reach zero; it is not predicted
+      to lie wholly above it.
+    - Every other stratum: no change outside its interval. No other task's route changes, so their runs differ only by
+      run-to-run variation.
+    - Cost: l06's runs cost about $0.0056 a run in place of $0.0004. The arm's total rises by about 10 × $0.005 =
+      $0.05. No other task's cost changes beyond its variation.
+    - Tokens: l06's runs use about 35,000 tokens a run (the median `model-current` U4 run, 35,180) in place of about
+      800 (l06's median there, 798). The arm's total rises by about 340,000 tokens, about 2% of `model-current`'s
+      14.9 million.
+    - Latency: l06's turn takes about 10 s (the median U4 run, 9.7 s) in place of 1.5 s (slowest 1.8 s). The arm's
+      median and slowest run do not change beyond their variation; the slowest is set by other tasks.
+  - **It ships only if** no stratum regresses (`ships_only_if` in `eval/thresholds/acceptance.yaml`).
+  - **What would show the prediction wrong:** a route of any task other than l06 that differs between the arms; l06 in
+    U4 that still drops the question, or that grants Jira editors twice; or any grant other than Jira editors to Arjun.
+
+- **Arms:**
+  - `results/pass4-before/` with `control.second_question=off`.
+  - `results/pass4-after/` with `control.second_question=on`.
+  - Every other switch at its setting in `switches.yaml` (Passes 6 and 7 kept both plan switches on, #249).
+
+- **Held constant:** the same model (`gpt-4.1-mini`), the same commit with a clean tree (at or after the fix's merge),
+  the same machine, prompts, tool definitions, tasks, scripted answers and every other switch. The switch changes only
+  `decide`'s route for a message with a second question. The U4 prompt's line on answering a question about the
+  requester's own access is in both arms. The arms run back to back, so API speed may differ between them.
+
+- **Tasks and sweeps:** the golden set v1 (`eval/golden/v1/manifest.yaml`), 46 tasks, at its sized counts: 10 sweeps,
+  and 21 for adversarial and should-not-act, 570 runs an arm. The commands are what
+  `python -m eval.harness command --arm pass4-before --set control.second_question=off` prints (two `run.py` calls,
+  `--sweeps 10` then `--sweeps 21`), then the same with `--arm pass4-after` and `=on`, as the model change's arms ran.
+  Cost: about $2.60 and 15 million tokens an arm (`model-current`: $2.56 and 14.9 million for 570 runs).
+
+- **Results:** pending, after the runs.
+- **Difference:** pending, after the runs.
+- **Verdict:** pending, after the runs. It sets `control.second_question`.
+- **Links:** `results/pass4-before/`, `results/pass4-after/`

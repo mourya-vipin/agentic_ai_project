@@ -132,6 +132,7 @@
 - The model change's arms and verdict: `model-current` (`gpt-4.1-mini`) and `model-candidate` (`gpt-4.1`), 570 runs each from `9559a6a`, judged and compared, with their records in `results/`. The verdict is hold: the candidate regresses on routine and on the launch scenarios, so the model stays `gpt-4.1-mini` (`experiments/releases/0001-model-change.md`).
 - Passes 6 and 7's predictions in `experiments/LEDGER.md`, before their arms: Pass 1 and Pass 2 again on t06 at 104 sweeps an arm, on `gpt-4.1-mini` after the model change's hold. They set `plan.bulk_change` and `plan.protected_facts` for the final runs.
 - Passes 6 and 7's arms and verdicts in `experiments/LEDGER.md`: 104 runs an arm of t06 from `6632741`, with their records in `results/` and the counts in `docs/milestones/final_pass6.json` and `final_pass7.json`. Both keep their switch: `plan.bulk_change` stays `on` (the loop passed 73 of 104, with 2 false finishes, and cost 38% more a run), and `plan.protected_facts` stays `on` (no revision in 104 runs, 25% cheaper and 7 s faster, 101 of 104 passed).
+- Pass 4's prediction in `experiments/LEDGER.md`, before its arms and before the fix's PR: l06 (a grant whose text also asks a question) is routed to U1 and the question dropped, 0 of 10 in both model-change arms. `control.second_question: on` sends such a message to U4; predicted l06 at least 8 of 10, no other route changed, about $0.05 more an arm, on `gpt-4.1-mini` at the golden set's sized counts. (Aman Panigrahi)
 
 ### Limited
 
