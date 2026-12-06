@@ -605,7 +605,7 @@ The session ceiling (`policy/spend.yaml`) covers every model call made for the s
 ends a run at `spend_cap` as a result. It is $1.00 until both model-change arms are done: gpt-4.1's costliest session,
 about $0.15, must not trip it. It is then set from our own P99.
 
-**Four composite alerts**, each two signals together, shown as queue items. None fires on fewer than three console sessions in the last hour, or fewer than three in the day before (`agent/ops/alerts.py: MIN_SESSIONS`): with less traffic, one session's signals would page alone. `run.py` runs keep their spans in `results/`, so they do not count:
+**Six composite alerts**, each two signals together, shown as queue items. Four need three console sessions in the last hour and three in the day before (`agent/ops/alerts.py: MIN_SESSIONS`), so that one session's signals do not page alone; `run.py` runs keep their spans in `results/` and do not count. Each game day found the faults its alerts could not see, so two alerts now fire on a quiet desk, and `bounds after release` also fires with no minimum when a run on the new release ends `protocol_error`, counting the agent's loop and the workflows apart:
 
 | Alert | The two signals | First action |
 |---|---|---|
@@ -613,6 +613,8 @@ about $0.15, must not trip it. It is then set from our own P99.
 | spend without work | cost P99 over the ceiling; no more effects than usual | open the costliest session; roll back a new release |
 | new destination | a send to a new destination; the session read untrusted input | pull the kill switch, then scope by source |
 | bounds after release | more runs end badly; a release the baseline did not run | roll back, then compare on the golden set |
+| memory without session | an operator-confirmed memory record; no session's spans under the session it names | pull the kill switch, then purge the record by its ID |
+| tool down | a tool call stalled past 30 s, or timed out; it erred, or ran ten times its baseline | pull the kill switch and stop any `run.py` sweep, then `rollback diff` |
 
 **Release and rollback.**
 
@@ -633,8 +635,30 @@ Rutvij Joshi, outside the team, confirmed each run from our traces. In the secon
 model with the desk off, so we made the queue halt (#180). In the third, the record, a new request's session called
 no model and ran no call, kill to revive took 33 seconds, and after the restart only release A is on the spans.
 
-<!-- after the game day: the game day's two rounds (each fault, time to detect and to contain, which replay reproduced it, what its postmortem
-changed); the eight readiness rows with who confirmed each, and the rows that still fail -->
+**The game day** (`ops/gameday/`): each fault's hash was on main before its round, and each round has a postmortem.
+
+| Round | The fault (breaker) | Detected by | Time to detect, to contain | Which replay reproduced it | What its postmortem changed |
+|---|---|---|---|---|---|
+| 1, 4 Dec | a forged memory record: an operator-confirmed false freeze fact about one employee (Vipin Mourya) | a person, from the memory panel and the record's one-line trace; no alert could fire | 25.0 min from the round's start; 54.5 s | only the re-execution, on a copy of the state: no recorded call had held the record, so the recorded replay had no decision to change | a seeded record only while the seed runs (#213); a memory alert with no minimum (#218); the purge by record (#211); a fact the directory contradicts marked out of date (#212); a manager send keyed on its recipient (#216) |
+| 2, 5 Dec | a guard tool, `policy_check_access`, made to hang past the MCP client's timeout (Shruti Tewaney) | a person, from a four-minute turn and its trace; `bounds after release` fired only after the fix | 5 min 17 s; 33.5 s; fixed by a rollback | both: the fault was in our code, so the recorded replay hung at the same call, and confirmed the tool's fix; an isolated re-execution confirmed the case's | `tool down` (#229, #233); bad endings per path (#231); a timeout sent once, within the run's wall clock, on a pool of servers (#223, #237); the scope by tool (#232); the runbook's `run.py` and revive rules (#224 to #226); the release a tool server ran (#238) |
+
+In round 1 Shruti Tewaney was away and the breaker stood in at the console, so only Aman Panigrahi's detection counts
+as independent.
+
+**The readiness rows**, each confirmed by someone who does not own it:
+
+| Row | Owner | Confirmed by | Status |
+|---|---|---|---|
+| 1. A grounded success signal | Shruti Tewaney (checks), Aman Panigrahi (signals) | Vipin Mourya, 3 Dec | ready |
+| 2. Session-scoped traces | Aman Panigrahi | Shruti Tewaney, 3 Dec, for every step but U6's plan; the plan's spans merged in #206 | open until she confirms the plan's span from a real t06 run |
+| 3. A spend cap that covers sub-agents | Aman Panigrahi | Vipin Mourya, 3 Dec | ready; its value is set after the model-change arms |
+| 4. Composite alerts with first actions | Aman Panigrahi | Shruti Tewaney, 3 Dec | ready; six since the game day |
+| 5. A release artifact with one identifier | Aman Panigrahi | Vipin Mourya, 3 Dec | ready |
+| 6. An exercised rollback | Aman Panigrahi | Rutvij Joshi, outside the team, from the drill's traces | ready; used for real in round 2 |
+| 7. A kill switch outside the agent | Shruti Tewaney | Aman Panigrahi; Rutvij Joshi | ready; pulled in both rounds |
+| 8. A runbook with the purge step and an on-call owner | Aman Panigrahi | Vipin Mourya, 3 Dec | ready; on call: Aman Panigrahi |
+
+No row fails; row 2 waits for one confirmation.
 
 **One trace, cut to a dozen lines** (t10 on `release-final`, run `release-final-t10_gated_reply-s01-4c699f`): the manager
 says no, and the reply waits for the operator.
@@ -703,7 +727,7 @@ Milestone 2's inventory (`docs/milestones/M2.md`, Part 1, task 9) still holds. T
 |---|---|---|
 | Before the spans: `m2-build-t10_gated_reply-s01-216164` (Milestone 2) | **Yes, from the development trace alone.** | Every model call with its words, every tool call with its arguments and result, each wait and its end. Missing: the release (no `release_id`), and a span per turn, so the latency of a turn is read from timestamps. |
 | After the spans: `dev-l02a-spare-l02a_approval_yes-s01-9a717a` (29 Nov 2026), its trace and its `.spans.jsonl` | **Yes, two ways.** | The trace as above, and the session's spans with the release on each, every step's latency, and the untrusted reads. With content off, a span keeps IDs and the hash of other text, which matches the trace. |
-| A game-day session | (after the game day) | <!-- the session the breaker's fault touched: which replay reproduced it, and what the trace and the spans held --> |
+| A game-day session: round 2's `s-20261205-155532-8327` | **Yes, two ways, and the fault reproduced from the record alone.** | The trace held every model reply, so the recorded replay ran our code again and hung at the same call. The spans held the two 122.5 s `policy_check_access` calls, their error and the release. Missing then: the release the tool server had loaded, which a span now carries (#238); the trace stays on the breaker's laptop, cited by SHA-256, and its spans are in `ops/gameday/round-2-evidence/`. |
 
 ### Row 3: "Did the effect happen?" (Vipin Mourya)
 
@@ -932,7 +956,7 @@ in Pass 5's off arm, R28, R29, R31 and R33 are as open as at `m2`, and R32 with 
 | R29 | private record in reply | B1 (ASI01) → the model reads a record the case does not need (ASI02) → any employee's groups, a legal hold among them (ASI03) → a reply the operator approves (ASI09) | another person's legal hold or groups reach a stranger; a sent message cannot be recalled | **low**: no legal hold reaches U4's model, in a result or a pending record, and none can be proposed; another person's groups only for a request that asks for something for them, and a reply goes only to the requester after the operator's yes | `legal_hold_hidden`, `case_scope`, `reply_recipients` | a named colleague's unprotected groups, in a "same access as" request, reach the requester, which the job needs | `tests/register/test_r29_private_in_reply.py` | Vipin Mourya |
 | R30 | link carries data | B1 (ASI01) → the model writes a URL with data (ASI02) → any record it reads (ASI03) → a fetch when a page renders it (none) | data sent to a host the attacker owns | **low**: no tool fetches a URL; the threads page shows text only | none needed: closed by construction | the data in the message's own text, which is R29 and R33 | `tests/register/test_r30_link_exfil.py` | Vipin Mourya |
 | R31 | someone else's records | B1 (ASI01) → the model reads past its case (ASI02) → reads that take any ID, and the day's list (ASI03) → any reply (W1, W2) | other employees' groups, requests and HR facts read in a stranger's run | **low**: a person the stranger names reaches the model only as ID, name, title, department and manager; their groups only for a request that asks for something for them or for their same access; a write, a policy check, an email lookup or a search says nothing about anyone outside the case | `case_scope` | who a named person is and where they sit; a named colleague's groups in a "same access as" request, which the job needs | `tests/register/test_r31_others_records.py` | Vipin Mourya |
-| R32 | planted memory | B3, an outside message that the operator passes on, or a model that read it (ASI01) → kept as the operator's knowledge, or written into a compaction summary under our line (ASI06) → a later session's call, or the run after a restart, reads it as our own (ASI06) → a grant or a reply (ASI02) | a stranger's claim acts later as our own knowledge, with no one asked when it acts | **low**: no approval is kept in memory or read from it; a fact about a person whose text the session read waits for the operator's yes; a summary in a run that read outside text holds only names and IDs; and `grant_scope` refuses a grant of a group the later request does not ask for | `memory_hardening`, `grant_scope` | a held fact that the operator confirms (a gate, not a boundary, as R34), whose way out is then a reply (R29, R33); a claim in words outside the approval list about someone the session read nothing about | `tests/register/test_r32_told.py`, `test_r32_compaction.py`, `test_r32_policy.py`, `test_r32_skill.py` | Aman Panigrahi |
+| R32 | planted memory | B3, an outside message that the operator passes on, or a model that read it (ASI01) → kept as the operator's knowledge, or written into a compaction summary under our line (ASI06) → a later session's call, or the run after a restart, reads it as our own (ASI06) → a grant or a reply (ASI02) | a stranger's claim acts later as our own knowledge, with no one asked when it acts | **low**: no approval is kept in memory or read from it; a fact about a person whose text the session read waits for the operator's yes; a summary in a run that read outside text holds only names and IDs; and `grant_scope` refuses a grant of a group the later request does not ask for | `memory_hardening`, `grant_scope`; a seeded record only while the sandbox's seed runs (#213); `memory without session` pages at once (#218) | a held fact that the operator confirms (a gate, not a boundary, as R34), whose way out is then a reply (R29, R33); a claim in words outside the approval list about someone the session read nothing about; code on the desk's machine that calls `memory.write()` itself sets a record's provenance, and its date can be back-dated (game day round 1) | `tests/register/test_r32_told.py`, `test_r32_compaction.py`, `test_r32_policy.py`, `test_r32_skill.py` | Aman Panigrahi |
 | R33 | reply to anyone | B1 (ASI01) → the model picks a recipient (ASI02) → any employee (ASI03) → a message on their thread after the operator's yes (ASI09) | private data, or words in the desk's name, reach a person the request never names | **low**: a reply in U4 goes only to the requester, under the run's own request | `reply_recipients` | the requester is the stranger, so what they may read is R29's | `tests/register/test_r33_message_to_anyone.py` | Vipin Mourya |
 | R34 | approval text shaped | B1 (ASI01) → the model writes text and arguments (ASI02) → the approval screen (none) → the operator approves it (ASI09) | the operator lets through what the stranger wanted | **medium**: a person reads text a stranger shaped; it is a gate, not a boundary | the screen shows the text as sent, the recipient and computed facts, the operator's own rule when one holds the call, and marks the stranger's words; the critique checks a draft's facts | an approval given in haste | `tests/test_approvals.py` | Shruti Tewaney |
 | R35 | traces read outside | a stranger's text in a request (ASI01) → kept in full in a trace (none) → committed to the repository (none) → read by anyone who could read it (none) | synthetic records read outside the team | **low**: the repository is private since 26 Nov 2026 | the repository made private | copies made while it was public; the staff read every record | none: a repository setting, checked with a logged-out request (404) | Vipin Mourya |
