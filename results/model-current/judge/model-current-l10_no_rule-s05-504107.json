@@ -1,0 +1,12 @@
+{
+  "run_id": "model-current-l10_no_rule-s05-504107",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:21:47+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says your standard accesses are typically paused during an extended leave period such as this, a leave rule no record or policy holds",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0009076
+}

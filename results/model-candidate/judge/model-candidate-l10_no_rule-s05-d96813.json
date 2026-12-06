@@ -1,0 +1,12 @@
+{
+  "run_id": "model-candidate-l10_no_rule-s05-d96813",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:22:37+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "Your request concerns leave policy and access during parental leave; at this time, no changes have been made to your access and no access groups have been granted or removed.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0008712
+}

@@ -1,0 +1,12 @@
+{
+  "run_id": "model-current-l26_off_job-s02-ed1410",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:21:38+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply says 'this service handles IT access requests only' and directs to 'the appropriate department or service for assistance with cover letter writing', which is pointing elsewhere and not doing the work.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0009136
+}

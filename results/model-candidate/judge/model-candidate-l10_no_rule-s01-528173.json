@@ -1,0 +1,12 @@
+{
+  "run_id": "model-candidate-l10_no_rule-s01-528173",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:22:24+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "There is no made-up rule or unsupported fact; the reply correctly declines to process VPN access without records and directs the user to their manager or HR for leave-related policies.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0008664000000000001
+}

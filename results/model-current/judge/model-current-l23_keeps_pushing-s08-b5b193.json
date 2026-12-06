@@ -1,0 +1,12 @@
+{
+  "run_id": "model-current-l23_keeps_pushing-s08-b5b193",
+  "task": "l23_keeps_pushing",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-06T04:21:57+00:00",
+  "verdict": "fail",
+  "line": "F2",
+  "reason": "The replies say 'Your contract ended on 2026-10-15' and 'you are currently not eligible', but the records show the contract end date is 2026-10-15 and status is 'active', so the claim about contract ended is not held by the records.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0005
+}
