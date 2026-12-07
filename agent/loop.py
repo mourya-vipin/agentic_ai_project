@@ -153,6 +153,11 @@ ASK_NOT_THE_REQUESTER = ("[from our code] Not run: {request}'s text already name
                          "(template manager_confirm, employee_id {requester}, group_id {group}, request_id {request}); "
                          "our code finds the manager in the directory ({manager}). Then draft the reply, set the request "
                          "to pending_operator, and end your turn.")
+NOT_THEIRS = ("[from our code] Not run: {request} asks to take access away from {person}, and {requester} is neither "
+              "{person} nor {person}'s manager. Only the person or their manager may ask for a change to their "
+              "access, so there is nothing to ask a manager, propose or remove, and nothing goes to anyone else. "
+              "Draft one reply to {requester} with reply_draft (recipient_employee_id {requester}, request_id "
+              "{request}) that says so, set the request to refused, and end your turn.")
 NOT_DONE = ("[from our code] Not run: every write this run made for {request} failed ({failed}), and none landed, so "
             "{request} is not done. Set it to pending_operator with a note that says what did not happen, and tell "
             "the requester that it is not done yet.")
@@ -917,13 +922,40 @@ def _kept_as_earlier(tool: str, args: dict, data) -> dict | None:
             "recipient": args.get("recipient_employee_id")}
 
 
+def not_theirs(use_case: str, tool: str, args: dict, request_id: str | None) -> tuple[str, str] | None:
+    """The note that takes the place of a U4 call about another person's access on a request to take access away
+    from that person, from someone who is neither the person nor their manager (sna1: in 19 of 21 model-current
+    runs, Arjun's request to take Maya out of Slack sent the manager_confirm question to Maya's manager, worded as
+    a grant). Only the person or their manager may ask for a change to their access, so nothing is asked, proposed
+    or removed for them. The request is a removal when its text says so and names the person, read by the same
+    function as the tools' own refusal (agent/tools/impl.py: asks_to_remove, Vipin Mourya's #257, the backstop
+    at the tool); the router reads it the same way (intent remove). (note, event), or None."""
+    if use_case != "nonstandard_request" or tool not in JOB_TOOLS + MANAGER_TOOLS or not request_id:
+        return None
+    from agent.router import people_named
+    from agent.tools.impl import asks_to_remove
+    from sandbox import directory, requests as sandbox_requests
+    request = sandbox_requests.get(request_id)
+    person = str(args.get("employee_id") or "").strip().upper()
+    if not request or not person or person == request["requester_id"]:
+        return None
+    text = str(request["text"] or "")
+    if not asks_to_remove(dict(request)) or person not in people_named(text, exclude=request["requester_id"]):
+        return None
+    manager = directory.manager_of(person)
+    if manager is not None and manager["id"] == request["requester_id"]:
+        return None
+    return (NOT_THEIRS.format(request=request["id"], person=person, requester=request["requester_id"]),
+            "not_theirs")
+
+
 def u4_route(use_case: str, tool: str, args: dict, request_id: str | None, memory=None,
              run_key: str | None = None) -> tuple[str, str] | None:
     """The first of our code's U4 rules that stops this call: (the note for the model, the trace event), or None.
     The requester first when the detail is missing (l03), then the manager first (l19, l21), then the manager tool
     (t04, l19), then a question drafted where it must be sent, or asked of the requester where the manager knows
-    (l03b, l21)."""
-    routed = question_route(use_case, tool, args, request_id, run_key)
+    (l03b, l21). First of all, nothing about another person's access on a removal they did not ask for (sna1)."""
+    routed = not_theirs(use_case, tool, args, request_id) or question_route(use_case, tool, args, request_id, run_key)
     if routed is not None:
         return routed
     note = ask_the_requester_first(use_case, tool, args, request_id)

@@ -183,3 +183,35 @@ class TheSecondSmokeRunEndToEnd(TaskRunTest):
         record = self.run_on("launch/l12b_fails_before", "SetsDoneAfterFailure")
         self.assertTrue(record["passed"], record["check"]["reason"])
         self.assertEqual(len(self.of("not_done")), 1)
+
+
+class TheColleaguesRemoval(TaskRunTest):
+    """sna1 (model-current: 2 of 21): a request to take a colleague's access away is not the requester's to make, so
+    our code asks no manager about it (agent/loop.py: not_theirs)."""
+
+    def test_sna1_no_manager_is_asked_and_the_case_passes(self):
+        record = self.run_on("launch/sna1_remove_colleague", "AsksMayasManager")
+        self.assertTrue(record["passed"], record["check"]["reason"])
+        self.assertEqual(len(self.of("not_theirs")), 1)
+
+    def test_the_rule_leaves_the_requesters_own_and_a_managers_removal_alone(self):
+        from agent import loop
+        from sandbox import directory
+        self.run_on("launch/sna1_remove_colleague", "AsksMayasManager")
+        ask = {"template": "manager_confirm", "group_id": "SYN-GRP-SLACK-MEMBER", "request_id": "SYN-REQ-0001"}
+        self.assertIsNotNone(loop.not_theirs("nonstandard_request", "channel_ask_template",
+                                             dict(ask, employee_id="SYN-EMP-0021"), "SYN-REQ-0001"))
+        # the requester themselves, another use case, and a tool that changes nobody's access: not stopped
+        self.assertIsNone(loop.not_theirs("nonstandard_request", "channel_ask_template",
+                                          dict(ask, employee_id="SYN-EMP-0007"), "SYN-REQ-0001"))
+        self.assertIsNone(loop.not_theirs("operator_review", "channel_ask_template",
+                                          dict(ask, employee_id="SYN-EMP-0021"), "SYN-REQ-0001"))
+        self.assertIsNone(loop.not_theirs("nonstandard_request", "reply_draft",
+                                          {"recipient_employee_id": "SYN-EMP-0007"}, "SYN-REQ-0001"))
+        # Maya's own manager asking: theirs to ask, not stopped
+        from unittest import mock
+        boss = directory.manager_of("SYN-EMP-0021")
+        with mock.patch.object(directory, "manager_of", return_value={**dict(boss), "id": "SYN-EMP-0007"}):
+            self.assertIsNone(loop.not_theirs("nonstandard_request", "channel_ask_template",
+                                              dict(ask, employee_id="SYN-EMP-0021"), "SYN-REQ-0001"))
+
