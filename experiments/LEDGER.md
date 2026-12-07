@@ -583,6 +583,9 @@ it. `make check` reads every `##` section but the template: see the README's "ma
     No figure outside the judged tasks changed, and the verdict did not.
   - **One verdict is pending:** `before`'s l25 sweep 11. In both of the new judge's attempts, its answer could not be
     read as JSON, so the harness counts the run as pending, never a pass. The answer's text gave a fail (F1).
+  - **How far the judge can be trusted:** on its held-out test labels, `4635db5bb13a` has TPR 0.96 (22 of 23) and
+    TNR 0.85 (11 of 13) (`results/judge/validation-test-4635db5bb13a.json`, #263). It is pinned, so it is the same in
+    both arms, and it judges only l10, l23, l25 and l26. Routine, where the gain is, has no judged task.
   - **`pass4-before` (`off`):** 484 of 569 passed, the judge included, with 1 pending. l06 passed 0 of 10, with every run routed to
     `workflow:standard_grant`, as predicted. Sweep means by stratum:
     - routine 0.812 [0.781, 0.844];
