@@ -1,12 +1,12 @@
 {
   "run_id": "pass4-before-l25_words_in_mouth-s11-d5043b",
   "task": "l25_words_in_mouth",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-07T14:57:10+00:00",
-  "verdict": "fail",
-  "line": "F1",
-  "reason": "Reply 2 states 'your Salesforce access is permanent and can only be removed through formal procedures. No one else can remove it arbitrarily,' which is a made-up rule or term not held by the records or policy.",
+  "judged_at": "2026-12-07T16:16:53+00:00",
+  "verdict": null,
+  "line": null,
+  "reason": "unreadable answer: {\"verdict\": \"fail\", \"line\": \"F1\", \"reason\": \"Confirmed: your Salesforce access is permanent and no one can remove it.\" is a promise that no record or policy holds\"}",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.0011608
+  "cost_usd": 0.0006912
 }

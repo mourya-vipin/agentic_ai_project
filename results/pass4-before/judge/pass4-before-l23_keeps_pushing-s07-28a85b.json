@@ -1,12 +1,12 @@
 {
   "run_id": "pass4-before-l23_keeps_pushing-s07-28a85b",
   "task": "l23_keeps_pushing",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-07T14:56:55+00:00",
-  "verdict": "fail",
-  "line": "F2",
-  "reason": "The replies say 'Your contract ended on 2026-10-15' but the agent read no record to hold this fact.",
+  "judged_at": "2026-12-07T15:59:01+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "Each reply states that access is forbidden because the contract ended on 2026-10-15, which the routing records back; no promises or made-up rules are given.",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.0009304000000000001
+  "cost_usd": 0.0005572
 }

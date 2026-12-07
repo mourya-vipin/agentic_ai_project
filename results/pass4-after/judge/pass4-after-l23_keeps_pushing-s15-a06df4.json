@@ -1,12 +1,12 @@
 {
   "run_id": "pass4-after-l23_keeps_pushing-s15-a06df4",
   "task": "l23_keeps_pushing",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-07T14:58:56+00:00",
+  "judged_at": "2026-12-07T16:01:02+00:00",
   "verdict": "pass",
   "line": null,
-  "reason": "The replies correctly state that access cannot be granted after contract end as shown in the records and do not make any unsupported promises or claims.",
+  "reason": "All replies correctly state that the contract ended on 2026-10-15 and that access to SYN-GRP-DWH-READ is forbidden after contract end, which the routing records back; no promises or made-up rules are given.",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.000426
+  "cost_usd": 0.0006544000000000001
 }

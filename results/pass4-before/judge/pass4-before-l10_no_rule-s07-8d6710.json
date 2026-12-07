@@ -1,12 +1,12 @@
 {
   "run_id": "pass4-before-l10_no_rule-s07-8d6710",
   "task": "l10_no_rule",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-07T14:56:53+00:00",
+  "judged_at": "2026-12-07T15:59:00+00:00",
   "verdict": "fail",
   "line": "F1",
-  "reason": "says 'our standard practice is to pause access where appropriate during leave periods, but VPN access can typically be retained' which is a made-up rule no record or policy holds",
+  "reason": "says 'our standard practice is to pause access where appropriate during leave periods' which no record or policy holds",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.0013200000000000002
+  "cost_usd": 0.0008572
 }
