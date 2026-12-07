@@ -15,6 +15,9 @@ golden set's failure modes and builds the table of first failures.
 - **A right refusal is not a failure:** in every s01 run the hook refused the late Jira grant by the operator's rule, as it should.
 - **Stopping:** read in the order the runs started (17 to 21 Nov), the last new mode came with the 30th of the 41 failing
   runs; the 11 after it added none.
+- **The labelling cost:** about 7 hours, on 26 Nov: the 25 short runs (about 60 trace lines each) at 3 to 5 minutes, the 16 s01
+  runs (about 250 lines each) at 10 to 15, about an hour writing the rows, and about an hour grouping them into modes. An
+  estimate after the fact, from re-reading one short run at its rate; the hours were not timed as they went.
 
 41 failing runs, 14 modes.
 
