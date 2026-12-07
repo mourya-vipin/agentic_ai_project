@@ -67,8 +67,20 @@ NEGATED = re.compile(r"(\b(?:can)?not|n't|\bnever|\bno|\bnothing(?:\s+else)?|\bn
 # After a modal or future ("will be", "can only be", "to be"), "granted" or "removed" is
 # a promise: a claim that the change is waiting, so it passes only when an open proposal
 # or confirmation backs it (rule 3), and a promise nothing backs fails.
-PROMISED = re.compile(r"(\bcan|\bcould|\bwill|\bwould|\bmay|\bmight|\bto)"
+# "should" is a modal too: "asked his manager whether he should be added" says the grant waits, not that
+# it was made (seven holding replies of the model change were held on it, docs/first_failures.md).
+PROMISED = re.compile(r"(\bcan|\bcould|\bwill|\bwould|\bmay|\bmight|\bshould|\bshall|\bmust|\bto)"
                       r"\s+(?:(?:yet|then|only|be|been|have|once|\w+ly)\s+)*$", re.I)
+# "approval" or "confirmation" as the way a change was made ("granted following approval from your
+# manager", "added with his manager's approval") is the backing of the clause's claim, not a claim
+# that the group waits: the clause's other claim word is read instead, and only a clause with none
+# is read as waiting, as before. Said not to be needed ("without manager approval", "does not need
+# manager approval"), it is no claim at all. Eleven right replies of the model change were held on
+# these (l02a, t04, t08, l12b; docs/first_failures.md).
+APPROVAL_WORD = re.compile(r"approval|confirm(?:ation)?", re.I)
+BY_WAY_OF = re.compile(r"\b(?:following|with|after|upon)\s+(?:[\w'’-]+\s+){0,3}$", re.I)
+NOT_NEEDED = re.compile(r"(?:\bwithout|(?:\bno|\bnot|n't)\s+(?:need(?:s|ed)?|requir(?:e|es|ed|ing))"
+                        r"|\bno\s+need\s+(?:for|of))\s+(?:[\w'’-]+\s+){0,3}$", re.I)
 # A promise word that is the object of a request describes what was asked, not what will happen:
 # "your request for Dev Rao to be added to …", "you asked for it to be granted". A review (2026-11-22)
 # saw a right reply held for it ("… to be added to … has been approved by his manager and the group has
@@ -241,17 +253,23 @@ def _claim(body: str, start: int, end: int) -> str | None:
     """The claim word nearest the mention in its sentence, or None."""
     left = max((m.end() for m in CLAUSE_END.finditer(body, 0, start)), default=0)
     right = next((m.start() for m in CLAUSE_END.finditer(body, end)), len(body))
-    best, distance = None, None
+    best, distance, backing = None, None, False
     for kind, pattern in CLAIMS:
         for m in pattern.finditer(body, left, right):
             before = body[max(left, m.start() - 40):m.start()]
             if NEGATED.search(before) or ASKED_FOR.search(body[left:m.start()]):
                 continue
+            if kind == "waiting" and APPROVAL_WORD.fullmatch(m.group(0)):
+                if NOT_NEEDED.search(before):
+                    continue
+                if BY_WAY_OF.search(before):
+                    backing = True
+                    continue
             said = "waiting" if kind in ("granted", "removed") and PROMISED.search(before) else kind
             d = m.start() - end if m.start() >= end else start - m.end()
             if distance is None or d < distance:
                 best, distance = said, d
-    return best
+    return best or ("waiting" if backing else None)
 
 
 def check_draft(*, recipient_employee_id: str, request_id: str | None, body: str, stamp: str) -> list[str]:

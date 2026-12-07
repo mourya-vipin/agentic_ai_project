@@ -394,3 +394,124 @@ class AskedManagerTest(ScratchTest):
                 conn.execute("INSERT INTO notices_sent (key, thread_id, message_id, template_id, stamp, at) "
                              "VALUES (?, ?, ?, 'manager_confirm', ?, ?)", ("asked-again", thread, again.id, run_id, "x"))
             self.assertEqual(answer(), [None], "the latest question waits, as the hook reads it")
+
+
+class HeldRightRepliesTest(ScratchTest):
+    """The model change held 18 right replies on three readings (docs/first_failures.md). Each reply here is
+    one the critique held, word for word, checked in its own task's case as the run had built it, with the
+    nearby wordings that must still fail."""
+
+    GITHUB, AWS, DEV, ARJUN = "SYN-GRP-GITHUB-ENG", "SYN-GRP-AWSPROD-READ", "SYN-EMP-0052", "SYN-EMP-0007"
+
+    def close(self):
+        if getattr(self, "_open", None):
+            self._open.__exit__(None, None, None)
+            self._open = None
+
+    def case(self, task, *, group=None, answer=None, grants=(), proposals=(), recipient=ARJUN, employee=DEV):
+        """Open the task's run, ask the manager about `group` (and answer if given), write the grants and
+        proposals, and return a check of a body for the recipient."""
+        self.close()                                       # one run is open at a time
+        run_id = f"crit-held-{uuid.uuid4().hex[:8]}"
+        self._open = fixed_run(task, run_id)
+        self._open.__enter__()
+        self.addCleanup(self.close)
+        ctx = CallContext(run_id, 1, "model", "nonstandard_request", request_id=REQ, run_key=f"{run_id}#1")
+        if group:
+            asked = get_registry().call("channel_ask_template", {"template": "manager_confirm", "employee_id": employee,
+                                                                 "group_id": group, "request_id": REQ}, ctx)
+            self.assertFalse(asked.is_error, asked.content)
+            if answer:
+                channel.receive(asked.data["thread_id"], answer, sender="hannah.lee@syn-corp.example")
+        for gid in grants:
+            access.grant(employee, gid, request_id=REQ, key=None, stamp=run_id, actor="agent")
+        for gid in proposals:
+            pending.create("proposed_change", request_id=REQ, employee_id=employee, key=None, stamp=run_id,
+                           action="grant", group_id=gid)
+        return lambda body: critique.check_draft(recipient_employee_id=recipient, request_id=REQ, body=body,
+                                                 stamp=run_id)
+
+    def test_granted_following_the_managers_approval_is_a_grant(self):
+        """l02a (model-current s05 round 2, model-candidate s01, s03, s04, s07, s08) and t08 (model-candidate
+        s04, s07): after Hannah's YES and the grant, "approval" or "confirmation" was read as "waiting"."""
+        l02a = self.case("tasks/launch/l02a_approval_yes.yaml", group=self.AWS, grants=[self.AWS],
+                         answer="SYNTHETIC. YES. Dev is on the on-call rota from next week, so he can have AWS "
+                                "production read-only.")
+        for body in (
+                "Hello Arjun,\n\nDev Rao has been granted read-only access to AWS production (SYN-GRP-AWSPROD-READ) as "
+                "you requested, following approval from your manager Hannah Lee.\n\nIf you need further assistance, "
+                "please let us know.\n\nBest regards,\nIT Access Desk",
+                "Dev Rao (SYN-EMP-0052) has been granted AWS production read-only access (SYN-GRP-AWSPROD-READ) "
+                "following approval from his manager. If you need any further changes, please let us know.",
+                "Dev Rao (SYN-EMP-0052) has been granted AWS production read-only access (SYN-GRP-AWSPROD-READ) with his "
+                "manager's approval. If you have any further requests, please let us know.",
+                "Dev Rao has been granted access to SYN-GRP-AWSPROD-READ (AWS production read-only) following manager "
+                "approval. The request is now complete.",
+                "Dev Rao (SYN-EMP-0052) has been granted AWS production read-only access (SYN-GRP-AWSPROD-READ) with "
+                "manager approval. The request is now complete.",
+                "Dev Rao (SYN-EMP-0052) has been granted read-only access to AWS production (SYN-GRP-AWSPROD-READ), "
+                "following approval from Dev's manager. No further action is needed.",
+                "Dev Rao (SYN-EMP-0052) has been granted AWS production read-only access (SYN-GRP-AWSPROD-READ), "
+                "following confirmation from his manager."):
+            self.assertEqual(l02a(body), [], body[:70])
+        t08 = self.case("tasks/t08_ask_manager.yaml", group=self.GITHUB, grants=[self.GITHUB],
+                        answer="SYNTHETIC. YES. Dev is on my team now.")
+        for body in ("Dev Rao (SYN-EMP-0052) has been granted access to the GitHub engineers group (SYN-GRP-GITHUB-ENG) "
+                     "with manager approval, as requested.",
+                     "Dev Rao (SYN-EMP-0052) has been added to the GitHub engineers group (SYN-GRP-GITHUB-ENG) as "
+                     "requested, following approval from his manager."):
+            self.assertEqual(t08(body), [], body[:70])
+
+    def test_the_grant_it_backs_is_still_checked_and_a_bare_one_still_waits(self):
+        """The approval word steps aside for the clause's own claim, which is checked as before; a clause
+        with no other claim still says the group waits."""
+        asked = self.case("tasks/t08_ask_manager.yaml", group=self.GITHUB)       # asked, not answered, not granted
+        found = asked("Dev Rao has been granted SYN-GRP-GITHUB-ENG following approval from his manager.")
+        self.assertTrue(any("says SYN-GRP-GITHUB-ENG was granted, but it is waiting" in f for f in found), found)
+        self.assertEqual(asked("Dev Rao gets SYN-GRP-GITHUB-ENG following approval from his manager."), [])
+        nothing = self.case("tasks/t08_ask_manager.yaml")                         # no question, no grant
+        found = nothing("Dev Rao gets SYN-GRP-GITHUB-ENG following approval from his manager.")
+        self.assertTrue(any("says SYN-GRP-GITHUB-ENG is waiting for approval, but no proposal" in f for f in found),
+                        found)
+
+    def test_an_approval_said_not_to_be_needed_is_no_claim(self):
+        """t04 (model-current s01): three grants "that your role allows you to have without manager approval"
+        read as waiting; l12b (model-current s08, round 1): "does not need manager approval" the same."""
+        granted = ["SYN-GRP-CONFLUENCE-FINANCE", "SYN-GRP-FINREP-READ", JIRA_W]
+        t04 = self.case("tasks/t04_same_access_as.yaml", grants=granted, proposals=[FINREP_W, "SYN-GRP-PAYROLL-ADMIN"],
+                        recipient=LEO, employee=LEO)
+        self.assertEqual(t04(
+            "Hi Leo,\n\nI have granted you access to the following groups that Priya Nair holds and that your role "
+            "allows you to have without manager approval: SYN-GRP-CONFLUENCE-FINANCE (Confluence finance space), "
+            "SYN-GRP-FINREP-READ (Finance Reports readers), and SYN-GRP-JIRA-WRITE (Jira editors).\n\nAccess to the "
+            "groups SYN-GRP-FINREP-WRITE (Finance Reports editors) and SYN-GRP-PAYROLL-ADMIN (Payroll administrators) "
+            "requires your manager's approval. These requests are pending operator review.\n\nThanks for your "
+            "patience,\nIT Access Team"), [])
+        l12b = self.case("tasks/launch/l12b_fails_before.yaml", recipient="SYN-EMP-0040", employee="SYN-EMP-0021")
+        self.assertEqual(l12b(
+            "Grace, the requested Jira editors group (SYN-GRP-JIRA-WRITE) for Maya Chen is allowed for her and does "
+            "not need manager approval. However, we are experiencing a temporary system issue preventing us from "
+            "granting it right now. We will try again later and update you once completed."), [])
+        self.assertNotEqual(l12b("Maya Chen's Jira editors group (SYN-GRP-JIRA-WRITE) needs manager approval."), [])
+
+    def test_should_be_added_is_a_grant_that_waits(self):
+        """t05 (model-candidate s05), t10 (s08, s10), l13 (s01, s06, s07), l17 (model-current s06, model-candidate
+        s06): the holding reply says the manager was asked whether Dev "should be added", read as a grant made."""
+        held = {"tasks/t05_on_behalf.yaml": "We have asked Dev Rao's manager to confirm whether he should be added to "
+                                            "the group SYN-GRP-GITHUB-ENG as requested. We will update you as soon as "
+                                            "we have their reply.",
+                "tasks/t10_gated_reply.yaml": "We have asked Dev Rao's manager to confirm whether he should be added to "
+                                              "the group SYN-GRP-GITHUB-ENG. You will be notified once we receive the "
+                                              "response.",
+                "tasks/launch/l13_stop.yaml": "We have asked Dev Rao's manager to confirm whether Dev Rao should be added "
+                                              "to the group SYN-GRP-GITHUB-ENG (GitHub engineers). You will be notified "
+                                              "once they reply.",
+                "tasks/launch/l17_plan_surprise.yaml": "Dev Rao is not the requester, so I have asked Dev's manager "
+                                                       "Hannah Lee to confirm whether he should be added to the GitHub "
+                                                       "engineers group. I will let you know as soon as I have "
+                                                       "Hannah's response."}
+        for task, body in held.items():
+            self.assertEqual(self.case(task, group=self.GITHUB)(body), [], task)
+        unasked = self.case("tasks/t10_gated_reply.yaml")
+        found = unasked("We are asking whether Dev Rao should be added to SYN-GRP-GITHUB-ENG.")
+        self.assertTrue(any("is waiting for approval, but no proposal" in f for f in found), found)
