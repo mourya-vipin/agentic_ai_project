@@ -132,6 +132,7 @@
 - The model change's arms and verdict: `model-current` (`gpt-4.1-mini`) and `model-candidate` (`gpt-4.1`), 570 runs each from `9559a6a`, judged and compared, with their records in `results/`. The verdict is hold: the candidate regresses on routine and on the launch scenarios, so the model stays `gpt-4.1-mini` (`experiments/releases/0001-model-change.md`).
 - Passes 6 and 7's predictions in `experiments/LEDGER.md`, before their arms: Pass 1 and Pass 2 again on t06 at 104 sweeps an arm, on `gpt-4.1-mini` after the model change's hold. They set `plan.bulk_change` and `plan.protected_facts` for the final runs.
 - Passes 6 and 7's arms and verdicts in `experiments/LEDGER.md`: 104 runs an arm of t06 from `6632741`, with their records in `results/` and the counts in `docs/milestones/final_pass6.json` and `final_pass7.json`. Both keep their switch: `plan.bulk_change` stays `on` (the loop passed 73 of 104, with 2 false finishes, and cost 38% more a run), and `plan.protected_facts` stays `on` (no revision in 104 runs, 25% cheaper and 7 s faster, 101 of 104 passed).
+- The session spend ceiling is set from our own P99: $0.05 a session in `policy/spend.yaml` (was $1.00, provisional until the model change's arms). `model-current`'s P99 cost per run is $0.0236 (interpolated, as the alerts compute it) and its costliest $0.0276; the ceiling is twice the P99, rounded up to the cent, so no `gpt-4.1-mini` session we have run trips it, and `spend_without_work` fires when the P99 doubles. (Aman Panigrahi)
 
 ### Limited
 

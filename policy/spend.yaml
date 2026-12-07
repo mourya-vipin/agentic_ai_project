@@ -1,10 +1,14 @@
 # The spend cap: one ceiling per session, over every model call made for it (agent/spend.py).
 # Owner: Aman Panigrahi (in Vipin's folder; Vipin reviews).
 #
-# PROVISIONAL. The final value comes from our own P99 cost per session on the golden set,
-# set in its own small PR before the runs it judges. Until then it is high enough that no
-# session we have run trips it (14a's live run cost $0.02).
+# Set from our own P99 cost per session on the golden set, in its own PR, before the runs it judges.
+# The model change's current arm (results/model-current/, #247, 9559a6a, gpt-4.1-mini, 570 runs, one session each):
+#   P50 $0.0038, P99 $0.0236 (eval/trajectory.py: percentile, interpolated, as agent/ops/alerts.py computes it),
+#   costliest $0.0276. The costliest gpt-4.1-mini session we have ever run: $0.0302 (s01_operator_day, s01-u5-notes).
+# The ceiling is twice the P99, rounded up to the next cent: no session we have run on gpt-4.1-mini trips it
+# (0 of 570 in model-current), and spend_without_work fires when the P99 doubles. On gpt-4.1 it would have
+# stopped 48 of 570 runs (P99 $0.1185), so a model change sets it again from its own arm.
 # The harness's session_token_ceiling (settings.yaml) stays the backstop.
 
-session_ceiling_usd: 1.00
-added: 2026-11-27
+session_ceiling_usd: 0.05
+added: 2026-12-07
