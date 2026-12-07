@@ -379,11 +379,14 @@ against 5 and sna1 14 of 21 against 2. These are the model's own judgement: what
 |---|---|---|---|---|
 | Tokens per run (median) | about 28,000 | 20,004 | the same, within 10% | 19,662 (−1.7%) |
 | Cost per session, P50 | about $0.005 | $0.0038 | about $0.025 | $0.0177 (4.7×) |
-| Cost per session, P99 | about $0.025 | $0.0234 | about $0.12 | $0.1178 (5.0×) |
+| Cost per session, P99 | about $0.025 | $0.0236 | about $0.12 | $0.1185 (5.0×) |
 | Latency per session, P50 | about 10 s | 7.6 s | about 13 s | 6.3 s |
-| Latency per session, P99 | about 35 s | 42.1 s | about 45 s | 34.6 s |
+| Latency per session, P99 | about 35 s | 42.7 s | about 45 s | 34.8 s |
 | Slowest turn | about 40 s (s01) | 614.2 s (t04, the hung call above); 30.3 s (l23) without the two hung calls | about 55 s (s01) | 18.1 s (l23) |
 | One arm, 570 runs | about $3 | $2.56 | about $16 | $12.12 |
+
+P50 and P99 are `eval/trajectory.py: percentile`, interpolated between the closest ranks, the method the spend alert uses. The
+P99s first given here took the lower rank ($0.0234 and 42.1 s for the current model, $0.1178 and 34.6 s for the candidate).
 
 **Against the prediction:**
 - **"No stratum regresses" was wrong.** Routine and the launch scenarios regressed, and the whole set's gain is not settled, not the

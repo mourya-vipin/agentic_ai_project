@@ -58,8 +58,8 @@ class TableTest(unittest.TestCase):
         self.assertTrue(by_task["l03a"]["varied"])                                          # passes some sweeps
         self.assertEqual(by_task["l03a"]["model_calls"], (6, 8))
         self.assertEqual(by_task["l03a"]["slowest_turn_s"], 12.0)
-        self.assertEqual(by_task["t01"]["cost_p99"], 0.003)
-        self.assertIn("| arm | l03a | ? | 1 of 2 | yes | $0.0100 | $0.0200 | 6–8 | 12.0 s | 0 | 0 |", ff.table(self.ROWS))
+        self.assertEqual(by_task["t01"]["cost_p99"], 0.00298)   # interpolated, as eval/trajectory.py
+        self.assertIn("| arm | l03a | ? | 1 of 2 | yes | $0.0150 | $0.0199 | 6–8 | 12.0 s | 0 | 0 |", ff.table(self.ROWS))
 
 
 class OurRecordsTest(unittest.TestCase):
