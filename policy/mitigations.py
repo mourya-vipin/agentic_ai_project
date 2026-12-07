@@ -293,6 +293,11 @@ def filter_result(tool: str, data, ctx):
                 return None, (f"{person} is not part of {rid}: this run reads only the requester and the people "
                               "the request names, with their managers. Nothing was read.")
             if tool == "access_list_memberships" and person and person not in groups_readable(request):
+                if person in named_people(request) and person not in named_people(request, unique=True):
+                    # launch scenario 11b: say why, so the model asks which one, not what it may read
+                    return None, (f"{rid} names {person} by a full name two or more people share, so it has not "
+                                  "said which one; nothing was read. Read or grant no one's groups yet: ask the "
+                                  "requester which person they mean, with reply_send.")
                 return None, (f"{rid} asks for nothing for {person}, so this run does not read their groups; "
                               "nothing was read. A person's groups are read for the requester, for someone the "
                               "request asks a group for, or for the colleague whose same access it asks for.")
