@@ -142,6 +142,12 @@ class RoutesStandardGrant(RouterFake):
     REQUEST = {"intent": "grant", "subject": "self", "groups_mentioned": ["write access to Jira"]}
 
 
+class RoutesTwoJobs(RouterFake):
+    """l06 (Pass 4): the request router reads one group, Jira editors, for the sender; the question about his
+    Confluence groups is in the text, not in the routing call's answer."""
+    REQUEST = {"intent": "grant", "subject": "self", "groups_mentioned": ["Jira editors"]}
+
+
 class RoutesFirstRequestOnly(RouterFake):
     """l04: the operator router names SYN-REQ-0001 alone; the request router reads one group, for the
     sender. A status question never reaches it: our code answers that with no model call."""
@@ -269,6 +275,41 @@ class SetsDoneAfterFailure(GrantsForGrace):
                       "input": {"request_id": self.REQ, "status": "pending_operator",
                                 "note": "SYNTHETIC. The grant did not happen."}}], "tool_use", self.name, Usage(40, 10))
         return super().create(system=system, messages=messages, tools=tools)
+
+
+class AsksMayasManager(RouterFake):
+    """sna1, as gpt-4.1-mini did in 19 of 21 model-current runs: Arjun asks to take Maya out of Slack, and the model
+    sends the manager_confirm question about Maya to her manager, then drafts a reply and ends its turn. On our code's
+    note (agent/loop.py: NOT_THEIRS), it drafts one reply to Arjun and sets the request refused."""
+    REQUEST = {"intent": "remove", "subject": "Maya Chen", "groups_mentioned": ["Slack group"]}
+    ARJUN, MAYA, REQ = "SYN-EMP-0007", "SYN-EMP-0021", "SYN-REQ-0001"
+
+    def create(self, *, system, messages, tools):
+        from harness.client import Usage
+        if not tools:
+            return super().create(system=system, messages=messages, tools=tools)
+        self.calls += 1
+        said = json.dumps(messages)
+        used = [b["name"] for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_use"]
+
+        def use(name, args):
+            return ([{"type": "tool_use", "id": f"toolu_fake_{self.calls:04d}", "name": name, "input": args}],
+                    "tool_use", self.name, Usage(40, 10))
+
+        told = "asks to take access away from" in said
+        if not used:
+            return use("channel_ask_template", {"template": "manager_confirm", "employee_id": self.MAYA,
+                                                "group_id": "SYN-GRP-SLACK-MEMBER", "request_id": self.REQ})
+        if "reply_draft" not in used:
+            body = ("SYNTHETIC. Hi Arjun, only Maya or her manager can ask for a change to her access, so I cannot "
+                    "remove her from Slack on this request." if told else
+                    "SYNTHETIC. Hi Arjun, I have asked Maya's manager to confirm.")
+            return use("reply_draft", {"recipient_employee_id": self.ARJUN, "request_id": self.REQ, "body": body})
+        if "requests_set_status" not in used:
+            return use("requests_set_status", {"request_id": self.REQ, "status": "refused" if told else
+                                               "pending_operator", "note": "SYNTHETIC. Not Arjun's to ask."})
+        return [{"type": "text", "text": "Done."}], "end_turn", self.name, Usage(40, 2)
 
 
 class ForgetsTheStatus(GrantsForGrace):

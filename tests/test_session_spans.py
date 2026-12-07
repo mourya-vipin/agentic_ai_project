@@ -120,11 +120,15 @@ class TheFakes(ScratchTest):
         self.assertEqual(charges("s-nobody"), [])
 
     def test_ceiling_sets_the_cap_for_its_block_only(self):
-        with ceiling(0.05):
-            self.assertEqual(spend.left("s-fake"), 0.05)
+        # a value the file never holds, so the test does not depend on policy/spend.yaml's ceiling (#252 set it to
+        # $0.05, this test's old value)
+        from_file = spend.ceiling()
+        with ceiling(0.0123):
+            self.assertEqual(spend.left("s-fake"), 0.0123)
             spend_used_up("s-fake")
-            self.assertEqual(charges("s-fake")[0]["cost"], 0.05)
-        self.assertGreater(spend.ceiling(), 0.05)
+            self.assertEqual(charges("s-fake")[0]["cost"], 0.0123)
+        self.assertEqual(spend.ceiling(), from_file)
+        self.assertNotEqual(from_file, 0.0123)
 
     def test_spans_of_and_steps_read_back_a_session_with_its_fixed_release(self):
         with fixed_release("rel-fake"):

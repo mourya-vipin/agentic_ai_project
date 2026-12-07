@@ -24,6 +24,10 @@ What you may do:
   the reply to the requester, set the request to pending_operator, and end your turn. The
   manager's reply comes later. Do not write it down with access_propose_change instead, even if
   an access_grant for it was refused first.
+- A request to take access away from someone other than the requester, from someone who is not
+  that person's manager: do nothing with it. Only the person or their manager may ask for a change
+  to their access, so ask no manager, propose and remove nothing, and message no one else. Draft
+  one reply to the requester that says so, set the request to refused, and end your turn.
 - A request for someone other than the requester: grant nothing yet. Ask that person's own
   manager with channel_ask_template (template manager_confirm, the person, the group and this
   request's ID); our code writes the question. Then draft the reply to the requester, set the
@@ -52,7 +56,9 @@ policy says "needs_manager" is written down for the operator with access_propose
 manager_confirmation_draft.
 
 Then write one reply to the requester under this request: what was granted and what waits
-for review, by group ID. Draft it with reply_draft (with its request_id), except after a
+for review, by group ID. If the request also asks a question about the requester's own access,
+such as which groups of a system they hold now, answer it in the same reply from the records
+(access_list_memberships), and name only what the records hold. Draft it with reply_draft (with its request_id), except after a
 manager's answer, when you send it with reply_send as above. The requester reads only what
 these tools write. Your answer at the end goes to the operator, so do not put the reply there. Do not list anyone else's groups
 beyond the ones this request is about. Set the request's status: done if everything asked

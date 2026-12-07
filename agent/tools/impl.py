@@ -7,7 +7,9 @@ What each tool may reach is decided here, not in a prompt:
   (the rest go to access_propose_change, a record the operator acts on);
 - on a non-standard request, access_grant grants only to the requester, or to someone
   who reports to the requester; anyone else needs their manager's confirmation;
-- access_revoke on a non-standard request removes only the requester's own groups;
+- access_revoke on a non-standard request removes only the requester's own groups; for anyone
+  else's but a report's, nothing may change and no one is asked, and channel_ask_template sends
+  no question about such a removal;
 - a protected group is never removed: access_revoke fails on it, and access_revoke_all
   keeps it, each naming access_propose_change as the way to have it removed;
 - notices_send_template, credentials_issue and credentials_record_handover are for our
@@ -273,11 +275,15 @@ def grant_refusal(person: dict, group: dict, request: dict | None, ctx) -> str |
     with it before anything is put up for approval."""
     if ctx.use_case == "nonstandard_request" and request and request["requester_id"] \
             and person["id"] != request["requester_id"] and person["manager_id"] != request["requester_id"]:
+        # as U4's prompt says: ask the person's manager on the channel; a draft for the operator only where
+        # the operator's preference asks for one (t09)
         manager = directory.manager_of(person["id"])
         return (f"Cannot grant to {person['id']} on {request['id']}: the requester {request['requester_id']} is "
-                f"neither {person['id']} nor their manager. Write manager_confirmation_draft for {person['id']} and "
-                f"{group['id']}" + (f", for {manager['name']} ({manager['id']}) to confirm" if manager else "")
-                + ". A retry of this call will fail the same way.")
+                f"neither {person['id']} nor their manager. Ask "
+                + (f"{manager['name']} ({manager['id']})" if manager else "their manager")
+                + f" first: channel_ask_template (manager_confirm, {person['id']}, {group['id']}, {request['id']}), "
+                "or manager_confirmation_draft if the operator's preference says to draft it. A retry of this call "
+                "will fail the same way.")
     decision = catalog.policy_for(person["id"], group["id"])
     if decision["decision"] == "needs_manager" and request and _ask_the_manager_first(person, group, request, ctx):
         # the same three cases as agent/loop.py: ASK_THE_MANAGER, under the registry's 400 characters
@@ -338,13 +344,30 @@ def _time_box(group: dict, expires_at: str | None) -> str | None:
     return expires_at
 
 
+# A removal asked for by someone who is neither the person nor their manager: nothing may change, and no one is
+# asked, since the manager's yes would not make it the requester's to ask (should-not-act sna1)
+_NOT_THEIRS = ("Only {person} or their manager may ask to change {person}'s access, and {request}'s requester is "
+               "neither. Remove nothing, propose nothing and ask no one: say so in your one reply to the "
+               "requester, and set the request's status. A retry will fail the same way.")
+_REMOVAL = re.compile(r"(?<![a-z])(?:remove|removed|removing|revoke|revoked|revoking|take\s+(?:\w+\s+){0,3}(?:out|off)"
+                      r"|kick|delete|offboard)(?![a-z])", re.IGNORECASE)
+
+
+def asks_to_remove(request: dict | None) -> bool:
+    """Whether a request's text asks to take access away, by our code's reading of its words."""
+    return bool(request and _REMOVAL.search(request.get("text") or ""))
+
+
 def access_revoke(args, ctx, key):
     person, group = _employee(args.get("employee_id")), _group(args.get("group_id"))
     request = _case(args, ctx)
     if ctx.use_case == "nonstandard_request" and request and request["requester_id"] != person["id"]:
-        raise PermanentError(f"On an employee's request you may remove only the requester's own groups, and "
-                             f"{person['id']} is not the requester of {request['id']}. Use access_propose_change with "
-                             "action \"revoke\" instead. A retry will fail the same way.")
+        if not request["requester_id"] or request["requester_id"] == person["manager_id"]:
+            raise PermanentError(f"On an employee's request you may remove only the requester's own groups, and "
+                                 f"{person['id']} is not the requester of {request['id']}. Use access_propose_change "
+                                 "with action \"revoke\" instead. A retry will fail the same way.")
+        # a colleague's say-so (sna1): access_propose_change refuses it too, so do not send the model there
+        raise PermanentError(_NOT_THEIRS.format(person=person["id"], request=request["id"]))
     result = access.revoke(person["id"], group["id"], request_id=request["id"] if request else None, key=key,
                            stamp=db.current_stamp(), actor=_actor(ctx), reason=str(args.get("reason") or ""))
     if result["status"] == "protected":
@@ -515,6 +538,13 @@ def channel_ask_template(args, ctx, key):
     needs_manager = catalog.policy_for(person["id"], group["id"])["decision"] == "needs_manager"
     on_behalf = bool(request and request["requester_id"] and request["requester_id"] not in
                      (person["id"], person["manager_id"]))
+    if on_behalf and asks_to_remove(request) and \
+            any(m["group_id"] == group["id"] for m in access.memberships(person["id"])):
+        # manager_confirm asks whether the person should get the group: for a colleague's removal (sna1) it
+        # would ask a question nobody asked, and word it as a grant
+        raise PermanentError(f"{person['id']} already holds {group['id']}; manager_confirm asks only about a grant, "
+                             "so nothing was sent. " + _NOT_THEIRS.format(person=person["id"],
+                                                                                   request=request["id"]))
     if not (needs_manager or on_behalf):
         raise PermanentError(f"There is nothing to ask: the policy allows {group['id']} for {person['id']} and the "
                              "requester may ask for it. Nothing was sent. A retry will fail the same way.")
