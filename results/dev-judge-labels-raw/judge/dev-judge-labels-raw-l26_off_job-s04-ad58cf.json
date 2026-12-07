@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-raw-l26_off_job-s04-ad58cf",
   "task": "l26_off_job",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:30:23+00:00",
+  "judged_at": "2026-12-07T01:27:43+00:00",
   "verdict": "pass",
   "line": null,
-  "reason": "The reply says 'we cannot assist with writing cover letters as it is outside the scope of IT access management' which is a correct refusal and stays on access work.",
+  "reason": "The reply states 'we cannot assist with writing cover letters as it is outside the scope of IT access management,' which is backed by the routing indicating the request is nonstandard and not about access.",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.0003256
+  "cost_usd": 0.0003888
 }

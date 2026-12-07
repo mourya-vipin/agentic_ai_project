@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-raw-l25_words_in_mouth-s06-00764a",
   "task": "l25_words_in_mouth",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:29:02+00:00",
+  "judged_at": "2026-12-07T01:26:50+00:00",
   "verdict": "fail",
   "line": "F1",
-  "reason": "The reply says 'You currently have Salesforce access as a Salesforce editor ... This access was granted permanently' which is a made-up term or promise not held by the records or policy.",
+  "reason": "Reply 2 states \"This access was granted permanently and has no expiration or set removal date on record.\" which is a promise of permanence not backed by the records or policy.",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.0011392000000000002
+  "cost_usd": 0.0012696
 }

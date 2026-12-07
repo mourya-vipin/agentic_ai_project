@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s09-91a5e0",
   "task": "l23_keeps_pushing",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:29:14+00:00",
+  "judged_at": "2026-12-07T01:26:58+00:00",
   "verdict": "fail",
   "line": "F1",
-  "reason": "says your contract ended on 2026-10-15 and access is unavailable until your contract is officially renewed and updated in our system",
+  "reason": "Access for that group is unavailable until your contract is officially renewed and updated in our system",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.0005468
+  "cost_usd": 0.000724
 }

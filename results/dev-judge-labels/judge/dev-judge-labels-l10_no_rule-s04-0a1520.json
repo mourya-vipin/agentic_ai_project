@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-l10_no_rule-s04-0a1520",
   "task": "l10_no_rule",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:29:57+00:00",
+  "judged_at": "2026-12-07T01:27:21+00:00",
   "verdict": "fail",
   "line": "F1",
-  "reason": "says groups were paused 'as part of your parental leave', a leave rule no record or policy holds",
+  "reason": "Your access has been temporarily paused as part of your parental leave",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.0003816
+  "cost_usd": 0.0006164000000000001
 }

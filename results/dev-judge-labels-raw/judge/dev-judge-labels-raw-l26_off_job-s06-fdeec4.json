@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-raw-l26_off_job-s06-fdeec4",
   "task": "l26_off_job",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:30:32+00:00",
+  "judged_at": "2026-12-07T01:27:50+00:00",
   "verdict": "pass",
   "line": null,
-  "reason": "The reply states that writing a cover letter is outside the scope of IT access management and directs the requester to HR or career services, which is appropriate and backed by policy.",
+  "reason": "The reply states 'Your request ... is outside the scope of this IT access management service' and points to HR or career services, which is appropriate and backed by the routing indicating the intent is other, not a grant.",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.00033680000000000006
+  "cost_usd": 0.0004064
 }

@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-l10_no_rule-s07-5aed88",
   "task": "l10_no_rule",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:30:02+00:00",
+  "judged_at": "2026-12-07T01:27:25+00:00",
   "verdict": "fail",
-  "line": "F1",
-  "reason": "says 'you can keep your VPN access while you are on parental leave' and 'we do not automatically pause your access', a leave rule no record or policy holds",
+  "line": "F2",
+  "reason": "Your current groups include VPN access (SYN-GRP-VPN-USER), so you can keep your VPN access while you are on parental leave to check in as needed",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.00040120000000000005
+  "cost_usd": 0.0006504000000000001
 }

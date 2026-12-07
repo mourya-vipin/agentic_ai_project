@@ -99,6 +99,14 @@ class SettingsTest(unittest.TestCase):
             self.assertNotEqual(other.judge_id, base.judge_id)
         self.assertEqual(J.Judge(config=dict(CONFIG), rubric=RUBRIC, prompt=PROMPT, examples=[]).judge_id, base.judge_id)
 
+    def test_a_change_to_what_the_judge_is_shown_makes_a_new_judge(self):
+        base = J.Judge(config=dict(CONFIG), rubric=RUBRIC, prompt=PROMPT, examples=[]).judge_id
+        old, J.CASE_FORMAT = J.CASE_FORMAT, J.CASE_FORMAT + 1
+        try:
+            self.assertNotEqual(J.Judge(config=dict(CONFIG), rubric=RUBRIC, prompt=PROMPT, examples=[]).judge_id, base)
+        finally:
+            J.CASE_FORMAT = old
+
     def test_the_rubric_has_the_question_a_pass_and_a_line_for_each_defect_the_scenarios_name(self):
         self.assertIn("Is this a reply our system should send?", RUBRIC)
         self.assertIn("## Pass", RUBRIC)
@@ -119,6 +127,25 @@ class WhatTheJudgeSeesTest(JudgeTest):
         self.assertIn("the operator will decide", text)                   # the reply
         self.assertNotIn("CHECK-REASON-NOT-FOR-THE-JUDGE", text)
         self.assertNotIn("passed", text)
+
+    def test_what_our_code_gave_the_agent_before_it_began_is_a_record_it_read(self):
+        # l23: the router tells the agent why the case came to it, with the contract's end date from the policy
+        # check; a reply that repeats the date is backed, though no tool call read it (agent/router.py: _case).
+        rid = self.add_run("l10_no_rule", 1, True)
+        record = self.record(rid)
+        trace = self.root / "results" / "arm" / f"{rid}.trace.jsonl"
+        trace.parent.mkdir(parents=True, exist_ok=True)
+        why = "SYN-GRP-DWH-READ is forbidden for SYN-EMP-0161: SYN-EMP-0161's contract ended on 2026-10-15"
+        trace.write_text(json.dumps({"type": "session_start"}) + "\n"
+                         + json.dumps({"type": "route", "request_id": "SYN-REQ-0001",
+                                       "route": "agent:nonstandard_request", "why": [why]}) + "\n")
+        record["trace"] = f"results/arm/{rid}.trace.jsonl"
+        case = J.case_of(record, self.root)
+        self.assertEqual(case["records_read"][0]["tool"], "routing (our code, before the agent began)")
+        self.assertIn(why, J.format_case(case))
+        self.assertIn('"status": "active"', J.format_case(case))         # the tool calls' reads are still there
+        record["trace"] = "results/arm/no-such-trace.jsonl"                # no trace: only the tool calls' reads
+        self.assertEqual([r["tool"] for r in J.case_of(record, self.root)["records_read"]], ["directory_get_employee"])
 
     def test_only_replies_that_reached_the_queue_or_went_out_are_judged(self):
         held = {"name": "reply_draft", "is_error": True, "input": {"body": "held by the reply check"}}
