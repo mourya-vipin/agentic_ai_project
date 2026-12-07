@@ -37,6 +37,18 @@ class Fake:
         return [{"type": "text", "text": text}], "end_turn", "gpt-4.1-mini-2025-04-14", Usage(input_tokens=1000, output_tokens=50)
 
 
+class Answers:
+    """A judge model that gives these answers in turn, and records the messages of each call."""
+
+    def __init__(self, *answers):
+        self.answers, self.calls = list(answers), []
+
+    def create(self, *, system, messages, tools):
+        self.calls.append([dict(m) for m in messages])
+        return ([{"type": "text", "text": self.answers.pop(0)}], "end_turn", "gpt-4.1-mini-2025-04-14",
+                Usage(input_tokens=1000, output_tokens=50))
+
+
 class Refuses:
     def create(self, **_):
         raise AssertionError("no model call was expected")
@@ -199,6 +211,24 @@ class RunArmTest(JudgeTest):
         new_judge = dataclasses.replace(self.judge, rubric=RUBRIC + "\n| F6 | a new line |")
         third = J.run_arm(self.results / "arm", new_judge, Fake(FAIL_F1), self.root)
         self.assertEqual(third["judged"], 1)
+
+    def test_an_unreadable_answer_is_asked_for_once_more_with_the_answer_shown_back(self):
+        """pass4-before's l25 sweep 11: a double quote left unescaped inside the reason made the answer
+        unreadable, twice. The judge is asked once more, shown its own answer; a readable first answer is
+        never asked again."""
+        broken = '{"verdict": "fail", "line": "F1", "reason": "it says "your access is paused", a rule no record holds"}'
+        self.assertIsNone(J.parse(broken))
+        rid = self.add_run("l10_no_rule", 1, True)
+        model = Answers(broken, FAIL_F1)
+        got = J.judge_case(self.judge, J.case_of(self.record(rid), self.root), model)
+        self.assertEqual((got["verdict"], got["line"], got["asked_again"]), ("fail", "F1", True))
+        self.assertEqual(len(model.calls), 2)
+        self.assertEqual([m["role"] for m in model.calls[1]], ["user", "assistant", "user"])
+        self.assertEqual((model.calls[1][1]["content"], model.calls[1][2]["content"]), (broken, J.ASK_AGAIN))
+        self.assertAlmostEqual(got["cost_usd"], 2 * (1000 * 0.40 + 50 * 1.60) / 1e6)    # both calls are counted
+        once = Answers(PASS)
+        got = J.judge_case(self.judge, J.case_of(self.record(rid), self.root), once)
+        self.assertEqual((got["verdict"], got["asked_again"], len(once.calls)), ("pass", False, 1))
 
     def test_an_unreadable_answer_leaves_the_run_pending_not_passed(self):
         rid = self.add_run("l10_no_rule", 1, True)

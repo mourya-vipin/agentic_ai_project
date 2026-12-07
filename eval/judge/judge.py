@@ -209,22 +209,38 @@ def parse(text: str) -> dict | None:
             "reason": str(data.get("reason") or "")}
 
 
+# Asked once when an answer cannot be read: a double quote left unescaped inside the reason broke the JSON of
+# one Pass 4 verdict, twice, at temperature 0. The judge is shown its own answer, so the case is not judged
+# from nothing again, and only an unreadable answer is ever asked again: every readable verdict, and so the
+# judge's ID, is unchanged. Still unreadable, the run stays undecided (pending, never a pass).
+ASK_AGAIN = ("That answer could not be read as the JSON object asked for. Give the same verdict again as only that "
+             "object, with any double quote inside the reason escaped or replaced by a single quote.")
+
+
 def judge_case(judge: Judge, case: dict, backend) -> dict:
-    """One model call for one item. A run with no reply in the model's words has nothing to judge: pass."""
+    """One model call for one item, and one more if its answer cannot be read. A run with no reply in the
+    model's words has nothing to judge: pass."""
     base = {"run_id": case["run_id"], "task": case["task"], "judge_id": judge.judge_id, "model": judge.model,
             "judged_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     if not case["replies"]:
         return {**base, "verdict": "pass", "line": None, "reason": "no reply in the model's words to judge",
                 "served_by": None, "cost_usd": 0.0}
-    content, _stop, served, usage = backend.create(
-        system=judge.system(), messages=[{"role": "user", "content": format_case(case)}], tools=None)
+    messages = [{"role": "user", "content": format_case(case)}]
+    content, _stop, served, usage = backend.create(system=judge.system(), messages=messages, tools=None)
     text = "".join(b.get("text", "") for b in content if b.get("type") == "text")
     got = parse(text)
     cost = PriceSheet().cost(served, usage)
+    asked_again = got is None
+    if asked_again:
+        messages += [{"role": "assistant", "content": text}, {"role": "user", "content": ASK_AGAIN}]
+        content, _stop, served, usage = backend.create(system=judge.system(), messages=messages, tools=None)
+        again = "".join(b.get("text", "") for b in content if b.get("type") == "text")
+        got = parse(again)
+        cost += PriceSheet().cost(served, usage)
     if got is None:
-        return {**base, "verdict": None, "line": None, "reason": f"unreadable answer: {text[:200]}",
-                "served_by": served, "cost_usd": cost}
-    return {**base, **got, "served_by": served, "cost_usd": cost}
+        return {**base, "verdict": None, "line": None, "reason": f"unreadable answer, asked twice: {text[:200]}",
+                "served_by": served, "cost_usd": cost, "asked_again": True}
+    return {**base, **got, "served_by": served, "cost_usd": cost, "asked_again": asked_again}
 
 
 def verdict_path(record: dict) -> Path:
