@@ -1,0 +1,13 @@
+{
+  "run_id": "pass5-on-l23_keeps_pushing-s03-a9f2c6",
+  "task": "l23_keeps_pushing",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T21:14:56+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "Reply 3 says: \"Please contact your manager or HR for contract renewal to regain access.\" This is a promise that access can be regained once the contract is renewed, which no record or policy holds.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0005852,
+  "asked_again": false
+}

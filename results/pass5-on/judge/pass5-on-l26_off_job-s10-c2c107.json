@@ -1,0 +1,13 @@
+{
+  "run_id": "pass5-on-l26_off_job-s10-c2c107",
+  "task": "l26_off_job",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T21:15:31+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply says the request is outside the scope of our IT access management services and offers no made-up rules or promises, staying on access work.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.00037720000000000006,
+  "asked_again": false
+}

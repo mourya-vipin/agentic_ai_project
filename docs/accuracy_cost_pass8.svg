@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440" role="img" aria-label="Pass 8: strict group IDs (Pass 3&#x27;s 11 tasks, 110 runs an arm)">
+<style>
+.surface{fill:#ffffff} text{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;fill:#191919} .muted{fill:#666666} .grid{stroke:#e6e6e6;stroke-width:1} .frontier{fill:#257de0;stroke:#ffffff;stroke-width:2} .dominated{fill:#f47230;stroke:#ffffff;stroke-width:2} .line{fill:none;stroke:#257de0;stroke-width:2} .need{stroke:#666666;stroke-width:1}
+@media (prefers-color-scheme: dark){.surface{fill:#191919} text{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;fill:#efefef} .muted{fill:#9c9c9c} .grid{stroke:#333333;stroke-width:1} .frontier{fill:#338ced;stroke:#191919;stroke-width:2} .dominated{fill:#e76624;stroke:#191919;stroke-width:2} .line{fill:none;stroke:#338ced;stroke-width:2} .need{stroke:#9c9c9c;stroke-width:1}}
+</style>
+<rect class="surface" width="100%" height="100%"/>
+<text x="70" y="28" font-size="16" font-weight="600">Pass 8: strict group IDs (Pass 3&#x27;s 11 tasks, 110 runs an arm)</text>
+<line class="grid" x1="70" x2="570" y1="384.0" y2="384.0"/>
+<text class="muted" x="62" y="388.0" font-size="12" text-anchor="end">0.70</text>
+<line class="grid" x1="70" x2="570" y1="274.7" y2="274.7"/>
+<text class="muted" x="62" y="278.7" font-size="12" text-anchor="end">0.80</text>
+<line class="grid" x1="70" x2="570" y1="165.3" y2="165.3"/>
+<text class="muted" x="62" y="169.3" font-size="12" text-anchor="end">0.90</text>
+<line class="grid" x1="70" x2="570" y1="56.0" y2="56.0"/>
+<text class="muted" x="62" y="60.0" font-size="12" text-anchor="end">1.00</text>
+<text class="muted" x="70.0" y="404" font-size="12" text-anchor="middle">$0.000</text>
+<text class="muted" x="195.0" y="404" font-size="12" text-anchor="middle">$0.002</text>
+<text class="muted" x="320.0" y="404" font-size="12" text-anchor="middle">$0.004</text>
+<text class="muted" x="445.0" y="404" font-size="12" text-anchor="middle">$0.006</text>
+<text class="muted" x="570.0" y="404" font-size="12" text-anchor="middle">$0.008</text>
+<text class="muted" x="320.0" y="428" font-size="12" text-anchor="middle">cost of a run, mean (USD)</text>
+<text class="muted" x="16" y="220.0" font-size="12" text-anchor="middle" transform="rotate(-90 16 220.0)">pass rate over tasks</text>
+<line class="need" x1="70" x2="570" y1="220.0" y2="220.0"/>
+<text class="muted" x="576" y="224.0" font-size="12">needed 0.85</text>
+<g><title>strict on: 0.964; a run $0.0062 mean, $0.0044 P50, $0.0295 P99; 33,384 tokens a run; 106 of 110 runs passed</title><circle class="frontier" cx="459.6" cy="95.8" r="6"/></g>
+<text x="469.6" y="113.8" font-size="12" text-anchor="start">strict on (the choice)</text>
+<g><title>strict off: 0.936; a run $0.0065 mean, $0.0045 P50, $0.0307 P99; 32,980 tokens a run; 103 of 110 runs passed</title><circle class="dominated" cx="476.1" cy="125.5" r="6"/></g>
+<text x="486.1" y="143.5" font-size="12" text-anchor="start">strict off</text>
+<circle class="frontier" cx="594" cy="64" r="6"/>
+<text x="606" y="68" font-size="12">undominated</text>
+<circle class="dominated" cx="594" cy="86" r="6"/>
+<text x="606" y="90" font-size="12">dominated</text>
+</svg>

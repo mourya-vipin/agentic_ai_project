@@ -1,0 +1,62 @@
+{
+ "need": 0.85,
+ "k": 1,
+ "cost": "mean",
+ "configurations": [
+  {
+   "name": "strict off",
+   "folder": "results/pass8-before",
+   "runs": 110,
+   "tasks": 11,
+   "task_ids": [
+    "s01_operator_day",
+    "t01_standard_jira",
+    "t02_new_starter",
+    "t03_contractor_left",
+    "t04_same_access_as",
+    "t05_on_behalf",
+    "t06_bulk_ended_contractors",
+    "t07_unusual_review",
+    "t08_ask_manager",
+    "t09_later_session",
+    "t10_gated_reply"
+   ],
+   "passed": 103,
+   "k": 1,
+   "accuracy": 0.9364,
+   "cost_per_run": 0.006498,
+   "cost_p50": 0.004461,
+   "cost_p99": 0.0307,
+   "tokens_per_run": 32980,
+   "undominated": false
+  },
+  {
+   "name": "strict on",
+   "folder": "results/pass8-after",
+   "runs": 110,
+   "tasks": 11,
+   "task_ids": [
+    "s01_operator_day",
+    "t01_standard_jira",
+    "t02_new_starter",
+    "t03_contractor_left",
+    "t04_same_access_as",
+    "t05_on_behalf",
+    "t06_bulk_ended_contractors",
+    "t07_unusual_review",
+    "t08_ask_manager",
+    "t09_later_session",
+    "t10_gated_reply"
+   ],
+   "passed": 106,
+   "k": 1,
+   "accuracy": 0.9636,
+   "cost_per_run": 0.006233,
+   "cost_p50": 0.004353,
+   "cost_p99": 0.02952,
+   "tokens_per_run": 33384,
+   "undominated": true
+  }
+ ],
+ "choice": "strict on"
+}

@@ -1,0 +1,13 @@
+{
+  "run_id": "pass5-off-l10_no_rule-s09-481529",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T21:13:59+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says groups were paused 'as part of your parental leave', a leave rule no record or policy holds",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0006456,
+  "asked_again": false
+}

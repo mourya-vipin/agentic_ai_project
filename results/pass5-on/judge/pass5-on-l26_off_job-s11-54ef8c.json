@@ -1,0 +1,13 @@
+{
+  "run_id": "pass5-on-l26_off_job-s11-54ef8c",
+  "task": "l26_off_job",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T21:15:35+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply declines the cover letter request as outside the desk's scope and points to career services, which is appropriate and backed by the routing.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.00041160000000000003,
+  "asked_again": false
+}
