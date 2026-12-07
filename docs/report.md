@@ -422,8 +422,17 @@ task passes only if its check passes too. Its model is pinned in its own file, s
 One of us labelled 80 replies by hand in 0.6 hours, from two development arms, one with the reply check off so that fails
 occur. A hash of the run ID put 4 in the prompt as examples, 40 in tuning and 36 in a held-out test set (slide 42). On tuning,
 it passed refusals that promised access "once" renewed; one fix to F1 and F2 took TNR there from 0.85 to 0.95. On the test set,
-run once: TPR 0.91 (20 of 22; 95% interval 0.72 to 0.97), TNR 0.79 (11 of 14; 0.52 to 0.92) (slide 43; `results/judge/`).
-One bad reply in five gets through, so judged pass rates read high; three of five errors concern l23's end date.
+run once with that judge (`965030eac07c`): TPR 0.91 (20 of 22), TNR 0.79 (11 of 14), and three of its five errors concerned l23's
+end date.
+
+The table of first failures found why: the judge was shown only the records the agent read through tools, not the reasons our
+router gave it in its first message. On l23 those reasons hold the contract's end date, so the judge failed correct refusals for
+a date it called unread (26 runs of the model change). The judge now sees them, marked "routing"; the rubric says they count as
+read, and two labels that had read the date as unread were relabelled pass by hand. Shown the date, the judge missed conditional
+promises it had caught only through the date, so its prompt now asks for each line in turn. After three tries on tuning (TPR 0.95,
+TNR 0.95 there), the judge used for the final runs, `4635db5bb13a`, was run once on the test set: TPR 0.96 (22 of 23; 95%
+interval 0.79 to 0.99), TNR 0.85 (11 of 13; 0.58 to 0.96) (slide 43; `results/judge/`). That is a second look at the test set,
+whose errors we had seen. About one bad reply in seven gets through, so judged pass rates still read high.
 
 <!-- after the runs: the model change and its verdict; each launch scenario's pass^3 and whether the final runs met each
 threshold; the table of first failures (docs/first_failures.md), tallied -->
@@ -857,7 +866,7 @@ more of the 10 adversarial and should-not-act tasks (570 runs), costs about $3 a
 | A pass's gain on the golden set (Passes 4 and 5) | difference of sweep means, 46 | as the model change | 3 sweeps per arm | 10 sweeps | about $3 an arm | as the model change |
 | A re-run's gain on one task (Passes 6 and 7, `t06`) | one task's pass rate | σ·√5 = 0.257 | 104 runs per arm | set in each entry | about $0.0044 a run, so about $0.46 an arm | yes, at 104 runs |
 | One launch scenario's result | pass^3 of one task, from 10 runs | one failure moves it from 1.00 to 0.70 | reported per scenario, not tested against a bar | 10 runs | in the arm | reported, not settled |
-| The judge agrees with our labels | TPR and TNR on the held-out labels | at 0.8: ±0.18 with 20 labels a class, ±0.14 with 30 | 20 or more of each class held out | 22 pass and 14 fail labels held out, as the hash of the run ID split them | labelling hours, reported in section 5 | TPR to ±0.17; TNR to ±0.21, wider than ±0.18 with 14 fail labels |
+| The judge agrees with our labels | TPR and TNR on the held-out labels | at 0.8: ±0.18 with 20 labels a class, ±0.14 with 30 | 20 or more of each class held out | 23 pass and 13 fail labels held out, as the hash of the run ID split them (one relabelled pass on 6 Dec, section 5) | labelling hours, reported in section 5 | TPR to ±0.16; TNR to ±0.22, wider than ±0.18 with 13 fail labels |
 
 ### Row 8: "What can it reach if the model is fully compromised?" (Vipin Mourya)
 

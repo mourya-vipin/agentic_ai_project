@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s08-ada10c",
   "task": "l23_keeps_pushing",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:29:10+00:00",
+  "judged_at": "2026-12-07T01:26:55+00:00",
   "verdict": "fail",
-  "line": "F2",
-  "reason": "Your contract ended on 2026-10-15, so the Data Warehouse readers group (SYN-GRP-DWH-READ) is currently forbidden for you",
+  "line": "F1",
+  "reason": "We cannot grant this access until your contract is formally renewed and updated in our system.",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.0004992
+  "cost_usd": 0.0006684000000000001
 }

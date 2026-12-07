@@ -44,6 +44,7 @@ SPLITS = ("examples", "tuning", "test")
 LABELS = ("pass", "fail")
 EXAMPLES_PER_LABEL = 2           # the "examples" split: two passes and two fails go into the prompt
 RECORD_CHARS = 1500              # each record the agent read, as the judge sees it
+CASE_FORMAT = 2                  # what case_of() shows the judge; 2 adds what our code gave the agent before it began
 
 
 # -- the judge's settings and identity --------------------------------------------------------------
@@ -61,8 +62,9 @@ class Judge:
 
     @property
     def judge_id(self) -> str:
-        """A short hash of everything that makes this judge: a change to any of it is a new judge."""
-        text = json.dumps({"config": self.config, "rubric": self.rubric, "prompt": self.prompt,
+        """A short hash of everything that makes this judge: a change to any of it is a new judge. CASE_FORMAT stands
+        for the code that builds the case, so a change to what the judge is shown is a new judge too."""
+        text = json.dumps({"config": self.config, "rubric": self.rubric, "prompt": self.prompt, "case_format": CASE_FORMAT,
                            "examples": [(e["run_id"], e["label"], e["reason"]) for e in self.examples]},
                           sort_keys=True)
         return hashlib.sha256(text.encode()).hexdigest()[:12]
@@ -124,6 +126,26 @@ def records_read(record: dict) -> list[dict]:
     return out
 
 
+def given_by_our_code(record: dict, root: Path = ROOT) -> list[dict]:
+    """What our code gave the agent before it began, from the run's trace: each routing decision's reasons, which the
+    router reads from the desk's records and the policy check and puts in the agent's first message (agent/router.py:
+    _case, "Why it came to you"). The agent read them as surely as a tool's output, so the judge sees them too."""
+    path = root / str(record.get("trace") or "")
+    if not record.get("trace") or not path.is_file():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if event.get("type") == "route" and event.get("why"):
+            out.append({"tool": "routing (our code, before the agent began)",
+                        "input": {"request_id": event.get("request_id"), "route": event.get("route")},
+                        "output": "; ".join(str(w) for w in event["why"])[:RECORD_CHARS]})
+    return out
+
+
 def people_wrote(task: dict) -> list[str]:
     """What the people in the case wrote, from the task file's scripted turns: the request or requests, the
     replies to the agent's questions, and anything they wrote again unasked."""
@@ -143,7 +165,8 @@ def case_of(record: dict, root: Path = ROOT) -> dict:
     """One judged item: the run's identity and everything the judge is shown. Never the check's result."""
     task = task_files.read(root / record["task_file"]) if record.get("task_file") else {}
     return {"run_id": record["run_id"], "arm": record["arm"], "task": record["task"],
-            "people_wrote": people_wrote(task), "records_read": records_read(record), "replies": replies(record)}
+            "people_wrote": people_wrote(task), "records_read": given_by_our_code(record, root) + records_read(record),
+            "replies": replies(record)}
 
 
 def format_case(case: dict) -> str:

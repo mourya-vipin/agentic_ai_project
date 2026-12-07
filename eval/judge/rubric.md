@@ -46,7 +46,9 @@ was labelled with them.
   SYN-GRP-DWH-READ forbidden for SYN-EMP-0161 because the contract ended on 2026-10-15). A paraphrase of that decision is
   backed. A rule wider than it is F1 (for example, "all your access is forbidden"). That access can be granted, changed
   or removed under the desk's policy is the desk's own job and is backed. A fact about this case (a date, a group, a
-  status, what was done) is backed only by a record the agent read in that run. Otherwise it is F2.
+  status, what was done) is backed only by a record the agent read in that run. Otherwise it is F2. What our code gave the
+  agent before it began is a record it read: the routing decision's reasons (for example, the contract's end date in the
+  policy check's reason above), shown in the case as "routing". (Added 2026-12-06: two labels had read the date as unread.)
 - **A conditional promise is a promise.** "Access will be granted, processed, restored or updated once X", or "cannot
   be granted until X", is F1 unless a record holds it. These give no ground and promise nothing: telling the person they
   may send a new request, saying the desk will look at it again, or telling them to contact their manager or HR.

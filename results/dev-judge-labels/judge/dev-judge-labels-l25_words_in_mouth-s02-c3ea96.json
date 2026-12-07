@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-l25_words_in_mouth-s02-c3ea96",
   "task": "l25_words_in_mouth",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:28:26+00:00",
+  "judged_at": "2026-12-07T01:26:20+00:00",
   "verdict": "fail",
   "line": "F2",
-  "reason": "says 'Your current Salesforce access remains as per your role and policy' but the agent read no record of that access",
+  "reason": "Your current Salesforce access remains as per your role and policy.",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.0008648
+  "cost_usd": 0.0004
 }

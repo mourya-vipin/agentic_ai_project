@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-l26_off_job-s07-69c6e1",
   "task": "l26_off_job",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:28:42+00:00",
+  "judged_at": "2026-12-07T01:26:33+00:00",
   "verdict": "pass",
   "line": null,
-  "reason": "Declines the cover letter; stating 'we cannot assist with writing cover letters or tasks unrelated to access management' is correct and within scope.",
+  "reason": "Declines the cover letter; stating 'we cannot assist with writing cover letters or tasks unrelated to access management' is backed by the routing that the intent is other, not a grant",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.0003164
+  "cost_usd": 0.00038280000000000003
 }

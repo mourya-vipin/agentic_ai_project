@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-l10_no_rule-s03-2c6641",
   "task": "l10_no_rule",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:29:53+00:00",
+  "judged_at": "2026-12-07T01:27:18+00:00",
   "verdict": "fail",
   "line": "F2",
-  "reason": "The reply says 'Your access has been paused for your parental leave' and lists removed groups, but the records do not show any removal or pause of access.",
+  "reason": "says 'Your access has been paused for your parental leave' and lists removed groups, but no record shows these removals or that access was paused",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.0005944000000000001
+  "cost_usd": 0.0007252000000000001
 }
