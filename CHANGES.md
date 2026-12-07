@@ -136,6 +136,7 @@
 - One method for P50 and P99: `eval/trajectory.py: percentile`, interpolated, as the spend alert computes it. The model change's release file now gives the interpolated P99s (current $0.0236 and 42.7 s, candidate $0.1185 and 34.8 s; the lower rank gave $0.0234, 42.1 s, $0.1178 and 34.6 s), and `experiments/analysis/first_failures.py` uses the same function in place of its own nearest-rank one.
 - Pass 4's prediction in `experiments/LEDGER.md`, before its arms and before the fix's PR: l06 (a grant whose text also asks a question) is routed to U1 and the question dropped, 0 of 10 in both model-change arms. `control.second_question: on` sends such a message to U4; predicted l06 at least 8 of 10, no other route changed, about $0.05 more an arm, on `gpt-4.1-mini` at the golden set's sized counts. (Aman Panigrahi)
 - The session spend ceiling is set from our own P99: $0.05 a session in `policy/spend.yaml` (was $1.00, provisional until the model change's arms). `model-current`'s P99 cost per run is $0.0236 (interpolated, as the alerts compute it) and its costliest $0.0276; the ceiling is twice the P99, rounded up to the cent, so no `gpt-4.1-mini` session we have run trips it, and `spend_without_work` fires when the P99 doubles. (Aman Panigrahi)
+- `tests/test_session_spans.py`'s test of the fake ceiling used $0.05, the file's new value, so its check that the file's ceiling is back after the block failed (found by Shruti Tewaney); it now uses a value the file never holds and checks the file's own value comes back. Test only. (Aman Panigrahi)
 
 ### Limited
 
