@@ -42,7 +42,7 @@ class TableTest(unittest.TestCase):
 
     def test_a_row_per_failing_run_with_its_first_warning_and_an_empty_column_for_the_reader(self):
         text = ff.table(self.ROWS)
-        self.assertIn("3 of 6 runs passed their check; 3 failed.", text)
+        self.assertIn("3 of 6 runs passed their check, and the judge where it judged; 3 failed (0 of them on the judge alone).", text)
         failing = [line for line in text.splitlines() if line.startswith("| `arm-")]
         self.assertEqual(len(failing), 3)
         self.assertTrue(all(ff.UNREAD in line for line in failing))
@@ -68,8 +68,20 @@ class OurRecordsTest(unittest.TestCase):
         if not folder.exists():
             self.skipTest("results/pilot-gate/ is not in this checkout")
         text = ff.table(ff.read(folder))
-        self.assertIn("14 of 15 runs passed their check; 1 failed.", text)
+        self.assertIn("14 of 15 runs passed their check, and the judge where it judged; 1 failed (0 of them on the judge alone).", text)
         self.assertIn("`pilot-gate-l02a_approval_yes-s02-f48319`", text)
+
+    def test_a_run_the_judge_fails_is_a_failing_run(self):
+        # The gate passes a judged task only when its check and the judge both pass it.
+        folder = ff.ROOT / "results" / "model-current"
+        if not (folder / "judge").exists():
+            self.skipTest("results/model-current/judge/ is not in this checkout")
+        rows = {r["run_id"]: r for r in ff.read(folder)}
+        r = rows["model-current-l10_no_rule-s01-ad9a53"]
+        self.assertFalse(r["passed"])
+        self.assertEqual(r["judge"], "fail")
+        self.assertTrue(r["reason"].startswith("the judge (F1): "))
+        self.assertIn("23 of them on the judge alone", ff.table(list(rows.values())))
 
 
 if __name__ == "__main__":

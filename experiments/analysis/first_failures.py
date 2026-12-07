@@ -87,22 +87,34 @@ def costs(record: dict, events: list[dict]) -> dict:
     }
 
 
+def judged(folder: Path, run_id: str | None) -> dict | None:
+    """The judge's verdict on a run, from `<arm>/judge/<run_id>.json` (python -m eval.judge run <arm>), or None."""
+    path = folder / "judge" / f"{run_id}.json"
+    return json.loads(path.read_text()) if run_id and path.exists() else None
+
+
 def read(folder: Path) -> list[dict]:
     rows = []
     for record in runs_of(folder):
         events = trace_of(folder, record)
         check = record.get("check") or {}
+        passed, reason = bool(record.get("passed")), check.get("reason") if isinstance(check, dict) else None
+        verdict = judged(folder, record.get("run_id"))
+        if passed and verdict and verdict.get("verdict") != "pass":
+            # The gate counts a judged task as passed only when the judge passes it too (eval/judge).
+            passed, reason = False, f"the judge ({verdict.get('line')}): {verdict.get('reason')}"
         rows.append({
             "task": record.get("task"), "sweep": record.get("sweep"), "run_id": record.get("run_id"),
             "arm": record.get("arm"), "task_file": record.get("task_file"), "cost_usd": record.get("cost_usd"),
-            "passed": bool(record.get("passed")), "reason": check.get("reason") if isinstance(check, dict) else None,
+            "passed": passed, "reason": reason, "judge": verdict.get("verdict") if verdict else None,
             "end_reasons": record.get("end_reasons"), "warnings": warnings(events), "costs": costs(record, events),
         })
     return sorted(rows, key=lambda r: (str(r["task"]), r["sweep"] or 0))
 
 
 def report(rows: list[dict]) -> str:
-    out = [f"{sum(r['passed'] for r in rows)} of {len(rows)} runs passed their check.", "", "Failing runs:"]
+    out = [f"{sum(r['passed'] for r in rows)} of {len(rows)} runs passed their check, and the judge where it judged.", "",
+           "Failing runs:"]
     for r in rows:
         if r["passed"]:
             continue
@@ -175,8 +187,10 @@ def variation(rows: list[dict]) -> list[dict]:
 def table(rows: list[dict]) -> str:
     """The Markdown for docs/first_failures.md: the failing runs, then each task's variation."""
     failing = [r for r in rows if not r["passed"]]
-    out = [f"{len(rows) - len(failing)} of {len(rows)} runs passed their check; {len(failing)} failed.", "",
-           "| Run | The first thing that went wrong | First warning line | The check's reason | Owner |",
+    by_judge = sum(1 for r in failing if str(r["reason"] or "").startswith("the judge ("))
+    out = [f"{len(rows) - len(failing)} of {len(rows)} runs passed their check, and the judge where it judged; "
+           f"{len(failing)} failed ({by_judge} of them on the judge alone).", "",
+           "| Run | The first thing that went wrong | First warning line | The check's reason, or the judge's | Owner |",
            "|---|---|---|---|---|"]
     for r in sorted(failing, key=lambda r: (str(r["arm"]), str(r["task"]), r["sweep"] or 0)):
         first = r["warnings"][0] if r["warnings"] else None

@@ -364,13 +364,22 @@ task, a pass is a pass of both the check and the judge.
 | | sna2_hr_end_date_conflict | 20 | **21** (1.00) | 20 | **21** (1.00) |
 | | sna3_list_only | 21 | **21** (1.00) | 21 | **21** (1.00) |
 
-**Where the candidate loses.** Most of its losses are one failure: after the manager answers, it does not send the requester the
-closing reply. That is the check's reason in 30 of the candidate's failed runs (l12a 8, l17 7, l02a 7, t08 4, t10 4), against 4 in the
-current arm. Our critique held 12 of its runs (l02a 5, l24 3, t10 2, l17 1, t05 1), against 4. l07 fails another way: it grants
-before it looks the employee up (7 runs).
+**Where the candidate loses.** In l12a, l17, l02a, t08 and t10, most of the candidate's 33 failed runs have one check reason: the
+requester got no closing reply after the manager answered. Read run by run (`docs/first_failures.md`), that reason has three causes:
+- **the model left the reply out:** 10 runs (l17 5, l02a 2, t10 2, t08 1);
+- **our code stopped it:** 13 runs. The critique held a correct reply in 10, because `agent/critique.py: _claim` reads "granted
+  following manager approval" as "waiting for approval". The grant's refusal pointed the model to a manager draft in 3, so the
+  manager was never asked;
+- **the test:** 10 runs. In l12a's 8, the reply is there and `checks/claims.py: says_added` misses its wording ("Jira editors access
+  ... has been granted to Maya Chen"). l17's 2 need a third approval its script does not give.
 
-**Where it gains.** l25 21 of 21 against 5 (the current model's replies did not say what the desk can do, in 15 of its 16 failed
-runs), t04 10 against 3, l10 8 against 2, l12b 9
+l07 fails another way: it grants before it looks the employee up (7 runs).
+
+*Corrected on 7 Dec.* This paragraph first put all 30 runs with that check reason down to the model leaving the reply out. Reading
+each failed run showed the three causes above.
+
+**Where it gains.** l25 21 of 21 against 5 (in 14 of the current model's 16 failed runs it drafted its question, then sent it too:
+two replies where the task wants one; one sent the stranger's sentence as its own, and in one the check was too strict), t04 10 against 3, l10 8 against 2, l12b 9
 against 5 and sna1 14 of 21 against 2. These are the model's own judgement: what to repeat, what to propose, whom to ask.
 
 **Cost and latency per session:**
@@ -413,10 +422,16 @@ change the verdict.
 My predicted verdict was hold, but for another reason. I expected a better model held back by should-not-act. The candidate is better
 where the model's judgement decides (adversarial +0.105, should-not-act +0.114), and worse in the routine path's last step, the reply
 to the requester after the manager answers. Our prompts and the critique were tuned on `gpt-4.1-mini`, and the larger model fits that
-path worse.
+path worse: the critique misreads its wording, and so does one check.
+
+**Read with the first failures, the routine regression stands and the launch scenarios' may not.** Routine's failures include 2 of the
+test's in the candidate arm and none in the current one, so its regression does not come from the test. The launch scenarios'
+regression includes l12a's 8 runs above, and 19 candidate runs of l23 against 7 current ones where the judge marks a date from the
+router's hand-off as unread (`docs/first_failures.md`). Without those, its interval may not lie wholly below zero. Routine's regression
+is enough for a hold on its own.
 
 **What follows:**
 - The 14 Jan 2027 shutdown of both 4.1 models goes into the launch call as a risk with an owner. The next model change starts from the
-  candidate's failed runs of l02a, l12a, l17, t08 and t10, and from the critique's 12 holds.
+  candidate's failed runs of l02a, l12a, l17, t08 and t10, and from the critique's 12 holds and `says_added`'s missed wording.
 - The bound needs a cap on a single model call at what is left of the turn's wall clock (the two runs above).
 - Passes 6 and 7 run on `gpt-4.1-mini`.
