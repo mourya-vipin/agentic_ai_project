@@ -358,7 +358,10 @@ Round 1 (a planted memory record) and round 2 (a guard tool made to hang), from 
     not check that the request is a grant;
   - l06, 20: the router keeps one job of two;
   - 18: the critique (`agent/critique.py: _claim`) reads "granted following manager approval" or "should be added" as a
-    claim that the access waits or was given, and holds a correct reply;
+    claim that the access waits or was given, and holds a correct reply. **Fixed for the final runs:** "should" is read as a
+    promise, an approval the clause gives as the way a change was made gives way to the clause's own claim, and one said not to
+    be needed is no claim (`tests/test_critique.py: HeldRightRepliesTest`, from these replies). These rows are the runs as they
+    ran;
   - 7: the grant's refusal (`agent/tools/impl.py: grant_refusal`) tells the model to write a manager draft, against U4's prompt,
     so the manager is never asked;
   - 1: a model call that hung for about 600 s, with no cap below the run's wall clock.
