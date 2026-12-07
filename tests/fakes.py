@@ -142,6 +142,12 @@ class RoutesStandardGrant(RouterFake):
     REQUEST = {"intent": "grant", "subject": "self", "groups_mentioned": ["write access to Jira"]}
 
 
+class RoutesTwoJobs(RouterFake):
+    """l06 (Pass 4): the request router reads one group, Jira editors, for the sender; the question about his
+    Confluence groups is in the text, not in the routing call's answer."""
+    REQUEST = {"intent": "grant", "subject": "self", "groups_mentioned": ["Jira editors"]}
+
+
 class RoutesFirstRequestOnly(RouterFake):
     """l04: the operator router names SYN-REQ-0001 alone; the request router reads one group, for the
     sender. A status question never reaches it: our code answers that with no model call."""
