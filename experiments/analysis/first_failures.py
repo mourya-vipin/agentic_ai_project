@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from analyze import runs_of, trace_of  # noqa: E402
+from eval.trajectory import percentile  # noqa: E402  (the one P50/P99 method: the report, the spend ceiling, the alerts)
 
 GOOD_ENDS = {"done", "answered", "plan_done", "workflow_done", "waiting_reply", "awaiting_approval",
              "nothing_to_do", "approval_denied"}
@@ -148,13 +149,6 @@ def _cell(text: str, width: int = 170) -> str:
     return text if len(text) <= width else text[: width - 1] + "…"
 
 
-def _percentile(values: list[float], q: float) -> float | None:
-    values = sorted(v for v in values if v is not None)
-    if not values:
-        return None
-    return values[min(len(values) - 1, max(0, round(q * (len(values) - 1))))]
-
-
 def variation(rows: list[dict]) -> list[dict]:
     """Per arm and task: passes, and what was slow, costly or varied between its sweeps."""
     out = {}
@@ -168,8 +162,8 @@ def variation(rows: list[dict]) -> list[dict]:
         table.append({
             "arm": arm, "task": task, "owner": owner_of(runs[0]["task_file"]), "runs": len(runs), "passed": passed,
             "varied": 0 < passed < len(runs),
-            "cost_p50": _percentile([r["cost_usd"] for r in runs], 0.5),
-            "cost_p99": _percentile([r["cost_usd"] for r in runs], 0.99),
+            "cost_p50": percentile([r["cost_usd"] for r in runs], 50),
+            "cost_p99": percentile([r["cost_usd"] for r in runs], 99),
             "model_calls": (min(calls), max(calls)) if calls else None,
             "slowest_turn_s": max(turns) if turns else None,
             "refused_or_rejected": sum(r["costs"]["refused_or_rejected"] for r in runs),
