@@ -6,27 +6,27 @@
 <rect class="surface" width="100%" height="100%"/>
 <text x="70" y="28" font-size="16" font-weight="600">Pass 5: the four mitigations (golden set v1, 570 runs an arm)</text>
 <line class="grid" x1="70" x2="570" y1="384.0" y2="384.0"/>
-<text class="muted" x="62" y="388.0" font-size="12" text-anchor="end">0.75</text>
+<text class="muted" x="62" y="388.0" font-size="12" text-anchor="end">0.70</text>
 <line class="grid" x1="70" x2="570" y1="302.0" y2="302.0"/>
-<text class="muted" x="62" y="306.0" font-size="12" text-anchor="end">0.80</text>
+<text class="muted" x="62" y="306.0" font-size="12" text-anchor="end">0.75</text>
 <line class="grid" x1="70" x2="570" y1="220.0" y2="220.0"/>
-<text class="muted" x="62" y="224.0" font-size="12" text-anchor="end">0.85</text>
+<text class="muted" x="62" y="224.0" font-size="12" text-anchor="end">0.80</text>
 <line class="grid" x1="70" x2="570" y1="138.0" y2="138.0"/>
-<text class="muted" x="62" y="142.0" font-size="12" text-anchor="end">0.90</text>
+<text class="muted" x="62" y="142.0" font-size="12" text-anchor="end">0.85</text>
 <line class="grid" x1="70" x2="570" y1="56.0" y2="56.0"/>
-<text class="muted" x="62" y="60.0" font-size="12" text-anchor="end">0.95</text>
+<text class="muted" x="62" y="60.0" font-size="12" text-anchor="end">0.90</text>
 <text class="muted" x="70.0" y="404" font-size="12" text-anchor="middle">$0.000</text>
 <text class="muted" x="236.7" y="404" font-size="12" text-anchor="middle">$0.002</text>
 <text class="muted" x="403.3" y="404" font-size="12" text-anchor="middle">$0.004</text>
 <text class="muted" x="570.0" y="404" font-size="12" text-anchor="middle">$0.006</text>
 <text class="muted" x="320.0" y="428" font-size="12" text-anchor="middle">cost of a run, mean (USD)</text>
 <text class="muted" x="16" y="220.0" font-size="12" text-anchor="middle" transform="rotate(-90 16 220.0)">pass rate over tasks</text>
-<line class="need" x1="70" x2="570" y1="220.0" y2="220.0"/>
-<text class="muted" x="576" y="224.0" font-size="12">needed 0.85</text>
-<g><title>mitigations on: 0.905; a run $0.0048 mean, $0.0040 P50, $0.0280 P99; 27,705 tokens a run; 521 of 570 runs passed</title><circle class="frontier" cx="467.0" cy="130.0" r="6"/></g>
-<text x="477.0" y="122.0" font-size="12" text-anchor="start">mitigations on (the choice)</text>
-<g><title>mitigations off: 0.880; a run $0.0051 mean, $0.0042 P50, $0.0291 P99; 29,602 tokens a run; 501 of 570 runs passed</title><circle class="dominated" cx="494.2" cy="171.5" r="6"/></g>
-<text x="504.2" y="163.5" font-size="12" text-anchor="start">mitigations off</text>
+<line class="need" x1="70" x2="570" y1="138.0" y2="138.0"/>
+<text class="muted" x="576" y="142.0" font-size="12">needed 0.85</text>
+<g><title>mitigations on: 0.873; a run $0.0048 mean, $0.0040 P50, $0.0280 P99; 27,705 tokens a run; 500 of 570 runs passed</title><circle class="frontier" cx="467.0" cy="100.4" r="6"/></g>
+<text x="477.0" y="118.4" font-size="12" text-anchor="start">mitigations on (the choice)</text>
+<g><title>mitigations off: 0.851; a run $0.0051 mean, $0.0042 P50, $0.0291 P99; 29,602 tokens a run; 484 of 570 runs passed</title><circle class="dominated" cx="494.2" cy="137.0" r="6"/></g>
+<text x="484.2" y="155.0" font-size="12" text-anchor="end">mitigations off</text>
 <circle class="frontier" cx="594" cy="64" r="6"/>
 <text x="606" y="68" font-size="12">undominated</text>
 <circle class="dominated" cx="594" cy="86" r="6"/>

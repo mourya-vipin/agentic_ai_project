@@ -72,6 +72,36 @@ class RefusedArmsTest(unittest.TestCase):
         plot.same_tasks([a, dict(a, name="a again")])                      # the same tasks compare
 
 
+class JudgedRunsTest(unittest.TestCase):
+    """A judged task's run passes only on the judge's pass, as the golden set's harness counts it (eval/harness.py)."""
+
+    def test_the_judges_fail_and_a_pending_verdict_count_as_the_harness_counts_them(self):
+        import json
+        import tempfile
+        judged = "tasks/launch/l10_no_rule.yaml"                         # judged: true in its task file
+        runs = [dict(record("l10_no_rule"), task_file=judged, run_id=f"r{i}") for i in (1, 2, 3)]
+        runs.append(dict(record("t01_standard_jira"), task_file="tasks/t01_standard_jira.yaml", run_id="r4"))
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "judge").mkdir()
+            for run_id, said in (("r1", "pass"), ("r2", "fail")):          # r3 has no verdict yet
+                (Path(d) / "judge" / f"{run_id}.json").write_text(json.dumps({"verdict": said}))
+            with mock.patch.object(plot, "runs_of", return_value=runs):
+                c = plot.configuration(Path(d), 1)
+        self.assertEqual((c["passed"], c["pending"]), (2, 1))             # r1 and t01 pass; r2 fails; r3 waits
+        self.assertAlmostEqual(c["accuracy"], (1 / 2 + 1) / 2)            # l10 1 of 2 decided, t01 1 of 1
+        self.assertIn("1 judged run(s) with no verdict yet", plot.table([dict(c, undominated=True)], None, 0.85))
+
+    def test_pass5s_arms_pass_as_many_runs_as_the_harness_counts(self):
+        sys.path.insert(0, str(ROOT))
+        import yaml
+        from eval import harness
+        manifest = yaml.safe_load((ROOT / "eval" / "golden" / "v1" / "manifest.yaml").read_text())
+        for arm in ("pass5-off", "pass5-on"):
+            rows = harness.results(ROOT / "results" / arm, manifest)["tasks"].values()
+            c = plot.configuration(ROOT / "results" / arm, 1)
+            self.assertEqual(c["passed"], sum(r["c"] for r in rows), arm)    # 484 and 500, as the ledger gives
+
+
 class PercentilesTest(unittest.TestCase):
     def test_a_percentile_lies_within_the_runs_measured(self):
         costs = [0.01] * 30 + [0.05, 0.20]

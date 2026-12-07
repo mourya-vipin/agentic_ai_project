@@ -873,7 +873,8 @@ it. `make check` reads every `##` section but the template: see the README's "ma
   - **Runs that ended on the infrastructure:** 1, counted as failed: `on`'s s01 sweep 3 (503). No run ended
     `wall_clock`, and the spend ceiling stopped none.
   - **The plot:** `docs/accuracy_cost_pass5.svg` (`plot.py results/pass5-off results/pass5-on --need 0.85`). `on` has the
-    higher pass rate (0.905 against 0.880) for less ($0.0048 a run against $0.0051), so it dominates `off`.
+    higher pass rate, with the judge's verdicts (0.873 against 0.851), for less ($0.0048 a run against $0.0051), so it
+    dominates `off`.
 
 - **Difference:** `on` minus `off`, from `python -m eval.harness compare pass5-on pass5-off --k 3`:
   - routine +0.000 [−0.059, +0.059];

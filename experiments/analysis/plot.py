@@ -9,7 +9,9 @@ It reads only committed results: per arm, the runs the summarizer counts (analyz
 finished run of each task and sweep). For each arm, its configuration:
 
 - accuracy: pass^k averaged over tasks (eval/stats.py: over_tasks), counted, never pass@1 to the kth power;
-  with --k 1 it is each task's pass rate, averaged over tasks;
+  with --k 1 it is each task's pass rate, averaged over tasks. A run of a task marked `judged: true` passes only if
+  its check passed and the judge said pass (results/<arm>/judge/<run_id>.json); with no verdict yet it is pending and
+  counts on neither side, as the golden set's harness counts it (eval/harness.py: results);
 - cost: the dollars of a run (each record's cost_usd) as its mean, P50 and P99 (the brief's cost signals are never a
   mean alone; with about 33 runs an arm, P99 sits near its dearest run, so the run count is shown with it), and the
   mean tokens of a run. An arm with a model call that had no price is refused: its cost is unknown, not $0.
@@ -40,6 +42,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import yaml  # noqa: E402
+
 from analyze import runs_of  # noqa: E402
 from eval import stats  # noqa: E402
 
@@ -64,15 +68,46 @@ def percentile(values: list[float], q: int) -> float:
     return statistics.quantiles(values, n=100, method="inclusive")[q - 1]
 
 
+def judged(record: dict, seen: dict[str, bool]) -> bool:
+    """Whether the record's task file marks the task `judged: true`. A task file that cannot be read is not judged."""
+    task_file = record.get("task_file")
+    if not task_file:
+        return False
+    if task_file not in seen:
+        try:
+            seen[task_file] = bool((yaml.safe_load((ROOT / task_file).read_text()) or {}).get("judged"))
+        except (OSError, yaml.YAMLError):
+            seen[task_file] = False
+    return seen[task_file]
+
+
+def verdict(folder: Path, run_id: str) -> str | None:
+    """The judge's verdict on a run, "pass" or "fail", or None while there is none."""
+    path = Path(folder) / "judge" / f"{run_id}.json"
+    if not path.exists():
+        return None
+    found = json.loads(path.read_text()).get("verdict")
+    return found if found in ("pass", "fail") else None
+
+
 def configuration(folder: Path, k: int, label: str | None = None) -> dict:
-    """One arm's accuracy and cost, from the runs the summarizer counts."""
+    """One arm's accuracy and cost, from the runs the summarizer counts, the judge's verdicts folded in."""
     runs = runs_of(folder)
     if not runs:
         raise ValueError(f"{folder}: no finished runs")
     by_task: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    seen: dict[str, bool] = {}
+    pending = 0
     for record in runs:
+        passed = bool(record.get("passed"))
+        if passed and judged(record, seen):
+            said = verdict(folder, record["run_id"])
+            if said is None:                     # pending: on neither side, as the golden set's harness counts it
+                pending += 1
+                continue
+            passed = said == "pass"
         by_task[record["task"]][0] += 1
-        by_task[record["task"]][1] += bool(record.get("passed"))
+        by_task[record["task"]][1] += passed
     least = min(n for n, _ in by_task.values())
     if k > least:
         raise ValueError(f"{folder}: k={k}, but a task has only {least} run(s)")
@@ -86,7 +121,7 @@ def configuration(folder: Path, k: int, label: str | None = None) -> dict:
               for r in runs]                          # a record keeps its tokens by kind, with their total
     return {"name": label or Path(folder).name, "folder": str(folder), "runs": len(runs), "tasks": len(by_task),
             "task_ids": sorted(by_task),
-            "passed": sum(c for _, c in by_task.values()), "k": k, "accuracy": round(accuracy, 4),
+            "passed": sum(c for _, c in by_task.values()), "pending": pending, "k": k, "accuracy": round(accuracy, 4),
             "cost_per_run": round(sum(costs) / len(costs), 6), "cost_p50": round(percentile(costs, 50), 6),
             "cost_p99": round(percentile(costs, 99), 6), "tokens_per_run": round(sum(tokens) / len(tokens))}
 
@@ -129,6 +164,9 @@ def table(configs: list[dict], chosen: dict | None, need: float | None, cost: st
         rows.append(f"| {c['name']} | {c['runs']} | {c['passed']} | {c['accuracy']:.3f} | {c['cost_per_run']:.4f} | "
                     f"{c['cost_p50']:.4f} | {c['cost_p99']:.4f} | {c['tokens_per_run']:,} | {mark} |")
     rows.append("")
+    for c in configs:
+        if c.get("pending"):
+            rows.append(f"{c['name']}: {c['pending']} judged run(s) with no verdict yet, counted on neither side.")
     rows.append(f"Undominated and the choice compare each run's cost as its {words}.")
     rows.append(f"Accuracy needed: {need:.2f}." if need is not None else "No accuracy needed was given.")
     rows.append(f"The choice: {chosen['name']}, the cheapest undominated configuration that meets it."

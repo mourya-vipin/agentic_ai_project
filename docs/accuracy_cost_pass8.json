@@ -22,6 +22,7 @@
     "t10_gated_reply"
    ],
    "passed": 103,
+   "pending": 0,
    "k": 1,
    "accuracy": 0.9364,
    "cost_per_run": 0.006498,
@@ -49,6 +50,7 @@
     "t10_gated_reply"
    ],
    "passed": 106,
+   "pending": 0,
    "k": 1,
    "accuracy": 0.9636,
    "cost_per_run": 0.006233,
