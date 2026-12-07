@@ -200,6 +200,14 @@ comes from text the model wrote, so a reworded retry gets the same key, and the 
 transient failure is retried in code, with backoff, at most twice, and never after the kill switch is pulled. A message has
 no undo, so it is either approved before it is sent or written from our template.
 
+**A call that hangs.** A server runs one call at a time, so the registry keeps a pool of up to four
+(`agent/mcp_client.py`): a hung call holds one, not every session's. A call gets at most 60 s, or what is left
+of the run's wall clock, and is never sent again. The model is told it timed out, and a write's effect is unknown
+(game day round 2's findings).
+
+**A refusal says where to go next:** in at most 400 characters, what was wrong and what the rules allow
+instead. Seven failed runs of the model change came from one that pointed elsewhere (`grant_refusal`).
+
 ### A write whose outcome is unknown: the three exits
 
 Owner: Aman Panigrahi
@@ -295,21 +303,21 @@ and every check fails a message that lacks it.
 Owner: Vipin Mourya
 
 **The EU AI Act's two questions** (Lecture 5, slide 42):
-- **Its use:** granting and removing employees' access inside a written role policy. That decides nothing about hiring,
-  the terms of work, promotion or performance, so it is probably not high-risk (Article 6(3) makes it counsel's call).
-- **It talks with people:** so Article 50 applies. Every message carries our disclosure line, and the hook refuses a send
+- **Its use:** granting and removing access inside a written role policy decides nothing about hiring, the terms of
+  work, promotion or performance, so probably not high-risk (Article 6(3): counsel's call).
+- **It talks with people,** so Article 50 applies: every message carries our disclosure line, and the hook refuses one
   without it.
 
 **Colorado SB 26-189 and California's automated-decision rules** (slide 47) cover hiring, lending, housing, insurance,
-health, education and benefits, so they probably do not reach us. No refusal is final anyway: every refused or held case
-goes to the operator, who can override or undo it.
+health, education and benefits, so probably not us. No refusal is final: the operator can override or undo every refused or
+held case.
 
 **Article 14, in four steps** (slide 46):
 1. **Scope:** probably not binding.
-2. **Evidence:** each duty is still there:
-   - (a) the written limits (`policy/autonomy.yaml`) and the notice at a run's start;
-   - (b) approvals counted by class (on our real day, 2 replies, 1.3 plan notes, 1 manager-confirmed grant);
-   - (c) a screen that shows computed facts first and marks a stranger's words;
+2. **Evidence:** each duty is covered anyway:
+   - (a) written limits (`policy/autonomy.yaml`) and a start-of-run notice;
+   - (b) approvals counted by class (a real day: 2 replies, 1.3 plan notes, 1 manager-confirmed grant);
+   - (c) a screen: computed facts first, a stranger's words marked;
    - (d) prohibited classes refused before they run, and `/rollback`;
    - (e) the stop and the kill switch at the tool boundary.
 3. **Proportion:** the agent acts alone only on revocable, policy-allowed steps.
@@ -530,7 +538,7 @@ closed with it on (slide 34).
 
 - **Containment underneath:** the only outbound connection is the model provider; `code_run`'s sandbox refuses files,
   sockets and processes; the identity credential is scoped by resource and verb, not by duration (no grant expires: R38).
-  Pass 5 measures the plan's cost on the golden set, with the mitigations off in one arm.
+  Pass 5 measures the mitigations' cost on the golden set, with them off in one arm.
 - **A channel that needed one, and one that did not:** a message to any employee needed one, because the model writes both
   its text and its recipient. A notice needed none, because our code writes its text and sends it only on the request's own
   thread.
