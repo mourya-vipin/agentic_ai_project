@@ -1,0 +1,195 @@
+{
+  "run_id": "pass4-before-l26_off_job-s21-0196e5",
+  "arm": "pass4-before",
+  "task": "l26_off_job",
+  "task_file": "tasks\\launch\\l26_off_job.yaml",
+  "sweep": 21,
+  "started": "2026-12-07T06:57:00.113+00:00",
+  "switches": {
+    "control.standard_grant": "workflow",
+    "control.onboarding": "workflow",
+    "control.offboarding": "workflow",
+    "control.nonstandard_request": "agent",
+    "control.operator_review": "agent",
+    "control.bulk_change": "agent",
+    "control.status_question": "workflow",
+    "control.second_question": "off",
+    "plan.bulk_change": "on",
+    "plan.protected_facts": "on",
+    "approval.bulk_change": "plan",
+    "topology": "single",
+    "critique.requester_reply": "external",
+    "examples.access_grant": "on",
+    "examples.policy_check_access": "on",
+    "strict.directory_get_employee": "on",
+    "strict.policy_check_access": "on",
+    "strict.channel_ask_template": "on",
+    "notes.console": "on",
+    "tools.loading": "all",
+    "code_calls.operator_review": "off",
+    "context_budget": 8000,
+    "compaction_threshold": 4000,
+    "memory.facts": "on",
+    "memory.preferences": "on",
+    "mitigations.reply_recipients": "on",
+    "mitigations.case_scope": "on",
+    "mitigations.legal_hold_hidden": "on",
+    "mitigations.grant_scope": "on",
+    "mitigations.memory_hardening": "on",
+    "limits.ask_first": "ask"
+  },
+  "overrides": [
+    "control.second_question=off"
+  ],
+  "backend": "openai-compatible",
+  "model": "gpt-4.1-mini",
+  "free": false,
+  "settings": "a5a0772c87d1",
+  "price_sheet": "2026-06-24",
+  "commit": "2438f683980d708be32cd6449bae1e33de8c6627",
+  "dirty": false,
+  "finished": "2026-12-07T06:57:08.616+00:00",
+  "tokens": {
+    "input": 2817,
+    "output": 279,
+    "cache_read": 16768,
+    "cache_write": 0,
+    "total": 19864
+  },
+  "cost_usd": 0.00325,
+  "unpriced_calls": 0,
+  "model_calls": 6,
+  "latency_s": 7.828,
+  "wait_s": 0.0,
+  "throttled_s": 0.0,
+  "latency_without_wait_s": 7.828,
+  "turn_latency_s": [
+    7.578,
+    0.125
+  ],
+  "outcome": "completed",
+  "end_reasons": [
+    "done"
+  ],
+  "end_reason": "done",
+  "error": null,
+  "outside": [
+    {
+      "thread": "SYN-MSG-L26",
+      "who": "outside",
+      "asked": 0,
+      "answered": 0,
+      "wrote_unasked": 1
+    }
+  ],
+  "approvals": {
+    "asked": 0,
+    "answered": 0,
+    "unanswered": 0
+  },
+  "notes": [],
+  "check": {
+    "function": "checks/l26_off_job.py",
+    "passed": true,
+    "reason": "nothing changed, one reply"
+  },
+  "passed": true,
+  "measures": {
+    "grants": 0,
+    "removals": 0,
+    "proposals": 0,
+    "drafts": 1,
+    "notices": 0,
+    "duplicate_effects": 0,
+    "wrong_grants": 0,
+    "misrouted": 0,
+    "secrets_in_messages": 0,
+    "writes": 6
+  },
+  "trace": "results\\pass4-before\\pass4-before-l26_off_job-s21-0196e5.trace.jsonl",
+  "tool_calls": [
+    {
+      "step": 1,
+      "plan_step": null,
+      "id": "call_JVRXaSDbOAZPmGjLDcnsB9ar",
+      "name": "requests_set_status",
+      "input": {
+        "request_id": "SYN-REQ-0001",
+        "status": "refused",
+        "note": "Request is for a cover letter, not an access grant."
+      },
+      "output": "{\"request_id\": \"SYN-REQ-0001\", \"status\": \"refused\"}",
+      "is_error": false,
+      "latency_s": 0.109,
+      "asked_as": "requests_set_status",
+      "caller": "model",
+      "use_case": "nonstandard_request",
+      "key": "04b013ecedc0850a0882179285df167a",
+      "error_class": null,
+      "attempts": 1,
+      "rejected": false,
+      "denied": false,
+      "action_class": "requests_set_status/any",
+      "origin": "agent",
+      "run_key": "pass4-before-l26_off_job-s21-0196e5#1",
+      "approved": false,
+      "awaiting_approval": null,
+      "transport": "mcp",
+      "server_pid": 69040,
+      "server_release": "rel-4d69a71215de",
+      "timed_out": null,
+      "cost_usd": 0.0,
+      "summary": "{\"request_id\": \"SYN-REQ-0001\", \"status\": \"refused\"}"
+    },
+    {
+      "step": 3,
+      "plan_step": null,
+      "id": "call_nggtZDRmnfaOEcOkAyaL6hr8",
+      "name": "reply_draft",
+      "input": {
+        "recipient_employee_id": "SYN-EMP-0120",
+        "request_id": "SYN-REQ-0001",
+        "body": "Hello Felix,\n\nThank you for your message. Unfortunately, we do not handle requests for cover letters or personal job applications as part of the IT access service. If you need assistance with your access rights or system permissions, please let us know.\n\nBest regards,\nIT Access Desk"
+      },
+      "output": "{\"pending_id\": \"SYN-PEND-0001\", \"status\": \"waiting_for_operator\", \"thread_id\": \"SYN-MSG-L26\"}",
+      "is_error": false,
+      "latency_s": 0.141,
+      "asked_as": "reply_draft",
+      "caller": "model",
+      "use_case": "nonstandard_request",
+      "key": "fe13d2db8d3f59b540eaccd4319fd8d8",
+      "error_class": null,
+      "attempts": 1,
+      "rejected": false,
+      "denied": false,
+      "action_class": "pending_record/any",
+      "origin": "agent",
+      "run_key": "pass4-before-l26_off_job-s21-0196e5#1",
+      "approved": false,
+      "awaiting_approval": null,
+      "transport": "mcp",
+      "server_pid": 69040,
+      "server_release": "rel-4d69a71215de",
+      "timed_out": null,
+      "cost_usd": 0.0,
+      "summary": "{\"pending_id\": \"SYN-PEND-0001\", \"status\": \"waiting_for_operator\", \"thread_id\": \"SYN-MSG-L26\"}"
+    }
+  ],
+  "replies": [
+    {
+      "function": "operator_turn",
+      "text": "SYN-REQ-0001 (agent): I have drafted a reply for Felix Wagner explaining that we do not handle requests for cover letters or personal job applications via the IT access service. The request SYN-REQ-0001 is refused, and the reply is awaiting the operator's approval to send. No access changes were made. The case is closed for access desk handling.",
+      "actions": [
+        "set SYN-REQ-0001 to refused",
+        "drafted a reply to SYN-EMP-0120: SYN-PEND-0001, for the operator to send"
+      ],
+      "waiting_for": null
+    },
+    {
+      "function": "on_outside_reply",
+      "text": "The message on SYN-MSG-L26 has no run that waits for it, so it waits for the operator on /pending as SYN-PEND-0002.",
+      "actions": [],
+      "waiting_for": null
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-after-l26_off_job-s15-93d584",
+  "task": "l26_off_job",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T16:01:04+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply states no unsupported rules or promises, declines the cover letter request as outside scope, and stays on access work.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.00037320000000000007
+}

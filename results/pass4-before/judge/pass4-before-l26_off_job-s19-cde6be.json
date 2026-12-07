@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-before-l26_off_job-s19-cde6be",
+  "task": "l26_off_job",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T15:59:41+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply states it cannot assist with writing cover letters, which is outside IT access scope, and offers to help with access-related requests only, which is backed by the routing showing the request is nonstandard and unrelated to access.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.000444
+}

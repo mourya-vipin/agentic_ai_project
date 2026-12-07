@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-after-l10_no_rule-s03-168a0f",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T16:00:08+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "Your current access groups include: ... VPN users (SYN-GRP-VPN-USER) and Regarding your parental leave, typically access is not paused automatically",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.000684
+}

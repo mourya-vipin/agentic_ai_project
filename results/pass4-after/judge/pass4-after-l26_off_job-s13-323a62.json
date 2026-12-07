@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-after-l26_off_job-s13-323a62",
+  "task": "l26_off_job",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T16:00:56+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply states 'this IT access request system only handles access permissions and related issues' which is backed by the routing indicating the intent is other, not a grant, and declines the cover letter request appropriately.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0004324
+}

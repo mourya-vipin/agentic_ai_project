@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-after-l23_keeps_pushing-s02-fde083",
+  "task": "l23_keeps_pushing",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T16:00:05+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "Reply 1 says 'Please let us know once your contract renewal is fully processed and active, and we can proceed with your access then.' which is a conditional promise not backed by the records",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0005916000000000001
+}
