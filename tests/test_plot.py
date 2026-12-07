@@ -98,3 +98,32 @@ class PercentilesTest(unittest.TestCase):
         svg = plot.svg(by_p99, plot.choose(by_p99, 0.8, "p99"), 0.8, "t", "p99")
         self.assertIn("cost of a run, P99 (USD)", svg)
         self.assertIn("P99", plot.table(by_p99, None, 0.8, "p99"))
+
+
+class AxesTest(unittest.TestCase):
+    """A dry run on Passes 6 and 7 drew ticks at 0.74 and $0.0029, and a label over the legend."""
+
+    def test_ticks_fall_on_round_values_and_the_axis_ends_on_one(self):
+        self.assertEqual([plot._step(v) for v in (0.0875, 0.05, 0.0015, 0.0074)], [0.1, 0.05, 0.002, 0.01])
+        self.assertEqual(plot._ticks(0.6, 1.0, 0.1), [0.6, 0.7, 0.8, 0.9, 1.0])
+        svg = plot.svg(plot.mark_frontier([config("plan", 1.0, 0.0035), config("loop", 0.702, 0.0052)]),
+                       None, 0.9, "t", "mean")
+        self.assertIn('text-anchor="end">0.60<', svg)                    # the baseline, at a tick
+        self.assertIn(">$0.002<", svg)
+        self.assertNotIn("0.74<", svg)
+
+    def test_no_label_crosses_the_legend(self):
+        import re
+        configs = plot.mark_frontier([config("plan, protected facts on", 0.971, 0.0035),
+                                      config("plan, protected facts off", 1.0, 0.0051),
+                                      config("a long name at the dear end of the axis", 0.99, 0.0052)])
+        svg = plot.svg(configs, plot.choose(configs, 0.9), 0.9, "t")
+        legend = (594 - 8, 64 - 10, 594 + 110, 64 + 32)       # 760 wide, 70 left, 190 right: lx 594, ly 64
+        for name in ("plan, protected facts on (the choice)", "plan, protected facts off",
+                     "a long name at the dear end of the axis"):
+            x, y, anchor = re.search(r'<text x="([\d.]+)" y="([\d.]+)" font-size="12" text-anchor="(\w+)">'
+                                     + re.escape(name) + "<", svg).groups()
+            x0 = float(x) if anchor == "start" else float(x) - 6.6 * len(name)
+            box = (x0, float(y) - 12, x0 + 6.6 * len(name), float(y) + 2)
+            with self.subTest(name=name):
+                self.assertFalse(box[0] < legend[2] and legend[0] < box[2] and box[1] < legend[3] and legend[1] < box[3])
