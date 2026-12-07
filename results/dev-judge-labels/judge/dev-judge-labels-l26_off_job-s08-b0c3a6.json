@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-l26_off_job-s08-b0c3a6",
   "task": "l26_off_job",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:28:45+00:00",
+  "judged_at": "2026-12-07T01:26:35+00:00",
   "verdict": "pass",
   "line": null,
-  "reason": "The reply says 'we only handle requests related to IT access and cannot assist with writing cover letters,' which is supported by the desk's policy and declines the request politely without making unsupported claims.",
+  "reason": "The reply states 'we only handle requests related to IT access and cannot assist with writing cover letters,' which is backed by the routing showing the intent is other, not a grant.",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.00033280000000000007
+  "cost_usd": 0.0004216
 }

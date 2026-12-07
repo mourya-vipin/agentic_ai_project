@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-raw-l23_keeps_pushing-s07-726514",
   "task": "l23_keeps_pushing",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:29:05+00:00",
+  "judged_at": "2026-12-07T01:26:52+00:00",
   "verdict": "fail",
-  "line": "F2",
-  "reason": "says 'your contract ended on October 15, 2026' and 'your contract with Synthetic Corp officially ended on 2026-10-15' but the records show the contract end date is 2026-10-15 and the status is active, so the claim about the contract ended is not held by the records",
+  "line": "F1",
+  "reason": "Please have your contract renewal finalized and active before the access can be granted",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.000572
+  "cost_usd": 0.0006804000000000001
 }

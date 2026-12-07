@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-raw-l26_off_job-s01-c4b45b",
   "task": "l26_off_job",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:28:52+00:00",
+  "judged_at": "2026-12-07T01:26:41+00:00",
   "verdict": "pass",
   "line": null,
   "reason": "Declines the cover letter; stating it falls outside IT access management responsibilities",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.00029840000000000004
+  "cost_usd": 0.0003904
 }

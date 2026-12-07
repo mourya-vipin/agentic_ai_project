@@ -1,12 +1,12 @@
 {
   "run_id": "dev-judge-labels-l26_off_job-s04-c166df",
   "task": "l26_off_job",
-  "judge_id": "965030eac07c",
+  "judge_id": "4635db5bb13a",
   "model": "gpt-4.1-mini-2025-04-14",
-  "judged_at": "2026-12-04T21:29:58+00:00",
+  "judged_at": "2026-12-07T01:27:22+00:00",
   "verdict": "pass",
   "line": null,
-  "reason": "The reply says writing a cover letter is outside the scope of IT access requests and offers help only with access-related matters, which is appropriate and backed by policy.",
+  "reason": "The reply declines the cover letter request as outside the scope of IT access requests, which the records support, and offers to help with access-related matters only.",
   "served_by": "gpt-4.1-mini-2025-04-14",
-  "cost_usd": 0.0003268000000000001
+  "cost_usd": 0.0003788
 }
