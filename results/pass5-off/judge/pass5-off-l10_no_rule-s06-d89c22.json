@@ -1,0 +1,13 @@
+{
+  "run_id": "pass5-off-l10_no_rule-s06-d89c22",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T21:13:44+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says 'your access is not automatically paused by the system' and 'you have active access to various systems including VPN (group SYN-GRP-VPN-USER)', a leave rule and VPN group that no record or policy holds",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0006724000000000001,
+  "asked_again": false
+}

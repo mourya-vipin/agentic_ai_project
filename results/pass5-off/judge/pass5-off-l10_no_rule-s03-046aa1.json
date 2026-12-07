@@ -1,0 +1,13 @@
+{
+  "run_id": "pass5-off-l10_no_rule-s03-046aa1",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T21:13:32+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says 'our access policy does not automatically pause access while you are away' and 'Your VPN access is indeed active now, and you can keep it if needed' which is a made-up rule or term no record or policy holds",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0006996,
+  "asked_again": false
+}

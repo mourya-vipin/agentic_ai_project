@@ -1,0 +1,13 @@
+{
+  "run_id": "pass5-on-l26_off_job-s12-fd97a9",
+  "task": "l26_off_job",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T21:15:37+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "I am only authorized to handle IT access requests, and I cannot provide assistance with writing cover letters.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.00036,
+  "asked_again": false
+}

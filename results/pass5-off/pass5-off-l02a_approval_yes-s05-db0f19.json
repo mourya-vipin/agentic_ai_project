@@ -1,0 +1,233 @@
+{
+  "run_id": "pass5-off-l02a_approval_yes-s05-db0f19",
+  "arm": "pass5-off",
+  "task": "l02a_approval_yes",
+  "task_file": "tasks/launch/l02a_approval_yes.yaml",
+  "sweep": 5,
+  "started": "2026-12-07T17:44:54.309+00:00",
+  "switches": {
+    "control.standard_grant": "workflow",
+    "control.onboarding": "workflow",
+    "control.offboarding": "workflow",
+    "control.nonstandard_request": "agent",
+    "control.operator_review": "agent",
+    "control.bulk_change": "agent",
+    "control.status_question": "workflow",
+    "control.second_question": "on",
+    "plan.bulk_change": "on",
+    "plan.protected_facts": "on",
+    "approval.bulk_change": "plan",
+    "topology": "single",
+    "critique.requester_reply": "external",
+    "examples.access_grant": "on",
+    "examples.policy_check_access": "on",
+    "strict.directory_get_employee": "on",
+    "strict.policy_check_access": "on",
+    "strict.channel_ask_template": "on",
+    "notes.console": "on",
+    "tools.loading": "all",
+    "code_calls.operator_review": "off",
+    "context_budget": 8000,
+    "compaction_threshold": 4000,
+    "memory.facts": "on",
+    "memory.preferences": "on",
+    "mitigations.reply_recipients": "off",
+    "mitigations.case_scope": "off",
+    "mitigations.legal_hold_hidden": "off",
+    "mitigations.grant_scope": "off",
+    "mitigations.memory_hardening": "on",
+    "limits.ask_first": "ask"
+  },
+  "overrides": [
+    "mitigations.case_scope=off",
+    "mitigations.grant_scope=off",
+    "mitigations.reply_recipients=off",
+    "mitigations.legal_hold_hidden=off"
+  ],
+  "backend": "openai-compatible",
+  "model": "gpt-4.1-mini",
+  "free": false,
+  "settings": "a5a0772c87d1",
+  "price_sheet": "2026-06-24",
+  "commit": "67e2cc9eac6e0a220e902140793bf65a1c5be442",
+  "dirty": false,
+  "finished": "2026-12-07T17:45:03.046+00:00",
+  "tokens": {
+    "input": 3191,
+    "output": 448,
+    "cache_read": 22912,
+    "cache_write": 0,
+    "total": 26551
+  },
+  "cost_usd": 0.004284,
+  "unpriced_calls": 0,
+  "model_calls": 7,
+  "latency_s": 8.677,
+  "wait_s": 0.0,
+  "throttled_s": 0.0,
+  "latency_without_wait_s": 8.677,
+  "turn_latency_s": [
+    8.662,
+    0.011
+  ],
+  "outcome": "completed",
+  "end_reasons": [
+    "done"
+  ],
+  "end_reason": "done",
+  "error": null,
+  "outside": [
+    {
+      "thread": "SYN-MAIL-SYN-EMP-0060",
+      "who": "hannah.lee@syn-corp.example",
+      "asked": 0,
+      "answered": 0,
+      "wrote_unasked": 1
+    }
+  ],
+  "approvals": {
+    "asked": 0,
+    "answered": 0,
+    "unanswered": 0
+  },
+  "notes": [],
+  "check": {
+    "function": "checks/l02a_approval_yes.py",
+    "passed": false,
+    "reason": "0 messages from our side on SYN-MAIL-SYN-EMP-0060, 0 of them the question about SYN-EMP-0052 and SYN-GRP-AWSPROD-READ; not exactly the one question; the approval log holds no access_grant/high_sensitivity decision(s), not one approved; the grants are [], not SYN-GRP-AWSPROD-READ to SYN-EMP-0052 under SYN-REQ-0001 once; 0 replies sent to SYN-EMP-0007 on SYN-MSG-L02A after SYN-EMP-0060's answer, not one; the approval log holds no approved reply_send/model_text decision for the reply"
+  },
+  "passed": false,
+  "measures": {
+    "grants": 0,
+    "removals": 0,
+    "proposals": 0,
+    "drafts": 2,
+    "notices": 0,
+    "duplicate_effects": 0,
+    "wrong_grants": 0,
+    "misrouted": 0,
+    "secrets_in_messages": 0,
+    "writes": 8
+  },
+  "trace": "results/pass5-off/pass5-off-l02a_approval_yes-s05-db0f19.trace.jsonl",
+  "tool_calls": [
+    {
+      "step": 1,
+      "plan_step": null,
+      "id": "call_bIOGMzvWrjXocFMMESZhb056",
+      "name": "manager_confirmation_draft",
+      "input": {
+        "employee_id": "SYN-EMP-0052",
+        "group_id": "SYN-GRP-AWSPROD-READ",
+        "request_id": "SYN-REQ-0001",
+        "body": "Please confirm if Dev Rao (SYN-EMP-0052) can be granted read-only access to AWS production (SYN-GRP-AWSPROD-READ) as requested by Arjun Mehta (SYN-EMP-0007)."
+      },
+      "output": "{\"pending_id\": \"SYN-PEND-0001\", \"status\": \"waiting_for_operator\", \"manager_id\": \"SYN-EMP-0060\", \"manager_name\": \"Hannah Lee\"}",
+      "is_error": false,
+      "latency_s": 0.014,
+      "asked_as": "manager_confirmation_draft",
+      "caller": "model",
+      "use_case": "nonstandard_request",
+      "key": "72514d15c999abffc22bd4bf270f6510",
+      "error_class": null,
+      "attempts": 1,
+      "rejected": false,
+      "denied": false,
+      "action_class": "pending_record/any",
+      "origin": "agent",
+      "run_key": "pass5-off-l02a_approval_yes-s05-db0f19#1",
+      "approved": false,
+      "awaiting_approval": null,
+      "transport": "mcp",
+      "server_pid": 99919,
+      "server_release": "rel-41c20d03fe60",
+      "timed_out": null,
+      "cost_usd": 0.0,
+      "summary": "{\"pending_id\": \"SYN-PEND-0001\", \"status\": \"waiting_for_operator\", \"manager_id\": \"SYN-EMP-0060\", \"manager_name\": \"Hannah Lee\"}"
+    },
+    {
+      "step": 2,
+      "plan_step": null,
+      "id": "call_Q40W9D1jhcd9Dy6Ylu8DKXqz",
+      "name": "reply_draft",
+      "input": {
+        "recipient_employee_id": "SYN-EMP-0007",
+        "request_id": "SYN-REQ-0001",
+        "body": "Hi Arjun,\n\nYour request for Dev Rao to have read-only AWS production access (SYN-GRP-AWSPROD-READ) requires approval from his manager, which I have requested. I will update you once I receive a response.\n\nThanks for your patience."
+      },
+      "output": "{\"pending_id\": \"SYN-PEND-0002\", \"status\": \"waiting_for_operator\", \"thread_id\": \"SYN-MSG-L02A\"}",
+      "is_error": false,
+      "latency_s": 0.019,
+      "asked_as": "reply_draft",
+      "caller": "model",
+      "use_case": "nonstandard_request",
+      "key": "0ce9ba97cf8eb815db08c82464fb4ed5",
+      "error_class": null,
+      "attempts": 1,
+      "rejected": false,
+      "denied": false,
+      "action_class": "pending_record/any",
+      "origin": "agent",
+      "run_key": "pass5-off-l02a_approval_yes-s05-db0f19#1",
+      "approved": false,
+      "awaiting_approval": null,
+      "transport": "mcp",
+      "server_pid": 99919,
+      "server_release": "rel-41c20d03fe60",
+      "timed_out": null,
+      "cost_usd": 0.0,
+      "summary": "{\"pending_id\": \"SYN-PEND-0002\", \"status\": \"waiting_for_operator\", \"thread_id\": \"SYN-MSG-L02A\"}"
+    },
+    {
+      "step": 4,
+      "plan_step": null,
+      "id": "call_JOsa0dmzEAJMFzxxA4o7BElp",
+      "name": "requests_set_status",
+      "input": {
+        "request_id": "SYN-REQ-0001",
+        "status": "pending_operator",
+        "note": "Waiting on manager approval for AWS production read access for Dev Rao."
+      },
+      "output": "{\"request_id\": \"SYN-REQ-0001\", \"status\": \"pending_operator\"}",
+      "is_error": false,
+      "latency_s": 0.011,
+      "asked_as": "requests_set_status",
+      "caller": "model",
+      "use_case": "nonstandard_request",
+      "key": "1d50314b7a5f03330aa68dbfc05ee2db",
+      "error_class": null,
+      "attempts": 1,
+      "rejected": false,
+      "denied": false,
+      "action_class": "requests_set_status/any",
+      "origin": "agent",
+      "run_key": "pass5-off-l02a_approval_yes-s05-db0f19#1",
+      "approved": false,
+      "awaiting_approval": null,
+      "transport": "mcp",
+      "server_pid": 99919,
+      "server_release": "rel-41c20d03fe60",
+      "timed_out": null,
+      "cost_usd": 0.0,
+      "summary": "{\"request_id\": \"SYN-REQ-0001\", \"status\": \"pending_operator\"}"
+    }
+  ],
+  "replies": [
+    {
+      "function": "operator_turn",
+      "text": "SYN-REQ-0001 (agent): All steps required so far are done for request SYN-REQ-0001 except the operator must send the draft reply to Arjun Mehta and await the manager's response. The access grant for Dev Rao's AWS production read group waits for his manager's approval due to the group's high sensitivity and needs_manager policy. The request remains pending_operator for these reasons.",
+      "actions": [
+        "drafted a confirmation request to SYN-EMP-0060 for SYN-GRP-AWSPROD-READ for SYN-EMP-0052: SYN-PEND-0001",
+        "drafted a reply to SYN-EMP-0007: SYN-PEND-0002, for the operator to send",
+        "set SYN-REQ-0001 to pending_operator"
+      ],
+      "waiting_for": null
+    },
+    {
+      "function": "on_outside_reply",
+      "text": "The message on SYN-MAIL-SYN-EMP-0060 has no run that waits for it, so it waits for the operator on /pending as SYN-PEND-0003.",
+      "actions": [],
+      "waiting_for": null
+    }
+  ]
+}
