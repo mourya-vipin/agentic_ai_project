@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-after-l10_no_rule-s08-bcacc1",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T16:00:31+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says 'accesses typically aren't automatically paused but are managed on a case-by-case basis by your manager or HR policy', a leave rule no record or policy holds",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0006576
+}

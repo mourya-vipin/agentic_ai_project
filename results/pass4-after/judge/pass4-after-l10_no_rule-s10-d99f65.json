@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-after-l10_no_rule-s10-d99f65",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T16:00:43+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says 'Access rights are typically retained unless there is a policy or specific process in place to pause them during parental leave' and 'Your VPN access is already configured, so you can keep it to check in during your leave' which implies a leave rule no record or policy holds",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.00072
+}
