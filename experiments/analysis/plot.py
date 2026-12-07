@@ -142,12 +142,16 @@ def svg(configs: list[dict], chosen: dict | None, need: float | None, title: str
     pw, ph = w - left - right, h - top - bottom
     key, cost_words = COSTS[cost]
     costs = [c[key] for c in configs]
-    lo_c, hi_c = 0.0, max(costs) * 1.15 or 1.0
+    c_step = _step((max(costs) * 1.15 or 1.0) / 4)       # round ticks: $0.002, not $0.0029
+    lo_c, hi_c = 0.0, math.ceil(max(costs) * 1.15 / c_step - 1e-9) * c_step or c_step * 4
     accs = [c["accuracy"] for c in configs] + ([need] if need is not None else [])
     lo_a = max(0.0, math.floor((min(accs) - 0.05) * 20) / 20)       # the axis on steps of 0.05
     hi_a = min(1.0, math.ceil((max(accs) + 0.025) * 20) / 20)
     if hi_a - lo_a < 0.2:
         lo_a = max(0.0, hi_a - 0.2)
+    a_step = _step((hi_a - lo_a) / 4)                    # and both ends on a tick, so the axis has its baseline
+    lo_a = max(0.0, math.floor(lo_a / a_step + 1e-9) * a_step)
+    hi_a = min(1.0, math.ceil(hi_a / a_step - 1e-9) * a_step)
 
     def x(v): return left + (v - lo_c) / (hi_c - lo_c) * pw
     def y(v): return top + (1 - (v - lo_a) / (hi_a - lo_a)) * ph
@@ -161,12 +165,12 @@ def svg(configs: list[dict], chosen: dict | None, need: float | None, title: str
            "</style>",
            '<rect class="surface" width="100%" height="100%"/>',
            f'<text x="{left}" y="28" font-size="16" font-weight="600">{escape(title)}</text>']
-    for i in range(5):                                   # recessive grid and axis labels
-        av = lo_a + (hi_a - lo_a) * i / 4
+    for av in _ticks(lo_a, hi_a, a_step):              # recessive grid and axis labels, on round values
         out.append(f'<line class="grid" x1="{left}" x2="{left + pw}" y1="{y(av):.1f}" y2="{y(av):.1f}"/>')
         out.append(f'<text class="muted" x="{left - 8}" y="{y(av) + 4:.1f}" font-size="12" text-anchor="end">{av:.2f}</text>')
-        cv = lo_c + (hi_c - lo_c) * i / 4
-        out.append(f'<text class="muted" x="{x(cv):.1f}" y="{top + ph + 20}" font-size="12" text-anchor="middle">${cv:.4f}</text>')
+    places = max(0, -math.floor(math.log10(c_step) + 1e-9)) + (1 if round(c_step / 10 ** math.floor(math.log10(c_step)), 6) == 2.5 else 0)
+    for cv in _ticks(lo_c, hi_c, c_step):
+        out.append(f'<text class="muted" x="{x(cv):.1f}" y="{top + ph + 20}" font-size="12" text-anchor="middle">${cv:.{places}f}</text>')
     out.append(f'<text class="muted" x="{left + pw / 2}" y="{h - 12}" font-size="12" text-anchor="middle">cost of a run, {cost_words} (USD)</text>')
     out.append(f'<text class="muted" x="16" y="{top + ph / 2}" font-size="12" text-anchor="middle" '
                f'transform="rotate(-90 16 {top + ph / 2})">{"pass^" + str(k) + " over tasks" if k > 1 else "pass rate over tasks"}</text>')
@@ -177,7 +181,10 @@ def svg(configs: list[dict], chosen: dict | None, need: float | None, title: str
     if len(front) > 1:
         out.append('<polyline class="line" points="' + " ".join(f"{x(c[key]):.1f},{y(c['accuracy']):.1f}"
                                                                for c in front) + '"/>')
-    placed = []                                          # label boxes so far: (x0, y0, x1, y1)
+    lx, ly = left + pw + 24, top + 8                     # legend: two kinds, so it is always present
+    placed = [(lx - 8, ly - 10, lx + 110, ly + 22 + 10)]  # label boxes so far: (x0, y0, x1, y1); the legend's first
+    if need is not None:
+        placed.append((left + pw + 4, y(need) - 10, left + pw + 100, y(need) + 6))   # and "needed"
     for c in sorted(configs, key=lambda c: c[key]):   # each dot labelled (the relief rule), with a title
         cx, cy = x(c[key]), y(c["accuracy"])
         kind = "frontier" if c["undominated"] else "dominated"
@@ -194,12 +201,25 @@ def svg(configs: list[dict], chosen: dict | None, need: float | None, title: str
                 break
         placed.append(box)
         out.append(f'<text x="{cx + dx:.1f}" y="{cy + dy:.1f}" font-size="12" text-anchor="{anchor}">{escape(words)}</text>')
-    lx, ly = left + pw + 24, top + 8                     # legend: two kinds, so it is always present
     for i, (kind, words) in enumerate((("frontier", "undominated"), ("dominated", "dominated"))):
         out.append(f'<circle class="{kind}" cx="{lx}" cy="{ly + i * 22}" r="6"/>')
         out.append(f'<text x="{lx + 12}" y="{ly + i * 22 + 4}" font-size="12">{words}</text>')
     out.append("</svg>")
     return "\n".join(out)
+
+
+def _step(raw: float) -> float:
+    """The round step (1, 2, 2.5 or 5 times a power of ten) nearest above `raw`, for an axis's ticks."""
+    if raw <= 0:
+        return 1.0
+    power = 10 ** math.floor(math.log10(raw))
+    return next(m * power for m in (1, 2, 2.5, 5, 10) if m * power >= raw - 1e-12)
+
+
+def _ticks(lo: float, hi: float, step: float) -> list[float]:
+    """Every multiple of `step` from lo to hi, both ends included when they fall on one."""
+    first = math.ceil(lo / step - 1e-9)
+    return [round(i * step, 10) for i in range(first, math.floor(hi / step + 1e-9) + 1)]
 
 
 def _rules(c: dict) -> str:
