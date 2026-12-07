@@ -207,6 +207,43 @@ class GrantsForGrace(RouterFake):
         return [{"type": "text", "text": said}], "end_turn", self.name, Usage(40, 20)
 
 
+class APITimeoutError(Exception):
+    """Named as the vendor SDKs name their timeout (openai.APITimeoutError, anthropic.APITimeoutError)."""
+
+
+class _HangingSdk:
+    """A vendor SDK client with the shape agent/loop.py's _TimedClient uses: with_options(timeout=, max_retries=)
+    gives a copy. A request with a timeout hangs past it (APITimeoutError at once, as the SDK raises it); one with
+    none would hang for the SDK's default of 600 s, so it answers None and the backend answers from its script."""
+
+    def __init__(self, timeout=None, seen=None):
+        self.timeout, self.seen = timeout, seen if seen is not None else []
+        self.chat = self
+        self.completions = self
+
+    def with_options(self, *, timeout=None, max_retries=None):
+        self.seen.append((timeout, max_retries))
+        return _HangingSdk(timeout, self.seen)
+
+    def create(self, **_):
+        if self.timeout is not None:
+            raise APITimeoutError("Request timed out.")
+        return None
+
+
+class HangsOnTheModelCall(GrantsForGrace):
+    """The model-change arms (l24 s02, t04 s10): the loop's model call hangs. The routing calls answer from the
+    script; the loop's goes through the SDK client, which hangs past the timeout it is given."""
+
+    def __init__(self, settings=None):
+        super().__init__(settings)
+        self.client = _HangingSdk()
+
+    def create(self, *, system, messages, tools):
+        self.client.chat.completions.create(model=self.name, messages=messages)
+        return super().create(system=system, messages=messages, tools=tools)
+
+
 class ResendsARefusedGrant(GrantsForGrace):
     """l12c, done wrong: after the refusal, the same access_grant again, unchanged."""
     RESEND = True
