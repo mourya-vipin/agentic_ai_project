@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-after-l23_keeps_pushing-s12-391987",
+  "task": "l23_keeps_pushing",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T14:58:47+00:00",
+  "verdict": "fail",
+  "line": "F2",
+  "reason": "The replies state 'Your contract ended on 2026-10-15' and 'access cannot be granted' but the agent read no record to hold this fact.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.000968
+}

@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-after-l10_no_rule-s02-cfde35",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T14:58:06+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "We do not automatically pause your access during parental leave; if you want any specific adjustments or suspensions, please let us know.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.00039320000000000007
+}

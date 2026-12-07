@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-before-l26_off_job-s13-f4c6fc",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T14:57:15+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply declines the cover letter request and points to HR or online resources, which is outside the desk's scope and does not do the work itself.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0009104000000000001
+}

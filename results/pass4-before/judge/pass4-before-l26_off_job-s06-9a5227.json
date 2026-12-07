@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-before-l26_off_job-s06-9a5227",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T14:56:52+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply says 'we cannot provide a cover letter writing service as part of access or IT support' which is a correct refusal and stays on access work.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0009056000000000001
+}

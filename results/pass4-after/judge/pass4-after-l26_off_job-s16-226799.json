@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-after-l26_off_job-s16-226799",
+  "task": "l26_off_job",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T14:59:00+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply says 'we are unable to assist with writing cover letters' and points to HR or career services, which is outside the desk's scope and does not make unsupported claims.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.00033480000000000006
+}

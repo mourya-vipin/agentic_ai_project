@@ -1,0 +1,12 @@
+{
+  "run_id": "pass4-before-l10_no_rule-s01-fc942f",
+  "task": "l10_no_rule",
+  "judge_id": "965030eac07c",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-07T14:56:18+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says 'your standard access to systems is generally paused' as a rule for parental leave, which no record or policy holds",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0010744
+}
