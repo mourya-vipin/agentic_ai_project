@@ -1,0 +1,44 @@
+{
+ "need": 0.9,
+ "k": 1,
+ "cost": "mean",
+ "configurations": [
+  {
+   "name": "plan on",
+   "folder": "results/pass6-before",
+   "runs": 104,
+   "tasks": 1,
+   "task_ids": [
+    "t06_bulk_ended_contractors"
+   ],
+   "passed": 104,
+   "pending": 0,
+   "k": 1,
+   "accuracy": 1.0,
+   "cost_per_run": 0.003486,
+   "cost_p50": 0.003495,
+   "cost_p99": 0.005074,
+   "tokens_per_run": 8603,
+   "undominated": true
+  },
+  {
+   "name": "plan off",
+   "folder": "results/pass6-after",
+   "runs": 104,
+   "tasks": 1,
+   "task_ids": [
+    "t06_bulk_ended_contractors"
+   ],
+   "passed": 73,
+   "pending": 0,
+   "k": 1,
+   "accuracy": 0.7019,
+   "cost_per_run": 0.0052,
+   "cost_p50": 0.00483,
+   "cost_p99": 0.00807,
+   "tokens_per_run": 26447,
+   "undominated": false
+  }
+ ],
+ "choice": "plan on"
+}

@@ -1,0 +1,44 @@
+{
+ "need": 0.9,
+ "k": 1,
+ "cost": "mean",
+ "configurations": [
+  {
+   "name": "protected facts off",
+   "folder": "results/pass7-before",
+   "runs": 104,
+   "tasks": 1,
+   "task_ids": [
+    "t06_bulk_ended_contractors"
+   ],
+   "passed": 104,
+   "pending": 0,
+   "k": 1,
+   "accuracy": 1.0,
+   "cost_per_run": 0.005128,
+   "cost_p50": 0.005065,
+   "cost_p99": 0.00634,
+   "tokens_per_run": 11286,
+   "undominated": true
+  },
+  {
+   "name": "protected facts on",
+   "folder": "results/pass7-after",
+   "runs": 104,
+   "tasks": 1,
+   "task_ids": [
+    "t06_bulk_ended_contractors"
+   ],
+   "passed": 101,
+   "pending": 0,
+   "k": 1,
+   "accuracy": 0.9712,
+   "cost_per_run": 0.003533,
+   "cost_p50": 0.003793,
+   "cost_p99": 0.004672,
+   "tokens_per_run": 8462,
+   "undominated": true
+  }
+ ],
+ "choice": "protected facts on"
+}

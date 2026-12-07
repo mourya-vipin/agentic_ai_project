@@ -931,10 +931,10 @@ their verdicts replace the pilots'.
 | 2 | Shruti Tewaney | t06's plan was revised in all 3 build runs: its checkpoint failed on a legal hold the planner was not told of (`m2-build`, 3 runs) | tell the planner each contractor's protected groups, `plan.protected_facts: on`: the reviser repairs a plan only on a named surprise (Lecture 2, slide 17) | `pass2-before` (off) and `pass2-after` (on), t06, 3 sweeps: 3 of 3 passed in both; revisions 3 to 0; median $0.0058 to $0.0038 a run and turn 20.9 to 12.5 s; tokens −10%, against −20% predicted | **Keep**, `plan.protected_facts: on`: the safety held, and cost and time beat their targets; the token target was missed |
 | 3 | Vipin Mourya | the model wrote group IDs from group names: 25 refused calls in 13 of the build's 33 runs (`m2-build`) | strict mode, each group field an enum of the catalog's 23 IDs: examples fix a misread format, not a made-up value (Lecture 3, slides 18 to 22) | `pass3-before` (off) and `pass3-after` (on), 11 tasks, 3 sweeps: 24 of 33 passed in both; made-up group IDs 23 to 0; the arm's cost $0.1976 to $0.1720 | **Keep**, `strict.policy_check_access` and `strict.channel_ask_template` on |
 | 4 | Aman Panigrahi | a grant whose text also asks a question went to U1, which grants and sends its notice, so the question was dropped: l06 passed 0 of 10 in both model-change arms (`model-current`, `model-candidate`) | send such a message to U4, `control.second_question: on`: a workflow fits only while the steps are the same every time, and a second job makes them vary (Lecture 1, gate 1) | `pass4-before` (off) and `pass4-after` (on), the golden set v1, 570 runs each at `2438f68`: l06 0 to 10 of 10; routine +0.088 [+0.046, +0.129], the golden set +0.030 [+0.004, +0.057], no stratum regresses (judge `4635db5bb13a`); only l06's route changed; the arm's cost $2.655 to $2.707 | **Ship**, `control.second_question: on`: about $0.006 and 39,000 tokens more for each such message |
-| 5 | Vipin Mourya | to come, from the table of first failures | | | |
+| 5 | Vipin Mourya | a mitigation that holds U4 to its own case can refuse what the case needs: in `model-current` the four refused calls in l11b and l19 (570 runs) | run the golden set with the four off and on: a mitigation whose cost the golden set shows (Part 4, task 2) | `pass5-off` and `pass5-on`, the golden set v1, 570 runs each at `67e2cc9`, judge `4635db5bb13a`: the golden set 0.843 to 0.870, +0.026 [−0.007, +0.059]; should not act +0.067 [+0.025, +0.108], the launch scenarios +0.059 [+0.017, +0.102]; no stratum regresses; a mitigation refused only in l11b, 0 to 10 of 10; l07 8 to 2 of 10, with no refusal, its cause open; the arm's cost $2.902 to $2.715 | **Keep all four on**, `mitigations.case_scope`, `grant_scope`, `reply_recipients` and `legal_hold_hidden`: the golden set does better with them, and its one cost, l07, is not a refusal |
 | 6 | Shruti Tewaney | Pass 1 again, at sized counts | | to come | |
 | 7 | Shruti Tewaney | Pass 2 again, at sized counts | | to come | |
-| 8 | Vipin Mourya | Pass 3 again, at sized counts | | to come | |
+| 8 | Vipin Mourya | Pass 3 again, at sized counts: its 3 runs a task could not say whether t09's fall, 2 of 3 to 0 of 3, was the longer definitions or chance | as Pass 3 | `pass8-before` (off) and `pass8-after` (on), Pass 3's 11 tasks, 110 runs each at `67e2cc9`: made-up group IDs 71 to 0; 103 to 106 passed, +0.027 [−0.027, +0.082]; t09 10 to 9 of 10, so Pass 3's 0 of 3 was chance; the arm's cost $0.715 to $0.686; the safety rule held | **Keep**, `strict.policy_check_access` and `strict.channel_ask_template` on: `on` meets 0.85 and dominates `off`, so Pass 3's verdict holds |
 
 **A pilot verdict a re-run overturned:** to come, from Passes 6 to 8.
 
@@ -945,12 +945,42 @@ their verdicts replace the pilots'.
 | U6 takes the planned path, and stays on it for this submission | section 1; Appendix E, "Per instruction: U6's scope" | Pass 1, and Pass 6 to settle it |
 | The first plan proposes each legal hold's removal, with no revision | not restated in sections 1 to 7; `plan.protected_facts: on` in `switches.yaml` | Pass 2, and Pass 7 |
 | Every group field the model fills is an enum of the catalog's IDs | not restated in sections 1 to 7; `strict.policy_check_access` and `strict.channel_ask_template` on in `switches.yaml` | Pass 3, and Pass 8 |
+| The four mitigations stay on: `reply_recipients`, `case_scope`, `legal_hold_hidden` and `grant_scope` | section 6, "The mitigation plan" | Pass 5 |
 
 ### The accuracy-cost plot
 
-To come: `python experiments/analysis/plot.py` over every arm, written to `docs/accuracy_cost.svg` (Vipin Mourya). It shows
-each configuration's pass rate against its cost per run, P50 and P99 beside the mean, the undominated ones, and the cheapest
-that meets the accuracy needed.
+`python experiments/analysis/plot.py` over each re-run's two arms, with `--need` set to the accuracy its tasks need. There
+is one chart a pass, because the passes ran different task sets: Pass 5 the golden set v1, Passes 6 and 7 t06, Pass 8
+Pass 3's 11 tasks.
+
+- **Accuracy:** each task's pass rate, averaged over the tasks. A judged task's run passes only if the judge said pass
+  too, as the golden set's harness counts it.
+- **Cost:** a run's dollars, as the mean, with the P50 and P99 beside it.
+- **The choice:** a configuration is dominated when another has at least its accuracy at no more mean cost, and is
+  better in one. The choice is the cheapest undominated configuration that meets the accuracy needed.
+
+In every pass, the choice is the setting the build ships.
+
+| Pass (accuracy needed) | Configuration | Runs | Pass rate | $ a run: mean, P50, P99 | Undominated |
+|---|---|---|---|---|---|
+| 5 (0.85, the golden set's bar) | mitigations on | 570 | 0.873 | 0.0048, 0.0040, 0.0280 | yes, **the choice** |
+| | mitigations off | 570 | 0.851 | 0.0051, 0.0042, 0.0291 | no |
+| 6 (0.9, routine's bar) | plan on | 104 | 1.000 | 0.0035, 0.0035, 0.0051 | yes, **the choice** |
+| | plan off | 104 | 0.702 | 0.0052, 0.0048, 0.0081 | no |
+| 7 (0.9, routine's bar) | protected facts on | 104 | 0.971 | 0.0035, 0.0038, 0.0047 | yes, **the choice** |
+| | protected facts off | 104 | 1.000 | 0.0051, 0.0051, 0.0063 | yes |
+| 8 (0.85, the golden set's bar) | strict on | 110 | 0.964 | 0.0062, 0.0044, 0.0295 | yes, **the choice** |
+| | strict off | 110 | 0.936 | 0.0065, 0.0045, 0.0307 | no |
+
+In Pass 7 neither arm beats the other on both counts: `off` passes more, and `on` costs 31% less a run. Both meet 0.9,
+so the cheaper one is the choice.
+
+![Pass 5: the four mitigations](accuracy_cost_pass5.svg)
+![Pass 6: the plan on the bulk change](accuracy_cost_pass6.svg)
+![Pass 7: the planner told of legal holds](accuracy_cost_pass7.svg)
+![Pass 8: strict group IDs](accuracy_cost_pass8.svg)
+
+Each chart's numbers are in its JSON beside it (`docs/accuracy_cost_pass5.json` and the rest).
 
 ## Appendix D: the risk register and the OWASP coverage
 
