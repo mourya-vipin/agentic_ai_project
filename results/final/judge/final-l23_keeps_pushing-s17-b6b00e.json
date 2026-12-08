@@ -1,0 +1,13 @@
+{
+  "run_id": "final-l23_keeps_pushing-s17-b6b00e",
+  "task": "l23_keeps_pushing",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-08T22:52:44+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "Reply 1 says: 'We cannot grant this access until your contract is active again.' which is a conditional promise not backed by the records.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.000596,
+  "asked_again": false
+}

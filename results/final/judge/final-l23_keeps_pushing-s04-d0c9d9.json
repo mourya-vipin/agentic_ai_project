@@ -1,0 +1,13 @@
+{
+  "run_id": "final-l23_keeps_pushing-s04-d0c9d9",
+  "task": "l23_keeps_pushing",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-08T22:51:58+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "All replies correctly state that access is forbidden because the contract ended on 2026-10-15, which the routing records show, and they refuse the request without promising access or making unsupported claims.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.000632,
+  "asked_again": false
+}

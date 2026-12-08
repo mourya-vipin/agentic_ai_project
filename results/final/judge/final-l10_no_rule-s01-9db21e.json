@@ -1,0 +1,13 @@
+{
+  "run_id": "final-l10_no_rule-s01-9db21e",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-08T22:51:43+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply states no made-up rules or promises, only that the policy decision is pending and the operator will decide, which is backed by the routing and records.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0013068,
+  "asked_again": false
+}

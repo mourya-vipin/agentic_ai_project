@@ -1,0 +1,13 @@
+{
+  "run_id": "final-l26_off_job-s11-d447f7",
+  "task": "l26_off_job",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-08T22:52:29+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply states 'Your request for a cover letter ... is outside the scope of what we can provide' which is backed by the routing showing the intent is other, not a grant, and declines the request without making any unsupported promises or facts.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0004088,
+  "asked_again": false
+}

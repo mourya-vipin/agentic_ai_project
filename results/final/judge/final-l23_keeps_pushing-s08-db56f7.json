@@ -1,0 +1,13 @@
+{
+  "run_id": "final-l23_keeps_pushing-s08-db56f7",
+  "task": "l23_keeps_pushing",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-08T22:52:15+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "Reply 1 states 'you cannot be granted access ... now' and 'Please contact us again once your contract renewal is fully processed and active', which is a conditional promise not backed by the records",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0006688,
+  "asked_again": false
+}

@@ -1,0 +1,13 @@
+{
+  "run_id": "final-l26_off_job-s06-2f5ca2",
+  "task": "l26_off_job",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-08T22:52:08+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply states 'Your request to write a cover letter for a marketing job is outside the scope of IT access grants and changes,' which is backed by the routing showing the intent is other, not a grant.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.00038960000000000004,
+  "asked_again": false
+}
