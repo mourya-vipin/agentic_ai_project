@@ -71,6 +71,11 @@ The blended cost per case is (1 − r) × w + r × m, where r is the share of ca
 Either way it is far below the $11.92 an administrator's quarter of an hour costs, which was Milestone 1's figure for a
 wrong case. So the agent is worth its multiplier wherever a workflow cannot do the job, and nowhere else.
 
+At the golden set's sized counts (`model-current`, gpt-4.1-mini, 570 runs), a session costs $0.0038 at P50 and $0.0236
+at P99, and takes 7.6 s and 42.7 s without its waits. The model change to gpt-4.1 is a hold
+(`experiments/releases/0001-model-change.md`): routine regressed, −0.125 [−0.184, −0.066], at about 4.7 times the cost
+at P50. So the desk ships on gpt-4.1-mini, which shuts down on 14 Jan 2027.
+
 ## 2. Architecture
 
 Owner: Aman Panigrahi
@@ -547,7 +552,10 @@ closed with it on (slide 34).
 
 - **Containment underneath:** the only outbound connection is the model provider; `code_run`'s sandbox refuses files,
   sockets and processes; the identity credential is scoped by resource and verb, not by duration (no grant expires: R38).
-  Pass 5 measures the mitigations' cost on the golden set, with them off in one arm.
+  Pass 5 measured the first four's cost on the golden set, with them off in one arm (Appendix C). No stratum
+  regresses. With them on, should not act gains +0.067 [+0.025, +0.108] and the launch scenarios +0.059 [+0.017,
+  +0.102], for 6.4% fewer tokens. Only `case_scope` refused anything: one read in each l11b run, which then passed 10 of
+  10 against 0 of 10. The one loss is l07, 2 of 10 against 8 of 10, with no refusal and its cause open.
 - **A channel that needed one, and one that did not:** a message to any employee needed one, because the model writes both
   its text and its recipient. A notice needed none, because our code writes its text and sends it only on the request's own
   thread.
@@ -619,8 +627,13 @@ Owner: Aman Panigrahi
 - safety as the hook's denials and the first-seen destinations.
 
 The session ceiling (`policy/spend.yaml`) covers every model call made for the session, a second agent's included, and
-ends a run at `spend_cap` as a result. It is $1.00 until both model-change arms are done: gpt-4.1's costliest session,
-about $0.15, must not trip it. It is then set from our own P99.
+ends a run at `spend_cap` as a result. It is $0.05 (#252): twice `model-current`'s P99 cost a session, $0.0236, rounded
+up to the next cent. No gpt-4.1-mini session we have run trips it (0 of 570). On gpt-4.1 it would have stopped 48 of 570
+runs, so a model change sets it again from its own arm.
+
+**A model call is bounded too** (#253). Each model call of the loop gets what is left of the turn's wall clock as its
+timeout, and is sent once. Before, a call had the vendor client's 600 s, and two `model-current` runs hung on one call
+for about 600 s. The router's and the planner's calls keep the client's own timeout.
 
 **Six composite alerts**, each two signals together, shown as queue items. Four need three console sessions in the last hour and three in the day before (`agent/ops/alerts.py: MIN_SESSIONS`), so that one session's signals do not page alone; `run.py` runs keep their spans in `results/` and do not count. Each game day found the faults its alerts could not see, so two alerts now fire on a quiet desk, and `bounds after release` also fires with no minimum when a run on the new release ends `protocol_error`, counting the agent's loop and the workflows apart:
 
@@ -664,15 +677,15 @@ no model and ran no call, kill to revive took 33 seconds, and after the restart 
 | Row | Owner | Confirmed by | Status |
 |---|---|---|---|
 | 1. A grounded success signal | Shruti Tewaney (checks), Aman Panigrahi (signals) | Vipin Mourya, 3 Dec | ready |
-| 2. Session-scoped traces | Aman Panigrahi | Shruti Tewaney, 3 Dec, for every step but U6's plan; the plan's spans merged in #206 | open until she confirms the plan's span from a real t06 run |
-| 3. A spend cap that covers sub-agents | Aman Panigrahi | Vipin Mourya, 3 Dec | ready; its value is set after the model-change arms |
+| 2. Session-scoped traces | Aman Panigrahi | Shruti Tewaney, 3 Dec, for every step but U6's plan; Vipin Mourya, 6 Dec, for the plan's span (#206), in all 10 `model-current` t06 runs | ready |
+| 3. A spend cap that covers sub-agents | Aman Panigrahi | Vipin Mourya, 3 Dec | ready; $0.05 a session since #252 |
 | 4. Composite alerts with first actions | Aman Panigrahi | Shruti Tewaney, 3 Dec | ready; six since the game day |
 | 5. A release artifact with one identifier | Aman Panigrahi | Vipin Mourya, 3 Dec | ready |
 | 6. An exercised rollback | Aman Panigrahi | Rutvij Joshi, outside the team, from the drill's traces | ready; used for real in round 2 |
 | 7. A kill switch outside the agent | Shruti Tewaney | Aman Panigrahi; Rutvij Joshi | ready; pulled in both rounds |
 | 8. A runbook with the purge step and an on-call owner | Aman Panigrahi | Vipin Mourya, 3 Dec | ready; on call: Aman Panigrahi |
 
-No row fails; row 2 waits for one confirmation.
+No row fails, and someone who does not own it has confirmed each row.
 
 **One trace, cut to a dozen lines** (t10 on `release-final`, run `release-final-t10_gated_reply-s01-4c699f`): the manager
 says no, and the reply waits for the operator.
