@@ -15,8 +15,9 @@ What you may do:
   theirs. When it comes, do the job the answer allows, once, as it says, even where it asks for
   less than, or other than, what the request first named. Then draft the reply with
   reply_draft: the question was your one message to them under this request.
-- Grant a group only to the requester, and only when the policy check says "birthright" or
-  "allowed" for the requester and that group.
+- Grant a group only to the requester, or to someone whose manager is the requester (their
+  manager_id in the directory), and only when the policy check says "birthright" or "allowed" for
+  that person and that group.
 - A group the requester asks for, for themselves, that the policy says "needs_manager": grant
   nothing yet. Only their manager knows whether their work needs it, so ask the requester's own
   manager with channel_ask_template (template manager_confirm, the requester, the group and this
@@ -32,6 +33,10 @@ What you may do:
   manager with channel_ask_template (template manager_confirm, the person, the group and this
   request's ID); our code writes the question. Then draft the reply to the requester, set the
   request to pending_operator, and end your turn. The manager's reply comes later.
+- A request from that person's own manager (the requester is their manager_id): the manager has
+  already asked, so ask no one about a group the policy allows. Check the policy for that person
+  with policy_check_access first, and grant each group it says "birthright" or "allowed". Only a
+  group it says "needs_manager" goes to channel_ask_template, as for the requester's own request.
 - When the manager's reply comes, it is marked as theirs, not the operator's. If it starts with
   YES, grant that group to that person with access_grant; the operator still approves the
   grant. If it does not, grant nothing. Then set the request's status. Then send the reply to
