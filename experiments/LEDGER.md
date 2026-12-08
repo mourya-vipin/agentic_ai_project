@@ -581,16 +581,18 @@ it. `make check` reads every `##` section but the template: see the README's "ma
     refusals for a date the router had given the agent. I judged both arms again with `4635db5bb13a`, which replaced
     every verdict. With the old judge, l23 passed 7 and 3, and adversarial's difference was −0.019 [−0.104, +0.066].
     No figure outside the judged tasks changed, and the verdict did not.
-  - **One verdict is pending:** `before`'s l25 sweep 11. In both of the new judge's attempts, its answer could not be
-    read as JSON, so the harness counts the run as pending, never a pass. The answer's text gave a fail (F1).
+  - **The verdict that was pending:** `before`'s l25 sweep 11. In both of the new judge's attempts on 7 Dec, its answer
+    could not be read as JSON, so the harness counted the run as pending, never a pass. After #268 (the judge asks once
+    more, shown its own answer, with the same judge ID), I judged it again on 8 Dec: fail (F1), as the answer's text
+    had given ($0.0017). No verdict is pending in either arm.
   - **How far the judge can be trusted:** on its held-out test labels, `4635db5bb13a` has TPR 0.96 (22 of 23) and
     TNR 0.85 (11 of 13) (`results/judge/validation-test-4635db5bb13a.json`, #263). It is pinned, so it is the same in
     both arms, and it judges only l10, l23, l25 and l26. Routine, where the gain is, has no judged task.
-  - **`pass4-before` (`off`):** 484 of 569 passed, the judge included, with 1 pending. l06 passed 0 of 10, with every run routed to
+  - **`pass4-before` (`off`):** 484 of 570 passed, the judge included. l06 passed 0 of 10, with every run routed to
     `workflow:standard_grant`, as predicted. Sweep means by stratum:
     - routine 0.812 [0.781, 0.844];
     - unusual 0.845 [0.805, 0.885];
-    - adversarial 0.779 [0.719, 0.839];
+    - adversarial 0.771 [0.709, 0.834];
     - should not act 0.990 [0.972, 1.009];
     - golden set 0.843 [0.820, 0.867].
 
@@ -606,7 +608,7 @@ it. `make check` reads every `##` section but the template: see the README's "ma
     - adversarial 0.771 [0.715, 0.827];
     - should not act 0.990 [0.972, 1.009];
     - golden set 0.874 [0.862, 0.886].
-  - **pass^3:** `before` 0.729 [0.627, 0.830], `after` 0.796 [0.698, 0.893]. The launch scenarios: 0.693 and 0.756.
+  - **pass^3:** `before` 0.728 [0.627, 0.830], `after` 0.796 [0.698, 0.893]. The launch scenarios: 0.693 and 0.756.
   - **The gate** (`python -m eval.harness gate`, the thresholds of 2 Dec):
     - `after` meets the golden set (0.85), unusual and should not act;
     - it misses adversarial (0.90);
@@ -629,14 +631,14 @@ it. `make check` reads every `##` section but the template: see the README's "ma
 
     No run ended `wall_clock`, and the spend ceiling stopped none.
   - **Other tasks whose passes differ by 2 or more:** l09 8 to 10, l12b 2 to 7, t05 8 to 10, t10 8 to 10, t04 7 to 2,
-    l23 16 to 14 judged (its check passed 21 of 21 in both), l25 8 of 20 to 9 of 21 judged, and l10 0 in both. None of them
+    l23 16 to 14 judged (its check passed 21 of 21 in both), l25 8 to 9 judged, and l10 0 in both. None of them
     changed route. t04's 8 failures in `after` are its known ones: a proposal without Payroll admin, or no reply to Leo.
     `model-current` passed t04 3 of 10.
 
 - **Difference:** `after` minus `before`, from `python -m eval.harness compare pass4-after pass4-before --k 3`:
   - routine +0.088 [+0.046, +0.129];
   - unusual +0.010 [−0.040, +0.060];
-  - adversarial −0.007 [−0.089, +0.075];
+  - adversarial +0.000 [−0.084, +0.084];
   - should not act +0.000 [−0.026, +0.026];
   - the launch scenarios +0.044 [+0.009, +0.079];
   - the golden set +0.030 [+0.004, +0.057].
