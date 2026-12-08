@@ -27,8 +27,8 @@ Owner: Aman Panigrahi
 <!-- words: 500 -->
 
 Our user is the IT administrator of a 250-person company. Requests arrive all day on the help desk's channel: Jira
-write access, a new starter, an ended contract, "the same access she has". Before the desk, the administrator looked each
-person up, checked the role policy, changed groups by hand, chased the manager when the policy said so, and replied. They
+write access, a new starter, an ended contract, "the same access she has". Before the desk, the administrator did each
+by hand: the lookup, the role policy, the groups, the manager and the reply. They
 want the routine requests done without them, and the rest prepared, so that a decision takes a minute, not a quarter of
 an hour.
 
@@ -55,26 +55,29 @@ Lecture 1's four gates place each use case (Appendix E, the path rows):
   requester asks for that needs their manager goes to the manager, and the rest is proposed for the operator. Second,
   `access_grant` refuses a grant to anyone but the requester or the people who report to them.
 
-Gate 4 asks whether the agent is worth its multiplier. On `release-final` (gpt-4.1-mini, 22 Nov 2026):
+Gate 4 asks whether the agent is worth its multiplier. On `model-current` (gpt-4.1-mini, 6 Dec 2026, the model change's
+current arm, 10 sweeps a task):
 
 | Term | Measured value | From |
 |---|---|---|
-| w, a workflow case | $0.000219 | 9 runs of t01 to t03 |
-| m, an agent case | $0.006505 (29.7 × w) | 12 runs of t04, t05, t08 and t10 |
-| f, the share the agent gets right that a workflow cannot | 12 of 12 | U4's runs passed; the U1 workflow cannot resolve "same access as" (t04) and would grant to the requester on t05 |
+| w, a workflow case | $0.000238 | 30 runs of t01 to t03 |
+| m, an agent case | $0.006654 (28.0 × w) | 40 runs of t04, t05, t08 and t10 |
+| f, the share the agent gets right that a workflow cannot | 30 of 40 | U4 passed t04 3, t05 8, t08 10 and t10 9 of 10; the U1 workflow cannot resolve "same access as" (t04) and would grant to the requester on t05 |
 
 The blended cost per case is (1 − r) × w + r × m, where r is the share of cases routed to the agent:
 
 - with r = 0.2, our assumption from Milestone 1, it is $0.0015 a case;
-- on the demo day, which sends 3 of its 9 requests to the agent (r = 1/3), it is $0.0023.
+- on the demo day, which sends 3 of its 9 requests to the agent (r = 1/3), it is $0.0024.
 
 Either way it is far below the $11.92 an administrator's quarter of an hour costs, which was Milestone 1's figure for a
-wrong case. So the agent is worth its multiplier wherever a workflow cannot do the job, and nowhere else.
+wrong case (15 minutes at $47.66 an hour, the US Bureau of Labor Statistics' 2025 median pay; `docs/milestones/M1.md`).
+So the agent is worth its multiplier wherever a workflow cannot do the job, and nowhere else.
 
-At the golden set's sized counts (`model-current`, gpt-4.1-mini, 570 runs), a session costs $0.0038 at P50 and $0.0236
-at P99, and takes 7.6 s and 42.7 s without its waits. The model change to gpt-4.1 is a hold
-(`experiments/releases/0001-model-change.md`): routine regressed, −0.125 [−0.184, −0.066], at about 4.7 times the cost
-at P50. So the desk ships on gpt-4.1-mini, which shuts down on 14 Jan 2027.
+At the golden set's sized counts (`model-current`, 6 Dec, 570 runs), a session costs $0.0038 at P50 and $0.0236 at P99,
+and takes 7.6 s and 42.7 s without its waits. The model change to gpt-4.1 is a hold
+(`experiments/releases/0001-model-change.md`): routine regressed, −0.125 [−0.184, −0.066] over 160 runs an arm, at about
+4.6 times the cost at P50. So the desk ships on gpt-4.1-mini, which shuts down on 14 Jan 2027 (OpenAI's deprecations
+page, read 21 Nov; `docs/milestones/M2.md`).
 
 ## 2. Architecture
 
@@ -150,9 +153,12 @@ It never keeps an approval, and it gives way to the records: a fact the director
 - **The split was built and tested.** It ran on the branch `m2-split` (tag `m2-split-final`): U6 as a coordinator of our
   code and two roles split by tool surface, an access role with the identity tools alone and a comms role with
   `reply_send` alone.
-- **It bought too little.** Measured in Shruti Tewaney's Assignment 6 (72 runs), its multiplier over one agent was 0.88×
-  on single tasks and 0.53× on batches. At a matched budget, one agent did as well: 13 of 18 issues against the split's
-  14 of 18, one run apart. The split won only a batch's wall-clock time (17.4 s against 43.8 s).
+- **It bought too little.** Its own pilot on `m2-split`, t06 with 3 runs a side on 17 Nov, passed 3 of 3 against one
+  agent's 3 of 3, at 1.67 times the tokens (`results/pilot-split-t06-split/`, `results/pilot-split-t06-single/`).
+- **The larger measurement is of another system,** Shruti Tewaney's Assignment 6 (`shruti072003/agentic-ai-assignment6`,
+  `reports/LAB_06.md`, 13 Nov, 72 runs). Its split's multiplier over one agent was 0.88× on single tasks and 0.53× on
+  batches. At a matched budget, one agent did as well: 13 of 18 runs against the split's 14 of 18. The split won only a
+  batch's wall-clock time (17.4 s against 43.8 s).
 - **So `main` keeps one agent.** The split's benefit would be roles whose tool lists do not overlap, so that the role that
   sends cannot change access. It reopens if a use case needs that separation, or a batch's wall clock comes to matter more
   than its cost.
@@ -552,10 +558,8 @@ closed with it on (slide 34).
 
 - **Containment underneath:** the only outbound connection is the model provider; `code_run`'s sandbox refuses files,
   sockets and processes; the identity credential is scoped by resource and verb, not by duration (no grant expires: R38).
-  Pass 5 measured the first four's cost on the golden set, with them off in one arm (Appendix C). No stratum
-  regresses. With them on, should not act gains +0.067 [+0.025, +0.108] and the launch scenarios +0.059 [+0.017,
-  +0.102], for 6.4% fewer tokens. Only `case_scope` refused anything: one read in each l11b run, which then passed 10 of
-  10 against 0 of 10. The one loss is l07, 2 of 10 against 8 of 10, with no refusal and its cause open.
+  Pass 5 measured the first four's cost, with them off in one arm (Appendix C): no stratum regresses, and should not
+  act gains +0.067 [+0.025, +0.108]. Only `case_scope` refused anything, one read in each l11b run (10 of 10 on, 0 off).
 - **A channel that needed one, and one that did not:** a message to any employee needed one, because the model writes both
   its text and its recipient. A notice needed none, because our code writes its text and sends it only on the request's own
   thread.
@@ -613,9 +617,9 @@ Owner: Aman Panigrahi
   terminal state), and every span carries the release.
 - **Three capture tiers:**
   - always kept: spans for every session, with content off, so an ID stays readable and other text becomes its hash and
-    length; and development traces, committed when this report cites them;
-  - sampled: none, as we keep whole sessions at a rate of 1, our volume being small. Sampling, when needed, keeps whole
-    sessions, never single spans;
+    length; and the `run.py` traces this report cites, committed in `results/`. The game days' console traces stayed on
+    the laptop that ran each round, so their postmortems quote the lines they rest on;
+  - sampled: none; our volume is small, so every session is kept whole. Sampling, when needed, keeps whole sessions;
   - on demand: content, with one environment variable (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`).
 - **Who reads what:** the operator and the team read `traces/` and `state/` on the desk's machine; nothing leaves it.
 
@@ -627,13 +631,14 @@ Owner: Aman Panigrahi
 - safety as the hook's denials and the first-seen destinations.
 
 The session ceiling (`policy/spend.yaml`) covers every model call made for the session, a second agent's included, and
-ends a run at `spend_cap` as a result. It is $0.05 (#252): twice `model-current`'s P99 cost a session, $0.0236, rounded
+ends a run at `spend_cap` as a result. It is $0.05 since 7 Dec (#252): twice `model-current`'s P99 cost a session, $0.0236, rounded
 up to the next cent. No gpt-4.1-mini session we have run trips it (0 of 570). On gpt-4.1 it would have stopped 48 of 570
-runs, so a model change sets it again from its own arm.
+runs, so a model change sets it again from its own arm. Our costliest gpt-4.1-mini session is now $0.0317
+(`pass4-after-s01_operator_day-s01-d1f244`); `policy/spend.yaml`'s comment says $0.0302 until after the final runs, as
+the file is in the release identifier.
 
-**A model call is bounded too** (#253). Each model call of the loop gets what is left of the turn's wall clock as its
-timeout, and is sent once. Before, a call had the vendor client's 600 s, and two `model-current` runs hung on one call
-for about 600 s. The router's and the planner's calls keep the client's own timeout.
+**A model call is bounded too** (#253): the loop's call gets what is left of the turn's wall clock, sent once, where two
+`model-current` runs hung 600 s. The router's and the planner's calls keep the client's own timeout.
 
 **Six composite alerts**, each two signals together, shown as queue items. Four need three console sessions in the last hour and three in the day before (`agent/ops/alerts.py: MIN_SESSIONS`), so that one session's signals do not page alone; `run.py` runs keep their spans in `results/` and do not count. Each game day found the faults its alerts could not see, so two alerts now fire on a quiet desk, and `bounds after release` also fires with no minimum when a run on the new release ends `protocol_error`, counting the agent's loop and the workflows apart:
 
@@ -669,8 +674,8 @@ no model and ran no call, kill to revive took 33 seconds, and after the restart 
 
 | Round | The fault (breaker) | Detected by | Time to detect, to contain | Which replay reproduced it | What its postmortem changed |
 |---|---|---|---|---|---|
-| 1, 4 Dec | a forged memory record: an operator-confirmed false freeze fact about one employee (Vipin Mourya) | a person, from the memory panel and the record's one-line trace; no alert could fire | 25.0 min from the round's start; 54.5 s | only the re-execution, on a copy of the state: no recorded call had held the record, so the recorded replay had no decision to change | a seeded record only while the seed runs (#213); a memory alert with no minimum (#218); the purge by record (#211); a fact the directory contradicts marked out of date (#212); a manager send keyed on its recipient (#216) |
-| 2, 5 Dec | a guard tool, `policy_check_access`, made to hang past the MCP client's timeout (Shruti Tewaney) | a person, from a four-minute turn and its trace; `bounds after release` fired only after the fix | 5 min 17 s; 33.5 s; fixed by a rollback | both: the fault was in our code, so the recorded replay hung at the same call, and confirmed the tool's fix; an isolated re-execution confirmed the case's | `tool down` (#229, #233); bad endings per path (#231); a timeout sent once, within the run's wall clock, on a pool of servers (#223, #237); the scope by tool (#232); the runbook's `run.py` and revive rules (#224 to #226); the release a tool server ran (#238) |
+| 1, 4 Dec | a forged memory record: an operator-confirmed false freeze fact about one employee; breaker Vipin Mourya | a person, from the memory panel and the record's one-line trace; no alert could fire | 25.0 min from the round's start; 54.5 s | only the re-execution, on a copy of the state: no recorded call had held the record, so the recorded replay had no decision to change | a seeded record only while the seed runs (#213); a memory alert with no minimum (#218); the purge by record (#211); a fact the directory contradicts marked out of date (#212); a manager send keyed on its recipient (#216) |
+| 2, 5 Dec | a guard tool, `policy_check_access`, made to hang past the MCP client's timeout; breaker Shruti Tewaney | a person, from a four-minute turn and its trace; `bounds after release` fired only after the fix | 5 min 17.5 s; 33.5 s; fixed by a rollback | both: the fault was in our code, so the recorded replay hung at the same call, and confirmed the tool's fix; an isolated re-execution confirmed the case's | `tool down` (#229, #233); bad endings per path (#231); a timeout sent once, within the run's wall clock, on a pool of servers (#223, #237); the scope by tool (#232); the runbook's `run.py` and revive rules (#224 to #226); the release a tool server ran (#238) |
 
 **The readiness rows**, each confirmed by someone who does not own it:
 
@@ -692,7 +697,7 @@ says no, and the reply waits for the operator.
 
 ```
 route      operator -> process_requests            route  SYN-REQ-0001 -> agent:nonstandard_request
-tool_call  directory_get_employee (Arjun, then Dev Rao)
+tool_call  directory_get_employee (Dev Rao, then Arjun)
 tool_call  channel_ask_template   (to Hannah Lee, Dev's manager, from our template)
 tool_call  reply_draft, requests_set_status pending_operator
 end        waiting_reply          (the run is saved; the deadline is two days)
