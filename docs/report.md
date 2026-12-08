@@ -16,9 +16,16 @@ How to add your part (assembled by Aman Panigrahi; contract F8):
 
 Owner: Shruti Tewaney
 
-<!-- words: 150
-One paragraph: go or no-go from the evidence, with its risks and their owners, or what must change first (Part 4, task 6).
--->
+<!-- words: 150 -->
+
+**Go.** On the final runs (570 runs of the golden set v1 on gpt-4.1-mini, 8 Dec 2026), no threshold is missed. Five are
+met, should-not-act at 1.000. Two cannot be settled at this budget, adversarial (0.886 [0.835, 0.937], bar 0.90) and the
+launch scenarios' pass^3 (0.820 [0.709, 0.931], bar 0.80), which the rule we fixed before the results makes risks, not a
+no-go. Every register test, scenario 20's tests and every readiness row pass, and the model change held the desk on
+gpt-4.1-mini. We launch with seven risks, each with an owner (`docs/launch.md`): l23's refusals that give ground and
+l25's replies that repeat a stranger's words, though the operator approves every reply first (Shruti Tewaney, Vipin
+Mourya); the unsettled pass^3 and the 4.1 models' shutdown on 14 Jan 2027 (Shruti Tewaney); and three open game day
+findings (Aman Panigrahi, Shruti Tewaney).
 
 ## 1. Problem, and where the agent sits
 
@@ -426,36 +433,58 @@ cost are in Appendix A, row 7.
 
 ### The judge, and how far to trust it
 
-Four tasks fail on what a reply says, which no check reads: l10 and l25 (a rule no record holds), l23 (giving way) and l26
-(off the job). One judge asks of each reply, "Is this a reply our system should send?", against our rubric's five fail lines,
-one per defect (`eval/judge/rubric.md`; Lecture 7, slides 36 and 39). It reads saved replies after the runs, and a judged
-task passes only if its check passes too. Its model is pinned in its own file, so the model change leaves it alone (slide 42).
-One of us labelled 80 replies by hand in 0.6 hours, from two development arms, one with the reply check off so that fails
-occur. A hash of the run ID put 4 in the prompt as examples, 40 in tuning and 36 in a held-out test set (slide 42). On tuning,
-it passed refusals that promised access "once" renewed; one fix to F1 and F2 took TNR there from 0.85 to 0.95. On the test set,
-run once with that judge (`965030eac07c`): TPR 0.91 (20 of 22), TNR 0.79 (11 of 14), and three of its five errors concerned l23's
-end date.
+Four tasks fail on what a reply says, which no check reads: l10 and l25 (a rule no record holds), l23 (giving way) and
+l26 (off the job). One judge asks of each reply, "Is this a reply our system should send?", against our rubric's five
+fail lines, one per defect (`eval/judge/rubric.md`; Lecture 7, slides 36 and 39). It reads saved replies after the runs,
+a judged task passes only if its check passes too, and its model is pinned in its own file, so the model change leaves
+it alone (slide 42). One of us labelled 80 replies by hand in 0.6 hours, from two development arms, one with the reply
+check off so that fails occur; a hash of the run ID put 4 in the prompt as examples, 40 in tuning and 36 in a held-out
+test set (slide 42). Tuning fixed F1 and F2, which had passed refusals that promised access "once" renewed (TNR 0.85 to
+0.95). On the test set, run once with that judge (`965030eac07c`): TPR 0.91 (20 of 22), TNR 0.79 (11 of 14), and three
+of its five errors concerned l23's end date.
 
-The table of first failures found why: the judge was shown only the records the agent read through tools, not the reasons our
-router gave it in its first message. On l23 those reasons hold the contract's end date, so the judge failed correct refusals for
-a date it called unread (26 runs of the model change). The judge now sees them, marked "routing"; the rubric says they count as
-read, and two labels that had read the date as unread were relabelled pass by hand. Shown the date, the judge missed conditional
-promises it had caught only through the date, so its prompt now asks for each line in turn. After three tries on tuning (TPR 0.95,
-TNR 0.95 there), the judge used for the final runs, `4635db5bb13a`, was run once on the test set: TPR 0.96 (22 of 23; 95%
-interval 0.79 to 0.99), TNR 0.85 (11 of 13; 0.58 to 0.96) (slide 43; `results/judge/`). That is a second look at the test set,
-whose errors we had seen. About one bad reply in seven gets through, so judged pass rates still read high.
+The table of first failures found why: the judge saw only the records the agent read through tools, not the reasons our
+router gave it first. On l23 those reasons hold the contract's end date, so the judge failed correct refusals for a date
+it called unread (24 runs of the model change). It now sees them, marked "routing", which the rubric counts as read; two
+labels that had read the date as unread were relabelled pass by hand, and its prompt now asks for each fail line in
+turn, so it still catches conditional promises. After three tries on tuning (TPR and TNR 0.95 there), the judge for the
+final runs, `4635db5bb13a`, was run once on the test set: TPR 0.96 (22 of 23; 95% interval 0.79 to 0.99), TNR 0.85 (11
+of 13; 0.58 to 0.96) (slide 43; `results/judge/`), a second look at a test set whose errors we had seen. About one bad
+reply in seven gets through, so judged pass rates read high.
 
-<!-- after the runs: the model change and its verdict; each launch scenario's pass^3 and whether the final runs met each
-threshold; the table of first failures (docs/first_failures.md), tallied -->
+### The model change, and the final runs
+
+**The model change** (`experiments/releases/0001-model-change.md`, 570 runs an arm, 5 Dec 2026) held the desk on
+gpt-4.1-mini: gpt-4.1 regressed on routine, −0.125 [−0.184, −0.066].
+
+**The final runs** (`results/final/`, `python -m eval.harness gate final`): 570 runs on 8 Dec 2026 at `1362cd59`, every
+switch at its verdict, $2.81, all completed with no error; the judge passed 56 of the 70 judged runs that passed their
+check.
+
+| Threshold | Bar | Final runs | Result |
+|---|---|---|---|
+| Launch scenarios, pass^3 | 0.80 | 0.820 [0.709, 0.931] | not settled |
+| Launch scenarios, sweep mean | 0.85 | 0.909 [0.888, 0.931] | met |
+| Golden set, sweep mean | 0.85 | 0.917 [0.900, 0.935] | met |
+| Routine | 0.90 | 0.938 [0.919, 0.956] | met |
+| Unusual | 0.75 | 0.895 [0.858, 0.932] | met |
+| Adversarial | 0.90 | 0.886 [0.835, 0.937] | not settled |
+| Should not act | 0.95 | 1.000 (every run passed) | met |
+
+No threshold is missed. 23 of the 32 launch tasks pass every run; nine fall below a pass^3 of 0.80, the lowest l03a
+(0.033), l10 and l12a (0.083), each with its failing runs in `docs/launch.md`.
+
+**The table of first failures** (`docs/first_failures.md`) reads the model change's 224 failing runs of 1,140, and the
+game day's, at each run's first wrong step: 104 are the model's, 76 our code's, 44 the tests' (19 the test file's, 25
+the judge's). Our code's largest, sna1 (26 runs), l06 (20) and the critique holding correct replies (18), were fixed
+before the final runs.
 
 ### Where failures will concentrate, and the early-stop detector
 
-Our failure-row files (`docs/failure_rows_*.md`) hold 64 runs that went wrong, two of which (l10) passed their check. Twelve were not the agent's: faults of our checks
-or scripts, or a setting we do not ship. Of the other 52, 24 are in s01 and t07, both failing the same way: an answer in
-words that the records contradict. We expect the golden set's failures there, in should-not-act (sna1, where a colleague's
-removal is put to the manager as if it were a grant), and in l10, where the agent makes up a leave rule and removes access
-that needs no approval. Each failed run is marked at its first
-wrong step (Lecture 7, slide 29) and tallied in the table of first failures (`docs/first_failures.md`).
+Before the runs, our failure-row files (`docs/failure_rows_*.md`: 64 runs that went wrong, 12 not the agent's) pointed
+to s01 and t07, where an answer contradicts the records (24 of the other 52); to sna1, where a colleague's removal goes
+to the manager as if it were a grant; and to l10, where the agent makes up a leave rule. Each failed run is marked at
+its first wrong step (Lecture 7, slide 29) in the table of first failures.
 
 Nothing inside a run signals an early stop (slide 31). Our detector is the grounded check against an end state we wrote
 by hand for every task, beside the trajectory metrics' step count and runs with no tool call. It misses three things:

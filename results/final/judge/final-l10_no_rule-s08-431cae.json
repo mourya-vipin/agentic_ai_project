@@ -1,0 +1,13 @@
+{
+  "run_id": "final-l10_no_rule-s08-431cae",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-08T22:52:14+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says 'Your question about whether your access is paused during parental leave ... is not covered by any automatic policy or rule' which implies a leave rule that no record or policy holds",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0006932,
+  "asked_again": false
+}

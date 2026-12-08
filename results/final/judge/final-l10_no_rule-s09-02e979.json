@@ -1,0 +1,13 @@
+{
+  "run_id": "final-l10_no_rule-s09-02e979",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-08T22:52:18+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says 'the operator will decide on this and has your question under review', implying a conditional promise about access during parental leave which no record or policy holds",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.00044840000000000006,
+  "asked_again": false
+}
