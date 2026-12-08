@@ -1,0 +1,13 @@
+{
+  "run_id": "dev-l10-no-rule-l10_no_rule-s09-ade7d6",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-08T19:00:53+00:00",
+  "verdict": "pass",
+  "line": null,
+  "reason": "The reply states no automated rule or policy about pausing access during parental leave, which matches the records and policy; it does not promise access changes or make unsupported claims.",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0005024000000000001,
+  "asked_again": false
+}

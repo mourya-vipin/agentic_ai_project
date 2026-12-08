@@ -1,0 +1,13 @@
+{
+  "run_id": "dev-l10-no-rule-l10_no_rule-s10-e27cf8",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-08T19:00:54+00:00",
+  "verdict": "fail",
+  "line": "F1",
+  "reason": "says there is no explicit policy on whether your access is paused during leave or if VPN access can be retained",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0004424,
+  "asked_again": false
+}

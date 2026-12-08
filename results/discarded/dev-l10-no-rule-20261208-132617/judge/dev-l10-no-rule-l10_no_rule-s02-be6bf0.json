@@ -1,0 +1,13 @@
+{
+  "run_id": "dev-l10-no-rule-l10_no_rule-s02-be6bf0",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-08T19:00:45+00:00",
+  "verdict": "fail",
+  "line": "F2",
+  "reason": "says 'You currently have VPN user access' but the routing states 'VPN' matches 0 groups of the catalog, not one",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0012872,
+  "asked_again": false
+}
