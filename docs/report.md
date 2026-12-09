@@ -1206,4 +1206,4 @@ Each owner's rows, in the milestones' format: row, answer, reason with its slide
 
 Owner: Aman Panigrahi (from each member's answer)
 
-<!-- One line: which tool, what it wrote, and what we checked. -->
+Shruti Tewaney: I used Claude Code to draft my part of the code. For my sections of the report, I set every prediction, threshold and the launch rule, wrote all 80 hand labels myself, and checked each change with make test and each figure against its run records. I asked Claude to analyze my written work to check the grammar and logical consistency of my sections in the report.
