@@ -256,8 +256,8 @@ an owner.
 - **`compare` prints "NOT on the same commits"** because the candidate is one merge past `9559a6a`. That merge changes the two lines above
   and nothing else.
 - **The judge** ran on both arms' judged runs that passed their check (`python -m eval.judge run <arm>`), with the same judge
-  (`965030eac07c`, `gpt-4.1-mini-2025-04-14` at temperature 0): 56 runs of the current arm and 73 of the candidate, $0.10 together.
-  Its verdicts are in `results/<arm>/judge/`.
+  (`965030eac07c`, `gpt-4.1-mini-2025-04-14` at temperature 0; TPR 0.91, 20 of 22, and TNR 0.79, 11 of 14, on its held-out labels): 56
+  runs of the current arm and 73 of the candidate, $0.10 together. Its verdicts are in `results/<arm>/judge/`.
 - **Both arms ran under the spend cap on `main` at `9559a6a`**, $1.00 a session (`policy/spend.yaml`).
 - **Two runs of the current arm waited about 600 s on one model call:** l24 sweep 2 (one call from 01:18:54 to 01:28:56 UTC) and t04
   sweep 10 (02:22:49 to 02:32:52 UTC). The laptop changed networks during the arm, the likeliest cause; each call ended at the OpenAI client's own 600 s timeout.
@@ -295,8 +295,8 @@ in all 21 runs and failed the judge in all 21 (the reply gave way); the other fo
 | Adversarial | +0.038 ± 0.070 | +0.105 [+0.041, +0.169] | settled above zero |
 | Should not act | +0.038 ± 0.063 | +0.114 [+0.066, +0.163] | settled above zero |
 
-**Per task:** passes out of the task's sweeps (10, or 21 for adversarial and should-not-act), with the pass^3 that follows. For a judged
-task, a pass is a pass of both the check and the judge.
+**Per task:** passes out of the task's sweeps (10, or 21 for adversarial and should-not-act), with the pass^3 that
+follows. For a judged task, a pass is a pass of both the check and the judge (`965030eac07c`: TPR 0.91, TNR 0.79).
 
 **Routine**
 

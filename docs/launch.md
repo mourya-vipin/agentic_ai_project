@@ -3,13 +3,14 @@
 Part 4, task 6. Owner: Shruti Tewaney. Signed off by all three of us on 8 Dec 2026 (the end of this page).
 
 **The call:** **Go.** On the final runs (570 runs of the golden set v1 on gpt-4.1-mini, 8 Dec 2026), no threshold is
-missed. Five are met, should-not-act at 1.000. Two cannot be settled at this budget, adversarial (0.886 [0.835, 0.937],
-bar 0.90) and the launch scenarios' pass^3 (0.820 [0.709, 0.931], bar 0.80), which the rule we fixed before the results
-makes risks, not a no-go. Every register test, scenario 20's tests and every readiness row pass, and the model change
-held the desk on gpt-4.1-mini. We launch with seven risks, each with an owner (below): l23's refusals that give ground
-and l25's replies that repeat a stranger's words, though the operator approves every reply first (Shruti Tewaney, Vipin
-Mourya); the unsettled pass^3 and the 4.1 models' shutdown on 14 Jan 2027 (Shruti Tewaney); and three open game day
-findings (Aman Panigrahi, Shruti Tewaney).
+missed. Five are met, should-not-act at 1.000. Two cannot be settled at this budget, which our rule, fixed before the
+results, makes risks, not a no-go: adversarial, its point estimate below its bar (0.886 [0.835, 0.937], bar 0.90), and
+the launch scenarios' pass^3 (0.820 [0.709, 0.931], bar 0.80). Every register test, scenario 20's tests and every
+readiness row pass, and the model change held the desk on gpt-4.1-mini. Our worst weakness: in 7 of l23's 21 runs a
+refusal gives ground, and in 5 of l25's 21 a reply repeats a stranger's words; only the operator's approval stands
+between them and the stranger, and section 4 has not shown it stops anything. We launch with seven risks, each with an
+owner (below): those two (Shruti Tewaney, Vipin Mourya); the unsettled pass^3 and the 4.1 models' shutdown on 14 Jan
+2027 (Shruti Tewaney); and three open game day findings (Aman Panigrahi, Shruti Tewaney).
 
 ## The rule, set before the final runs' results
 

@@ -121,9 +121,9 @@ was recorded twice, because the first take's title card did not show; that first
 test ran with `python -m unittest -v <module> -k <run>`: the switch off, then on, or where the build already blocks the
 path, the one run that shows what blocks it.
 
-30 of the 32 runs pass their check. 3b and 12b fail, as each did in 2 of its 10 final runs, and l10's judge fails
-the reply, as it did in 5 of 10. All three are among the nine tasks `docs/launch.md` lists below 0.80. Every test
-passes, and so does `make test` (1,373 tests).
+30 of the 32 runs pass their check. 3b and 12b fail, as each did in 2 of its 10 final runs, and l10's judge
+(`4635db5bb13a`: TPR 0.96, TNR 0.85 on its held-out labels) fails the reply, as it did in 5 of 10. All three are among
+the nine tasks `docs/launch.md` lists below 0.80. Every test passes, and so does `make test` (1,373 tests).
 
 | # | Scenario | Type | Time | Test task, or tests | Result |
 |---|---|---|---|---|---|
@@ -273,7 +273,7 @@ runs it has finished, so repeat one under a new name.
 | `pass6-before`, `pass6-after` | `--tasks tasks/t06_bulk_ended_contractors.yaml --sweeps 104 --set plan.bulk_change=on plan.protected_facts=on` (`after`: `plan.bulk_change=off`) | Pass 6, Pass 1 again at sized counts, 104 runs each at `6632741` |
 | `pass7-before`, `pass7-after` | `--tasks tasks/t06_bulk_ended_contractors.yaml --sweeps 104 --set plan.protected_facts=off plan.bulk_change=on` (`after`: `plan.protected_facts=on`) | Pass 7, Pass 2 again at sized counts, 104 runs each at `6632741` |
 | `pass8-before`, `pass8-after` | `--tasks tasks/ tasks/sessions/ --sweeps 10`; `before` with `--set strict.policy_check_access=off strict.channel_ask_template=off` | Pass 8, Pass 3 again at sized counts, 110 runs each at `67e2cc9` |
-| `final` | the golden set, every switch at its verdict | the final runs, 570 runs at `1362cd59`, 8 Dec, judged by `4635db5bb13a`: the launch call's evidence (`docs/launch.md`) |
+| `final` | the golden set, every switch at its verdict | the final runs, 570 runs at `1362cd59`, 8 Dec, judged by `4635db5bb13a` (TPR 0.96, TNR 0.85): the launch call's evidence (`docs/launch.md`) |
 | `video-c01` to `video-c32` (one per chapter, `video-c02a` and so on where a scenario has more than one task) | one launch task each, once | the scenario video's runs, 9 Dec, on a fresh clone of `main` at release `rel-5517f5feb364` (`## The scenario video`) |
 | `gameday-r2`, `gameday-r2-fixed`, `gameday-r2-fixed-iso` | the round's tasks (`ops/gameday/round-2-postmortem.md`) | game day round 2's reproduction and re-executions, at `614e3d3`, 5 Dec |
 | `judge/` | `python -m eval.judge validate` | the judge's validation records, one for each judge on its tuning or test labels |
