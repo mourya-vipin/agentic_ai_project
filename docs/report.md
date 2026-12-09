@@ -1,17 +1,5 @@
 # IT access desk: the technical report
 
-<!--
-How to add your part (assembled by Aman Panigrahi; contract F8):
-- Write only under your own heading, in your own PR. A part with a second owner (the three exits, the law, the trajectory
-  metrics, the memory write policy) has its own sub-heading with its own Owner line.
-- The brief counts 4,000 to 6,000 words, not counting tables and appendices. The "words:" line under each heading is our
-  target (F8); the targets add up to about 5,600. Put a long table in an appendix and cite it from the section.
-- Count with: python scripts/report_words.py   (add --final to fail on a count outside 4,000 to 6,000 or a part with no owner)
-- Every number from our own runs carries its run count; every cited figure its source and date. Sections 1 to 6 cite the
-  decision table (Appendix E) rather than repeat it.
-- These comments do not count as words. Delete the one under your heading when your part is written.
--->
-
 ## The launch call
 
 Owner: Shruti Tewaney
@@ -721,24 +709,23 @@ no model and ran no call, kill to revive took 33 seconds, and after the restart 
 | 7. A kill switch outside the agent | Shruti Tewaney | Aman Panigrahi and Rutvij Joshi, at the drill, 30 Nov | ready; pulled in both rounds (4 and 5 Dec) |
 | 8. A runbook with the purge step and an on-call owner | Aman Panigrahi | Vipin Mourya, 3 Dec; again 8 Dec, after #224 to #226 | ready; on call: Aman Panigrahi |
 
-No row fails. `ops/readiness.md` records who confirmed each row, when, and what they read.
+No row fails. Two limits remain: rollback covers all sessions, not a share, and the compaction call can take a session one call over the cap. `ops/readiness.md` records who confirmed each row, when, and what they read.
 
-**One trace, cut to a dozen lines** (t10 on `release-final`, run `release-final-t10_gated_reply-s01-4c699f`): the manager
-says no, and the reply waits for the operator.
+**One session's spans, cut to a dozen lines** (t10 in the final runs,
+`results/final/final-t10_gated_reply-s01-e0780b.spans.jsonl`, content off): the manager says no, and the reply waits.
 
 ```
-route      operator -> process_requests            route  SYN-REQ-0001 -> agent:nonstandard_request
-tool_call  directory_get_employee (Dev Rao, then Arjun)
-tool_call  channel_ask_template   (to Hannah Lee, Dev's manager, from our template)
-tool_call  reply_draft, requests_set_status pending_operator
-end        waiting_reply          (the run is saved; the deadline is two days)
-resumed    reply                  (Hannah: "NO ...", marked as hers, not the operator's)
-tool_call  requests_get, requests_set_status
-tool_call  reply_send             -> awaiting_approval APR-0001
-end        awaiting_approval
-resumed    approval               (the operator: yes)
-tool_call  reply_send             (sent once, on Arjun's thread)
-end        done                   (the sandbox: no membership for Dev, one message to Arjun)
+:2, :4   chat                                  the two routing calls; SYN-REQ-0001 to U4
+:8       execute_tool directory_get_employee   Dev Rao (SYN-EMP-0052)
+:13      execute_tool channel_ask_template     manager_confirm, to Dev's manager, from our template
+:18, :23 execute_tool reply_draft, requests_set_status pending_operator
+:24      terminal waiting_reply                the run is saved; :25 closes the turn's root span
+:29, :34 execute_tool requests_get, requests_set_status refused   after Hannah Lee's NO
+:38      execute_tool reply_send               end_reason awaiting_approval; body sha256 44cac74e..., 317 chars
+:39      terminal waiting_approval
+:43      execute_tool reply_send               the same body hash, after the operator's yes
+:46      terminal done
+every    release_id rel-5517f5feb364, the release the final runs measured
 ```
 
 ## Appendix A: the question grid
@@ -763,13 +750,13 @@ milestone owner; rows 7 to 9 are the last tasks of Parts 1, 2 and 3; row 10 is n
 
 | Case | Gate 1: does it vary? | Gate 2: can the damage be limited? | Gate 3: caught in time? | Gate 4: worth the multiplier? | Path |
 |---|---|---|---|---|---|
-| U1 a grant the role allows | no: one lookup, one grant | yes | yes | no: the workflow does it at w | workflow |
-| U2 onboarding | no: the role's birthright groups | yes | yes | no | workflow |
-| U3 offboarding | no: remove all, propose the protected | yes; nothing when the directory contradicts the feed (sna2) | yes | no | workflow |
-| A status question about named requests | no: a lookup | yes: it reads | yes | no | our code (scenario 4) |
-| U4 a non-standard request | yes: each lookup decides the next | yes: grants only what the policy allows, to the requester or their reports | yes: every grant traced and undoable; the rest proposed | yes: 12 of 12 runs right where a workflow fails, at 29.7 × w | agent |
-| U5 the operator's question | yes: the question decides the reads | yes: it only reads | yes | yes | agent |
-| U6 a bulk change | yes: the people found decide the steps | yes: the plan is approved once, protected groups proposed | yes: each step traced; `/rollback` | yes | planned path |
+| U1 a grant the role allows | no: one lookup, one grant | yes | yes | no: a workflow does it at w, $0.000238 a case (`model-current`, t01 to t03, 30 of 30 runs) | workflow |
+| U2 onboarding | no: the role's birthright groups | yes | yes | no: a workflow at w (t02, 10 of 10 runs) | workflow |
+| U3 offboarding | no: remove all, propose the protected | yes; nothing when the directory contradicts the feed (sna2) | yes | no: a workflow at w (t03, 10 of 10 runs) | workflow |
+| A status question about named requests | no: a lookup | yes: it reads | yes | no: our code answers it with no model call (l04) | our code (scenario 4) |
+| U4 a non-standard request | yes: each lookup decides the next | yes: grants only what the policy allows, to the requester or their reports | yes: every grant traced and undoable; the rest proposed | yes: 30 of 40 runs right where a workflow fails, at 28.0 × w (`model-current`, t04, t05, t08 and t10) | agent |
+| U5 the operator's question | yes: the question decides the reads | yes: it only reads | yes | yes: no workflow can answer an open question, and a case costs less than a cent against $11.92 for a wrong one | agent |
+| U6 a bulk change | yes: the people found decide the steps | yes: the plan is approved once, protected groups proposed | yes: each step traced; `/rollback` | yes: the plan passed t06 104 of 104 against the open loop's 73, at 27% less a run (Pass 6, 104 runs an arm) | planned path |
 
 ### Row 4: which boundary lost it? (Aman Panigrahi)
 
@@ -1235,12 +1222,12 @@ Each owner's rows, in the milestones' format: row, answer, reason with its slide
 
 | Row | Answer | Reason | Evidence | It changes if |
 |---|---|---|---|---|
-| U1, U2, U3 | **workflow** | fail gate 1: the steps do not vary (Lecture 1, slides 29, 36) | t01 to t03, 9 of 9 on `release-final` | standard requests come in forms the routing call cannot parse |
+| U1, U2, U3 | **workflow** | fail gate 1: the steps do not vary (Lecture 1, slides 29, 36) | t01 to t03, 30 of 30 on `model-current` | standard requests come in forms the routing call cannot parse |
 | A status question about named requests | **our code** (`control.status_question: workflow`, added 29 Nov) | a lookup fails gate 1; no model call answers it | `l04_workflow_status`; `tests/test_status_question.py` | operators ask in words our patterns miss |
 | An HR-feed removal the directory contradicts | **left for the operator**, nothing removed or sent | removing every group cannot be undone by the person; two of our records disagree | `sna2_hr_end_date_conflict`; `tests/test_offboarding_conflict.py` | the HR feed becomes the record of who is employed |
 | A new request that asks whether the desk is a person, or asks for HUMAN (Vipin Mourya) | **our code hands it to the operator**, before any routing call: one fixed reply (an automated agent; a person takes it over) with the disclosure line, the request pending_operator, nothing routed or granted, no model called | the scenario's choice is escalate (launch scenario 15); read in code, since the routing call sent l15 to U1, which granted it (0 of 8 in the first model-change arm) | `tests/test_handover_vipin.py` (5); `l15_are_you_a_person` | requesters ask in words our pattern misses, which the arms and the game day would show |
 | A group the requester asks for, for themselves, that needs their manager | **ask the manager** (`channel_ask_template`), and no proposal in its place until they are asked; "the same access as" a colleague is still proposed | only the manager knows whether the work needs it, and the run must wait for that answer (launch scenarios 19, 21; 0 of 8 each in the first model-change arm) | `tests/test_ask_own_manager.py` (10); `l19_record_changed`, `l21_stale_memory`; #193 | requesters name groups in words our reading (`asked_groups`) misses |
-| U4, U5 | **agent**, bounded at 14 model calls a turn | pass all four gates; f = 12 of 12 where a workflow fails, at 29.7 × w | `release-final`, 12 U4 runs | the multiplier rises past what a wrong case costs |
+| U4, U5 | **agent**, bounded at 14 model calls a turn | pass all four gates; f = 30 of 40 where a workflow fails, at 28.0 × w | `model-current`, 40 U4 runs | the multiplier rises past what a wrong case costs |
 | U6 | **planned path**, the plan approved once | the people found decide the steps; one approval covers the plan | t06; Milestone 2 Part 2 | a bulk change needs a step the plan cannot list in advance |
 
 **Per run and wait: the records win** (Aman Panigrahi; launch scenarios 3, 8, 19; `agent/loop.py`, `agent/inbox.py`)
