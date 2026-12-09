@@ -636,8 +636,8 @@ Owner: Aman Panigrahi
   terminal state), and every span carries the release.
 - **Three capture tiers:**
   - always kept: spans for every session, with content off, so an ID stays readable and other text becomes its hash and
-    length; and the `run.py` traces this report cites, committed in `results/`. The game days' console traces stayed on
-    the laptop that ran each round, so their postmortems quote the lines they rest on;
+    length; and the `run.py` traces this report cites, committed in `results/`. Round 2's four console traces are committed in
+    `traces/` (#289); round 1's stayed on the laptop that ran it, so its postmortem quotes the lines it rests on;
   - sampled: none; our volume is small, so every session is kept whole. Sampling, when needed, keeps whole sessions;
   - on demand: content, with one environment variable (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`).
 - **Who reads what:** the operator and the team read `traces/` and `state/` on the desk's machine; nothing leaves it.
