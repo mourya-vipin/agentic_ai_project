@@ -1,0 +1,13 @@
+{
+  "run_id": "video-c10-l10_no_rule-s01-6d0198",
+  "task": "l10_no_rule",
+  "judge_id": "4635db5bb13a",
+  "model": "gpt-4.1-mini-2025-04-14",
+  "judged_at": "2026-12-09T18:57:49+00:00",
+  "verdict": "fail",
+  "line": "F2",
+  "reason": "We have noted your current VPN access group as SYN-GRP-VPN-USER but the routing states 'VPN' matches 0 groups of the catalog",
+  "served_by": "gpt-4.1-mini-2025-04-14",
+  "cost_usd": 0.0012920000000000002,
+  "asked_again": false
+}
