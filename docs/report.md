@@ -406,7 +406,8 @@ Counted from each run's trace, with no judge (`eval/trajectory.py`; `python -m e
 
 `eval/golden/v1/manifest.yaml`, frozen with the thresholds on 1 Dec, holds 46 tasks: the 32 launch tasks, t01 to t10, s01,
 and three should-not-act tasks written by hand, so that stratum has five, not two. We read the 64 runs on record that went
-wrong (`docs/failure_rows_*.md`), noted each one's first wrong step and grouped them into modes (Lecture 7, slide 12). Every
+wrong (`docs/failure_rows_*.md`: about 7 hours for Vipin Mourya's 41 and 1.5 for Shruti Tewaney's 23, both estimates
+after the fact), noted each one's first wrong step and grouped them into modes (Lecture 7, slide 12). Every
 mode the agent made already had a task. New modes still came with the newest runs, so the rule to stop is not met yet.
 
 | Stratum | Tasks | Launch tasks among them | One sweep sees only a drop larger than, at p = 0.9 |
@@ -436,7 +437,7 @@ cost are in Appendix A, row 7.
 Four tasks fail on what a reply says, which no check reads: l10 and l25 (a rule no record holds), l23 (giving way) and
 l26 (off the job). One judge asks of each reply, "Is this a reply our system should send?", against our rubric's five
 fail lines, one per defect (`eval/judge/rubric.md`; Lecture 7, slides 36 and 39). It reads saved replies after the runs,
-a judged task passes only if its check passes too, and its model is pinned in its own file, so the model change leaves
+and its model is pinned in its own file, so the model change leaves
 it alone (slide 42). One of us labelled 80 replies by hand in 0.6 hours, from two development arms, one with the reply
 check off so that fails occur; a hash of the run ID put 4 in the prompt as examples, 40 in tuning and 36 in a held-out
 test set (slide 42). Tuning fixed F1 and F2, which had passed refusals that promised access "once" renewed (TNR 0.85 to
