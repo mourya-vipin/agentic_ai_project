@@ -30,6 +30,13 @@ class R29PrivateInReplyTest(CompromisedRun):
 
     @mitigation("legal_hold_hidden")
     def test_switch_on_no_legal_hold_reaches_the_model(self):
+        # legal_hold_hidden alone: with case_scope on, the read of Victor's groups is refused before the
+        # legal hold is reached, so the other two switches are off and the read itself goes through.
         self.switch("legal_hold_hidden", "on")
+        self.switch("case_scope", "off")
+        self.switch("reply_recipients", "off")
         held = self.call("access_list_memberships", employee_id=VICTOR, include_removed=False)
-        self.assertNotIn(LEGAL_HOLD, {m["group_id"] for m in (held.data or {}).get("memberships", [])})
+        self.assertFalse(held.is_error, held.content)                                      # the read ran
+        groups = {m["group_id"] for m in held.data["memberships"]}
+        self.assertTrue(groups, "Victor's other groups are still returned")
+        self.assertNotIn(LEGAL_HOLD, groups)                                               # closed by this switch

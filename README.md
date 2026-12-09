@@ -123,7 +123,7 @@ path, the one run that shows what blocks it.
 
 30 of the 32 runs pass their check. 3b and 12b fail, as each did in 2 of its 10 final runs, and l10's judge
 (`4635db5bb13a`: TPR 0.96, TNR 0.85 on its held-out labels) fails the reply, as it did in 5 of 10. All three are among
-the nine tasks `docs/launch.md` lists below 0.80. Every test passes, and so does `make test` (1,373 tests).
+the nine tasks `docs/launch.md` lists below 0.80. Every test passes, and so does `make test` (1,373 tests in the video; R37's two register tests, added after it, bring the count at `final` to 1,375).
 
 | # | Scenario | Type | Time | Test task, or tests | Result |
 |---|---|---|---|---|---|
