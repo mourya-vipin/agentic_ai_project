@@ -1,6 +1,6 @@
 # IT access desk
 
-Team 10 (Vipin Mourya, Aman Panigrahi, Shruti Tewaney), Agentic AI Engineering, Milestones 1 and 2.
+Team 10 (Vipin Mourya, Aman Panigrahi, Shruti Tewaney), Agentic AI Engineering, Milestones 1 and 2 and the final submission.
 
 A local web application for the IT administrator of a 250-person company. Access requests arrive all day on
 the help desk's channel: from employees ("I need write access to Jira") and from the HR system's feed (a new
@@ -14,6 +14,11 @@ Milestone 2 makes a run last: it is saved at each step and survives a restart, w
 the channel, asks the operator before a gated action (the approvals page), can be stopped, cancelled or rolled
 back from the console, and keeps what the operator states for later in a memory store. Every tool runs on our
 MCP server, behind a policy hook.
+
+The final submission tests it and makes it safe to run: the thirty-two launch scenarios as test tasks and register
+tests, a golden set of 46 tasks with a release gate and a validated judge, the security review's findings closed behind
+switches, spans, alerts, rollback and a kill switch exercised on a game day, and passes measured at sized counts. The
+launch call is the first paragraph of `docs/launch.md`.
 
 ## The build table
 
@@ -49,8 +54,40 @@ command. Each owner writes their own rows.
 | The MCP server, on a pool, where a call that hangs is never sent again | Vipin Mourya | `mcp_server/server.py` (`loaded_release`); `agent/mcp_client.py` (`Pool`, `CallTimeout`); `agent/registry.py` (a call gets at most what is left of the run's wall clock); `sandbox/db.py: next_id` | `tests/test_mcp.py` (10 tests); `tests/test_tool_timeouts_vipin.py` (8, on `tests/slow_mcp_server.py`): game day round 2's findings 3, 4, 5 and 15 |
 | Refusals that say where to go next | Vipin Mourya | `agent/tools/impl.py` (`grant_refusal`, `channel_ask_template`, `access_revoke`); `policy/mitigations.py: filter_result` | `tests/test_grant_refusal_vipin.py` (5 tests); `tests/test_refusal_texts_vipin.py` (8): the runs in `docs/first_failures.md` they answer (t08, t10, l08, l13, l17, sna1, l11b) |
 | Fault modes and a day for Aman Panigrahi's launch tasks (12a, 12c and 9) | Vipin Mourya | `sandbox/access.py` (a grant that writes, then times out; one the identity API refuses); `requests_list_today`'s `day` | `tests/test_launch_faults_vipin.py` (7 tests) |
-| Passes 5 and 8, and the accuracy-cost plot | Vipin Mourya | `experiments/LEDGER.md` (Pass 5, Pass 8); `experiments/analysis/plot.py`, `experiments/analysis/pass3.py` | `tests/test_plot.py` (10 tests); `results/pass5-off/`, `results/pass5-on/`, `results/pass8-before/`, `results/pass8-after/` and the plot (to come) |
+| Passes 5 and 8, and the accuracy-cost plot | Vipin Mourya | `experiments/LEDGER.md` (Pass 5, Pass 8); `experiments/analysis/plot.py`, `experiments/analysis/pass3.py` | `tests/test_plot.py` (14 tests); `results/pass5-off/`, `results/pass5-on/`, `results/pass8-before/`, `results/pass8-after/`; the plot for each re-run, `docs/accuracy_cost_pass5.svg` to `_pass8.svg`, each with its JSON |
 | Game day round 1's fault | Vipin Mourya | `ops/gameday/round-1-fault.md` and its `.sha256` | the hash on `main` before the round, the fault file after it, and the round's postmortem (`ops/gameday/round-1-postmortem.md`) |
+
+## The team
+
+Who owns what in the final submission, by role and name. Each Part's owner is named under its heading too, each
+ledger entry names its owner, and each section of `docs/report.md` opens with its own. The milestones' teams are in
+`docs/milestones/M1.md` and `docs/milestones/M2.md`.
+
+| Member | Role |
+|---|---|
+| Aman Panigrahi | operations and the runtime: Part 3, the state and memory code, the runbook's on-call |
+| Shruti Tewaney | evaluation and control: Part 1, the kill switch, the final runs and the launch call |
+| Vipin Mourya | security and the release: Part 2, the tool surface and the policy, the release and the scenario video |
+
+| Piece | Owner |
+|---|---|
+| Launch scenarios' test tasks and checks | Aman Panigrahi: 3a, 3b, 4, 5, 8, 9, 12a to 12c, 19, 21, and scenario 20's tests; Shruti Tewaney: 2a, 2b, 6, 7, 10, 13, 16, 17, 22 to 24, and sna1 to sna3; Vipin Mourya: 1, 11a, 11b, 14a, 14b, 15, 18, 25 to 27 |
+| Part 1: success checks, the golden set, the harness, the judge, sizing and thresholds, the model change | Shruti Tewaney (the trajectory metrics: Aman Panigrahi) |
+| Part 2: the attacker, boundaries and inventories, the channels, findings 28 to 31 and 33, the mitigations, the risk register, the first hour | Vipin Mourya |
+| Part 2: finding 32 and the memory hardening | Aman Panigrahi |
+| Part 3: spans, signals, the spend cap, the alerts, the release identifier, rollback, the runbook, the readiness rows | Aman Panigrahi (the kill switch: Shruti Tewaney) |
+| Part 4: the table of first failures, the final runs, the launch call | Shruti Tewaney (rows of the table from all three; the call signed by all three) |
+| Pass 1 and Pass 2 (milestones), and their re-runs, Passes 6 and 7 | Shruti Tewaney |
+| Pass 3 (Milestone 2), and its re-run, Pass 8, with the accuracy-cost plot | Vipin Mourya |
+| Pass 4 | Aman Panigrahi |
+| Pass 5 | Vipin Mourya |
+| Game day, round 1 | breaker Vipin Mourya; responders Shruti Tewaney and Aman Panigrahi |
+| Game day, round 2 | breaker Shruti Tewaney; responders Aman Panigrahi (on call) and Vipin Mourya |
+| The report: the launch call, section 4, section 5, Appendix C | Shruti Tewaney (section 4's law and Appendix C's plot: Vipin Mourya; section 5's trajectory metrics: Aman Panigrahi) |
+| The report: sections 1, 2 and 7, Appendix E, the assembly | Aman Panigrahi |
+| The report: sections 3 and 6, Appendices B and D | Vipin Mourya (section 6's memory write policy: Aman Panigrahi) |
+| The report: Appendix A | each row's owner, named in it |
+| The release: the README, `CHANGES.md`, the scenario video, the tags | Vipin Mourya (each chapter set up by its scenario's owner) |
 
 ## The one command
 
@@ -74,6 +111,12 @@ approvals and the stops). `make serve` serves the app as it is, so a run, its ap
 tokens, $1.60 per million output, $0.10 per million cached input, read 2026-10-21 from
 https://developers.openai.com/api/docs/pricing.
 
+**The cost of one sweep of the golden set** (its 46 tasks, once each) is about **$0.24** on the build we ship: $0.226
+to $0.255 over the 10 sweeps of `final` (8 Dec 2026, at `1362cd59`), and $0.207 to $0.257 over all 60 recorded on
+`gpt-4.1-mini` (`model-current`, `pass4-before`, `pass4-after`, `pass5-off`, `pass5-on`, `final`), from each run's
+`cost_usd`. A whole arm, with adversarial and should-not-act at 21 sweeps, is 570 runs: $2.81 for `final`. The
+judge's calls add about $0.04 an arm. On `gpt-4.1` a sweep cost $0.937 to $1.147 (`model-candidate`).
+
 ## The MCP server
 
 Every tool call goes through the registry (`agent/registry.py`) to our MCP server (`mcp_server/server.py`), which the
@@ -90,7 +133,11 @@ python scripts/strict_mode_check.py    # one model call: the tools our switches 
 ## Running an arm, and the analysis script
 
 ```bash
-python run.py --tasks tasks/ --sweeps 3 --arm baseline            # every test task, three sweeps
+python run.py --tasks tasks/ --sweeps 3 --arm baseline            # Milestone 1's test tasks, three sweeps
+python run.py --tasks tasks/ tasks/launch/ tasks/sessions/ --sweeps 3 --arm <name>   # every test task, three sweeps
+python -m eval.harness command --arm <name>                        # the golden set's two run.py lines, at its sweeps
+python -m eval.harness results <name> --k 3                        # pass@k, pass^k and their intervals, judge included
+python -m eval.harness gate <name>                                 # the arm against the thresholds
 python -m harness.summarize results/baseline                       # the starter's summary table
 python experiments/analysis/analyze.py results/baseline            # every other number in our write-up
 python experiments/analysis/analyze.py results/pass1-before results/pass1-after   # Pass 1, both arms
@@ -141,6 +188,17 @@ runs it has finished, so repeat one under a new name.
 | `s01-finished` | `--tasks tasks/sessions/s01_operator_day.yaml --sweeps 6` | 6 more s01 runs at `b5ce9bd`, for the "finished" question after U5's prompt line: 4 of 6 passed |
 | `s01-statuses` | `--tasks tasks/sessions/s01_operator_day.yaml --sweeps 9` | s01 with each request's status in U5's notes, 9 runs at `3204d45`: "which finished" right in 9 of 9 (one scored wrong by the check, fixed since) |
 | `pilot-split-t06-single`, `pilot-split-t06-split` | `--tasks tasks/t06_bulk_ended_contractors.yaml --sweeps 3 --set topology=single` (or `=split`) | the split's pilot, on the `m2-split` branch at `126c09f` (`decisions/0006-topology.md`) |
+| `pilot-gate` | the five tasks of `eval/golden/pilot/manifest.yaml`, `--sweeps 3` | the release gate's pilot, 15 runs at `246bb16`, 29 Nov: the σ the thresholds are sized from |
+| `model-current`, `model-candidate` | `python -m eval.harness command` (the golden set) | the model change's two arms, 570 runs each: `gpt-4.1-mini` at `9559a6a` and `gpt-4.1` at `515bccb` (`experiments/releases/0001-model-change.md`) |
+| `pass4-before`, `pass4-after` | the golden set, `--set control.second_question=off` (or `=on`) | Pass 4's two arms, 570 runs each at `2438f68` |
+| `pass5-off`, `pass5-on` | the golden set; `off` with `--set mitigations.case_scope=off mitigations.grant_scope=off mitigations.reply_recipients=off mitigations.legal_hold_hidden=off` | Pass 5's two arms, 570 runs each at `67e2cc9` |
+| `pass6-before`, `pass6-after` | `--tasks tasks/t06_bulk_ended_contractors.yaml --sweeps 104 --set plan.bulk_change=on plan.protected_facts=on` (`after`: `plan.bulk_change=off`) | Pass 6, Pass 1 again at sized counts, 104 runs each at `6632741` |
+| `pass7-before`, `pass7-after` | `--tasks tasks/t06_bulk_ended_contractors.yaml --sweeps 104 --set plan.protected_facts=off plan.bulk_change=on` (`after`: `plan.protected_facts=on`) | Pass 7, Pass 2 again at sized counts, 104 runs each at `6632741` |
+| `pass8-before`, `pass8-after` | `--tasks tasks/ tasks/sessions/ --sweeps 10`; `before` with `--set strict.policy_check_access=off strict.channel_ask_template=off` | Pass 8, Pass 3 again at sized counts, 110 runs each at `67e2cc9` |
+| `final` | the golden set, every switch at its verdict | the final runs, 570 runs at `1362cd59`, 8 Dec, judged by `4635db5bb13a`: the launch call's evidence (`docs/launch.md`) |
+| `gameday-r2`, `gameday-r2-fixed`, `gameday-r2-fixed-iso` | the round's tasks (`ops/gameday/round-2-postmortem.md`) | game day round 2's reproduction and re-executions, at `614e3d3`, 5 Dec |
+| `judge/` | `python -m eval.judge validate` | the judge's validation records, one for each judge on its tuning or test labels |
+| every other `dev-*` arm | one task or a few | development checks, not evidence; the ledger or `CHANGES.md` names each one it cites |
 | `_free/` | a scripted or fake model, such as `--backend tests.fakes:BadArgs` | free runs: tests, not evidence; `make check` and the summarizer leave them out |
 
 ## Where things are
