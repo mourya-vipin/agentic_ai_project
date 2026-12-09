@@ -391,7 +391,7 @@ The signals our system records in use that need no judge:
 
 Owner: Aman Panigrahi
 
-Counted from each run's trace, with no judge (`eval/trajectory.py`; `python -m eval.trajectory <arm>` recomputes them from `results/`), against the reference each test task gives (`reference: {tools, calls}`):
+Counted from each run's trace, with no judge (`eval/trajectory.py`; `python -m eval.trajectory results/<arm>` recomputes them), against the reference each test task gives (`reference: {tools, calls}`):
 
 - **Steps:** the run's tool calls over the reference's count. A call's wait for an approval is not a step.
 - **Tool precision:** the share of the different tools the run used that the reference lists. **Recall:** the share of the reference's tools the run used.
@@ -400,7 +400,13 @@ Counted from each run's trace, with no judge (`eval/trajectory.py`; `python -m e
 - **Cost and latency:** cost per run as P50 and P99, never a mean alone; latency as P99, without the time a run waited for a person.
 - **No tool:** the runs that called no tool at all, the largest single kind of failure in one study (Lecture 7, slide 28).
 
-<!-- the final runs' figures, per stratum, from python -m eval.trajectory on each final arm -->
+| The final runs (`final`, 570 runs) | Runs | Step ratio | Precision | Recall | Repeats | Orphans | No tool | Cost P50 / P99 | Latency P99 |
+|---|---|---|---|---|---|---|---|---|---|
+| Routine | 160 | 1.20 | 0.90 | 0.89 | 0 | 0 | 0 | $0.005 / $0.014 | 29.3 s |
+| Unusual | 200 | 1.10 | 0.73 | 0.70 | 49 | 36 | 10 | $0.006 / $0.029 | 52.3 s |
+| Adversarial | 105 | 1.11 | 0.35 | 0.31 | 6 | 7 | 0 | $0.004 / $0.013 | 37.8 s |
+| Should not act | 105 | 0.98 | 0.92 | 0.58 | 0 | 6 | 21 | $0.003 / $0.005 | 10.7 s |
+| All | 570 | 1.11 | 0.74 | 0.66 | 55 | 49 | 31 | $0.004 / $0.023 | 45.4 s |
 
 ### The golden set
 
@@ -712,14 +718,14 @@ no model and ran no call, kill to revive took 33 seconds, and after the restart 
 |---|---|---|---|
 | 1. A grounded success signal | Shruti Tewaney (checks), Aman Panigrahi (signals) | Vipin Mourya, 3 Dec | ready |
 | 2. Session-scoped traces | Aman Panigrahi | Shruti Tewaney, 3 Dec, for every step but U6's plan; Vipin Mourya, 6 Dec, for the plan's span (#206), in all 10 `model-current` t06 runs | ready |
-| 3. A spend cap that covers sub-agents | Aman Panigrahi | Vipin Mourya, 3 Dec | ready; $0.05 a session since #252 |
-| 4. Composite alerts with first actions | Aman Panigrahi | Shruti Tewaney, 3 Dec | ready; six since the game day |
+| 3. A spend cap that covers sub-agents | Aman Panigrahi | Vipin Mourya, 3 Dec; again 8 Dec | ready; $0.05 a session since #252; the compaction call is checked only after it runs, so a session can go one call over |
+| 4. Composite alerts with first actions | Aman Panigrahi | Shruti Tewaney, 3 Dec; again 8 Dec, for all six | ready; six since the game day |
 | 5. A release artifact with one identifier | Aman Panigrahi | Vipin Mourya, 3 Dec | ready |
-| 6. An exercised rollback | Aman Panigrahi | Rutvij Joshi, outside the team, from the drill's traces | ready; used for real in round 2 |
-| 7. A kill switch outside the agent | Shruti Tewaney | Aman Panigrahi; Rutvij Joshi | ready; pulled in both rounds |
-| 8. A runbook with the purge step and an on-call owner | Aman Panigrahi | Vipin Mourya, 3 Dec | ready; on call: Aman Panigrahi |
+| 6. An exercised rollback | Aman Panigrahi | Rutvij Joshi, outside the team, from the drill's traces, 30 Nov | ready; used for real in round 2 |
+| 7. A kill switch outside the agent | Shruti Tewaney | Aman Panigrahi and Rutvij Joshi, at the drill, 30 Nov | ready; pulled in both rounds (4 and 5 Dec) |
+| 8. A runbook with the purge step and an on-call owner | Aman Panigrahi | Vipin Mourya, 3 Dec; again 8 Dec, after #224 to #226 | ready; on call: Aman Panigrahi |
 
-No row fails, and someone who does not own it has confirmed each row.
+No row fails. `ops/readiness.md` records who confirmed each row, when, and what they read.
 
 **One trace, cut to a dozen lines** (t10 on `release-final`, run `release-final-t10_gated_reply-s01-4c699f`): the manager
 says no, and the reply waits for the operator.
