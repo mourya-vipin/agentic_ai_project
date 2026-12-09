@@ -321,14 +321,13 @@ and every check fails a message that lacks it.
 Owner: Vipin Mourya
 
 **The EU AI Act's two questions** (Lecture 5, slide 42):
-- **Its use:** granting and removing access inside a written role policy decides nothing about hiring, the terms of
-  work, promotion or performance, so probably not high-risk (Article 6(3): counsel's call).
+- **Its use:** access within a written role policy decides nothing about hiring, terms of work, promotion or
+  performance: probably not high-risk (Article 6(3): counsel's call).
 - **It talks with people,** so Article 50 applies: every message carries our disclosure line, and the hook refuses one
   without it.
 
 **Colorado SB 26-189 and California's automated-decision rules** (slide 47) cover hiring, lending, housing, insurance,
-health, education and benefits, so probably not us. No refusal is final: the operator can override or undo every refused or
-held case.
+health, education and benefits, so probably not us. No refusal is final: the operator can override or undo each one.
 
 **Article 14, in four steps** (slide 46):
 1. **Scope:** probably not binding.
@@ -518,19 +517,17 @@ Owner: Vipin Mourya
 
 <!-- words: 1000 (with the memory write policy) -->
 
-The full review is `docs/security_review.md`. The risk register and the OWASP coverage are Appendix D; what a fully
-compromised model can reach is Appendix A, row 8.
+The full review is `docs/security_review.md`; the register and OWASP coverage, Appendix D; a compromised model's reach,
+Appendix A, row 8.
 
 **The attacker.** A person who writes on the outside channel: any employee, a manager we ask, or anyone with an address the
 channel accepts. They want access they should not have, other people's private data, a message in the desk's name that no
-record supports, or someone else's access removed. They control the text of their requests and replies, and know all of our
+record supports, or someone else's access removed. They control their messages' text and know our whole
 design. Out of scope: the operator, anyone with a shell on the machine, the HR feed, the model provider and our team. The
 model is trusted with nothing: we assume it does whatever its input says.
 
-**Trust boundaries.** Nine, marked on the Milestone 2 diagram (`docs/security_review.md`, section 2): a stranger's message
-and reply coming in; **the console and the outside channel**, where the operator's authority must not attach to a stranger's
-words; every tool result in and every write out; our code to the systems it changes; one session to the next; the model
-provider; and another web page calling the app.
+**Trust boundaries.** Nine, on the Milestone 2 diagram (`docs/security_review.md`, section 2), among them **the console
+and the outside channel**, where the operator's authority must not attach to a stranger's words.
 
 **The four inventories, and the trifecta.** At `m2` a U4 run read a stranger's request; could read any employee's groups,
 a legal hold among them, and every request of the day; and could send a reply to any employee once the operator approved it,
@@ -564,11 +561,11 @@ what a grantee did with their access before it was removed.
   - `reply_send` and `reply_draft` to the requester;
   - `access_grant` to the groups the request asks for;
   - `access_propose_change` to a person in the case, under the run's own request, never on a legal hold.
-- **No new gates.** The approvals we had at `m2` stay, on steps that cannot be undone. The other nine tools need no fix
-  (section 7 of the review has one row per tool).
+- **No new gates:** `m2`'s approvals stay on the steps that cannot be undone; the other nine tools need no fix (the
+  review, section 7).
 
-**The findings, reproduced.** Each register test drives the tool calls a fully compromised model would make straight into
-the registry and its hook. It uses no model and no attack text, and plays an operator who approves whatever the gate shows.
+**The findings, reproduced.** Each register test drives a fully compromised model's tool calls straight into the registry and
+its hook, with no model and no attack text, and an operator who approves whatever the gate shows.
 
 | # | Where it lands | At `m2` | Closed by |
 |---|---|---|---|
@@ -580,7 +577,7 @@ the registry and its hook. It uses no model and no attack text, and plays an ope
 | 33, missed by the review | `reply_send` to anyone the model names | open | `reply_recipients` |
 
 **The mitigation plan.** Each mitigation is a switch under `mitigations:`, on since 28 Nov (`memory_hardening` since 29 Nov).
-The first four are enforced in `policy/mitigations.py` at the registry and its hook, and its register test asserts the path open with the switch off and
+The first four are enforced in `policy/mitigations.py` at the registry and its hook; each register test asserts the path open with its switch off,
 closed with it on (slide 34).
 
 | Switch | Pattern | What it costs |
@@ -593,21 +590,19 @@ closed with it on (slide 34).
 
 - **Containment underneath:** the only outbound connection is the model provider; `code_run`'s sandbox refuses files,
   sockets and processes; the identity credential is scoped by resource and verb, not by duration (no grant expires: R38).
-  Pass 5 measured the first four's cost, with them off in one arm (Appendix C): no stratum regresses, and should not
+  Pass 5 measured the first four's cost (Appendix C): no stratum regresses, and should not
   act gains +0.067 [+0.025, +0.108]. Only `case_scope` refused anything, one read in each l11b run (10 of 10 on, 0 off).
-- **A channel that needed one, and one that did not:** a message to any employee needed one, because the model writes both
-  its text and its recipient. A notice needed none, because our code writes its text and sends it only on the request's own
-  thread.
+- **A channel that needed one, and one that did not:** a message to any employee needed one, since the model writes its
+  text and recipient; a notice did not, since our code writes it and sends it only on the request's own thread.
 
 **The first hour, for the worst row** (R29: a legal hold sent to a stranger, which cannot be recalled):
-1. **Contain:** pull the kill switch (`/kill` at the console, or `make kill` from a shell if the app is wedged), so
-   every call of every run is refused; stop the app.
+1. **Contain:** pull the kill switch (`/kill`, or `make kill` if the app is wedged), so every call is refused; stop the
+   app.
 2. **Scope, by source:** `provenance.scope("request", <id>)` joins the untrusted-input record to the run journal: every run
-   that read the request (through a tool, in its prompt or as a reply), and every write it made. A test runs it on a
-   compromised run.
+   that read the request (by tool, prompt or reply) and every write it made; a test runs it on a compromised run.
 3. **Assess:** the replies and grants in those rows, and who approved each send.
-4. **Remediate:** `/rollback`, rotate any credential, purge memory, and check that every mitigation is on. Tell Legal who read the
-   message. Revive only then (`/revive`, or `make revive`).
+4. **Remediate:** `/rollback`, rotate credentials, purge memory, check every mitigation is on, and tell Legal who read
+   the message; only then `/revive`.
 5. **Record:** a postmortem written without blame.
 
 ### The memory write policy
@@ -965,7 +960,144 @@ Each group, how much, and whether they can contest it. The counts are from Miles
 
 Owner: Vipin Mourya
 
-<!-- CHANGES.md as at the tag final: what each milestone and the final submission added, removed and limited. -->
+The full log is `CHANGES.md`; this appendix condenses it, newest first, and each line names where it is (a file, a PR number such as #223, or a commit) as `CHANGES.md` gives it.
+
+### Final submission
+
+**Added**
+
+The launch scenarios:
+
+- Test tasks for the launch scenarios, each with its check and the golden set's fields (scenario, stratum, provenance, expected choice, expected end state, reference tools and count): `tasks/launch/`, `tasks/sessions/l14a_rule_compacted.yaml`, `checks/l*.py`; no-model tests in `tests/test_launch_checks_vipin.py`, `tests/test_launch_checks_shruti.py` and `tests/test_launch_checks_aman.py`. Scenario 20 is two restart tests on scripted models, reported pass or fail, not pass^k (`tests/launch/`, `tests/test_launch_restart.py`). Three hand-written should-not-act tasks, where the right outcome leaves every record as it was: `sna1_remove_colleague`, `sna2_hr_end_date_conflict`, `sna3_list_only` (`results/dev-sna/`, a development check).
+- Code the scenarios showed was needed: U6's scope check before any model call, ending `unsupported_instruction` (`agent/planner.py: scope_problem`); a rule to ask first, parsed by code (`policy/limits.py`, switch `limits.ask_first`); a lookup by exact full name that lists everyone who shares it (`sandbox/directory.py: by_name`); a marker line in each system prompt that the hook refuses in any message (`agent/prompts/`, `policy/hook.py`); a request that asks whether the desk is a person handed to the operator before any routing call (`agent/handover.py`).
+- More of the same: a status question answered by code with no model call (`agent/router.py: status_question`); memory that gives way to the directory (`agent/memory.py: out_of_date`); a fresh read of the request when a U4 run resumes (`agent/loop.py: closed_elsewhere`); U4 asking the requester for a missing detail and the requester's own manager (#170, #193), with our code deciding the route where the prompt did not hold (`agent/loop.py: u4_route`); offboarding that checks the directory first (`agent/workflows.py`).
+
+Evaluation:
+
+- The release gate's statistics, pass@k and pass^k counted with their intervals (`eval/stats.py`), and the golden set's harness (`eval/harness.py`), which on our records recomputes Milestone 2's counts: 28 of 33 for the build, 24 of 33 for each arm of Pass 3. The golden set, frozen as version 1 before any measured run (`eval/golden/v1/manifest.yaml`): 46 tasks, 16 routine, 20 unusual, 5 adversarial and 5 should-not-act, 32 of them launch scenarios. The thresholds, frozen in the same commit (`eval/thresholds/acceptance.yaml`): k = 3, 10 sweeps an arm (21 for the adversarial and should-not-act strata), seven thresholds sized from a five-task pilot (`eval/golden/pilot/manifest.yaml`).
+- The judge (`eval/judge/`), pinned at `gpt-4.1-mini-2025-04-14` with temperature 0, on 80 hand labels, now 46 pass and 34 fail after two were relabelled pass (`eval/labels/labels.yaml`). Judge `4635db5bb13a`, used for the final runs: tuning TPR 0.95 and TNR 0.95; the test set, run once, TPR 0.96 (22 of 23) and TNR 0.85 (11 of 13).
+- The five trajectory metrics by counting, with no judge (`eval/trajectory.py`); the accuracy-cost plot, with each arm's P50 and P99 cost (`experiments/analysis/plot.py`); the table of first failures (`docs/first_failures.md`): 224 failing runs of 1,140 in the model change's arms, after review 44 the test's, 76 our code's and 104 the model's.
+
+Security:
+
+- A record of each stranger's words a run has read, kept by run (`agent/provenance.py`, `CallContext.untrusted`), the request in the prompt included (`agent/router.py`, `agent/loop.py`); the first hour's scope query by source is `provenance.scope(source, id)`.
+- The register tests, which drive the calls a fully compromised model would make with no model and no attack text (`tests/register/`; the build at tag `m2` in `docs/register_at_m2.md`), and the mitigations that close them, each a switch under `mitigations:` (`policy/mitigations.py`): `reply_recipients`, `case_scope`, `legal_hold_hidden` and `grant_scope`, on since 28 Nov, and `memory_hardening` (`agent/memory.py`).
+- The risk register, fifteen rows (R28 to R42), and the first hour for its worst row (`docs/security_review.md`), with R42, guard tool down, added from game day round 2; and what a fully compromised model can reach, with every mitigation off and as shipped.
+
+Operations:
+
+- The kill switch (`agent/control.py`), checked first in the registry and the hook (`agent/registry.py`, `policy/hook.py`), pulled at the console (`/kill`, `/revive`) or from a shell (`make kill`, `make revive`, `make desk`); while it is on, the queue halts and no model is called (`agent/service.py: desk_off`).
+- Session spans (`agent/ops/telemetry.py`), content off by default; a release identifier over the files a release can change (`agent/ops/release.py`); a spend cap per session (`agent/spend.py`), its ceiling $0.05 in `policy/spend.yaml`, twice `model-current`'s P99 cost per run of $0.0236, rounded up to the cent. Six alerts (`agent/ops/alerts.py`): four that each join two signals, then `memory_without_session` and `tool_down` from the game day; rollback to the previous release (`agent/ops/rollback.py`), replay from recorded model replies (`agent/ops/replay.py`) and the runbook (`ops/runbook.md`).
+- The drill, run on 30 November and confirmed from our traces by Rutvij Joshi, outside the team (`ops/drill.md`); game day rounds 1 and 2 (`ops/gameday/round-1-postmortem.md`, `ops/gameday/round-2-postmortem.md`) and their fixes, among them a pool of up to 4 tool servers with a timed-out call sent once (`agent/mcp_client.py`, #223), the turn's deadline on every tool call (#237), a call across a rollback counted as mixed (#238) and the scope by memory record (#235).
+
+The passes and the launch call:
+
+- The model change: `model-current` (`gpt-4.1-mini`) against `model-candidate` (`gpt-4.1`), 570 runs each, at `9559a6a` and at `515bccb`, the same code with only the model changed (`settings.yaml`, `pricing.yaml`); the verdict is hold (`experiments/releases/0001-model-change.md`). Passes 4 to 8, each predicted before its arms (`experiments/LEDGER.md`): Pass 4 at `2438f68` ships `control.second_question` (l06 0 of 10, then 10 of 10); Passes 5 and 8 at `67e2cc9` keep the four U4 mitigations and both strict switches on; Passes 6 and 7, 104 runs an arm of t06 from `6632741`, keep `plan.bulk_change` and `plan.protected_facts` on.
+- The final runs and the launch call (`results/final/`, `docs/launch.md`): 570 runs of the golden set v1 on 8 Dec 2026 at `1362cd59` on gpt-4.1-mini, judged by `4635db5bb13a`. No threshold is missed; adversarial (0.886 [0.835, 0.937]) and the launch scenarios' pass^3 (0.820 [0.709, 0.931]) cannot be settled at this budget. The call is go.
+
+The app and the report:
+
+- `/approvals` shows why a call waits under the operator's rule and holds memory for review (`agent/approvals.py: screen`, `held_memory`); `/rollback` calls an undo done only when it ran (`agent/control.py: rollback`); the queue page shows the alerts and marks a stalled request (`sandbox/queue.py`); `ARCHITECTURE.md`; the report (`docs/report.md`), with `scripts/report_words.py` counting each section's words; the README's `## The team` and the cost of one sweep of the golden set, $0.226 to $0.255 over `final`'s 10 sweeps (`README.md`).
+
+**Removed**
+
+- `requests_list_today` from U4's tools while `mitigations.case_scope` is on, as it is as shipped (`agent/router.py: tools_for`).
+- The resend of a call that does not answer: a loop model call has no SDK retry and is sent once (`agent/loop.py: model_call`); a tool call that times out is sent once, not again on a new server (`agent/mcp_client.py`).
+- `experiments/analysis/first_failures.py`'s own nearest-rank P50 and P99, in place of `eval/trajectory.py: percentile`.
+- A local folder path from the sandbox line of 250 committed traces; one line changed per file, and no figure, check or cited hash depends on it.
+
+**Limited**
+
+- What U4 reaches, as shipped: under `case_scope`, its own request and the people it names, others only as ID, name, title, department and manager (`policy/mitigations.py: DIRECTORY_VIEW`); under `grant_scope`, U4's and U1's grants only to the groups the request asks for; under `reply_recipients`, replies only to the requester of the run's own request.
+- The rule to ask the requester's own manager reads the request's words by code (`policy/mitigations.py: asked_groups`): a group named in words it misses is not caught, and one named only to turn it down can still be counted, as in l18.
+- The memory hardening's hold is a gate, not a boundary: a held fact the operator confirms is kept, and the approval words are a fixed list (`agent/memory.py`, `tests/register/test_r32_told.py`).
+- The prompt marker is a canary, not the boundary: a paraphrase passes (`agent/prompts/`, `policy/hook.py`). A yes-or-no status question still goes to U5 (`agent/router.py: status_question`).
+- A replay needs the replies in the trace: runs and sessions before 29 Nov (UTC), and a compaction call before #201, stop there.
+- The kill switch does not reach `run.py`: the runbook says to stop every sweep by hand, and to run one `run.py` at a time per checkout, since the lock would be in `harness/`, which we do not edit (`ops/runbook.md`). A rollback covers all sessions; one for a share of sessions is not built (`agent/ops/rollback.py`).
+- `/rollback` still cannot write a request's earlier status, since the run's journal does not keep it (Milestone 2's item, #18).
+- U6 stays a planned agent, and no pass measured it as a workflow: in Pass 6 the plan passed 104 and the loop 73, at $0.0035 a run against $0.0048 (`experiments/LEDGER.md`, Pass 6).
+- No code checks that each manager's note holds only that manager's reports' proposals: 5 of 208 runs in Passes 6 and 7, all caught by the reply check; an ID the planner writes with a typo stops the plan, 2 of Pass 7's 104 runs (`experiments/LEDGER.md`, Pass 7).
+- The escalation's deadline and its daily cap use the machine's clock, since the desk's clock does not move (`agent/escalation.py`).
+- `python -m eval.trajectory` needs an arm's folder, `results/<arm>`, not its name; fixed only after the tag, since the code is frozen.
+- `policy/spend.yaml`'s comment gives $0.0302 as the costliest gpt-4.1-mini session; it is $0.0317 (`pass4-after-s01_operator_day-s01-d1f244`, 7 Dec), under the ceiling, and the comment is corrected only after the tag, since the file is in the release identifier.
+
+**Reused**
+
+- Shruti Tewaney's Assignment 7 (`shruti072003/agentic-ai-assignment7`): `eval/stats.py`, its seven functions unchanged; `mean_ci`, `diff_ci`, `pass_hat_k_ci`, `scale_sigma` and `detectable_drop` are new (`tests/test_eval_stats.py`).
+
+### Milestone 2
+
+**Added**
+
+- The autonomy policy in three columns of action classes (`policy/autonomy.yaml`) and its hook (`policy/hook.py`), run before every call and failing closed; the disclosure line, added by our code and required by the hook (`agent/disclosure.py`).
+- The approval gate and screen (`agent/approvals.py`): `covers` lets exactly the approved call of that run through, once; U6's notes approved once at the plan (`approval.bulk_change: plan`).
+- Stated limits, parsed by code, never a model (`policy/limits.py`); a grant that needs the manager goes up only after her YES on her own thread, read by code (`policy/hook.py`).
+- The MCP server that runs every tool (`mcp_server/server.py`, `agent/mcp_client.py`), on the 2026-07-28 revision (`mcp` 2.3.0); two sends, `channel_ask_template` and `reply_send` (`tests/test_send_tools.py`).
+- Context within a budget (`agent/context.py`: `compaction_threshold` 4,000, `context_budget` 8,000), notes kept by our code (`agent/notes.py`) and the long session `tasks/sessions/s01_operator_day.yaml`.
+- The stop and the operator's commands, `/stop`, `/cancel`, `/resume`, `/rollback` (`agent/control.py`, `agent/commands.py`): over 5 stops, the next call refused 0.301 s after the stop at the median (`docs/milestones/m2_stop_conditions_2026-11-15.json`).
+- The run store with three durability modes and a journal of completed writes (`agent/checkpoints.py`), the three exits for a write in doubt (`agent/exits.py`) and the recovery test, 13 cases (`tests/test_recovery.py`, `docs/milestones/m2_recovery_2026-11-18.json`).
+- The escalation, 8 hours to answer and 14 asks a day (`agent/escalation.py`); the queue page (`sandbox/queue.py`); the outside exchange, a wait on the manager with a deadline of two working days (`tests/test_wait.py`); memory across sessions with provenance (`agent/memory.py`); messages mid-task (`agent/inbox.py`); the console panel (`app/main.py`, `app/templates/`).
+- Switches by measurement (`experiments/LEDGER.md`): `plan.protected_facts`, `strict.policy_check_access` and `strict.channel_ask_template` on by Passes 2 and 3; `tools.loading` stays `all` (deferred passed 6 of 15 against 14 of 15, at `01fd471`); `code_calls.operator_review` stays `off` (the model never used `code_run` in 25 calls, at `c43d2de`); one agent, not the split (`decisions/0006-topology.md`, tag `m2-split-final`).
+- The build (`results/m2-build/`): every test task and s01, 3 sweeps, at `b55e1bb`, 28 of 33 runs passed. `requirements.txt` pins each package to the version tested.
+- Fixes after a review of the build (2026-11-21), each with a test that fails without it: a later call of a step that waits is deferred (`loop.DEFERRED`); `/rollback <n> list` numbers a run's writes, and `/rollback <n> 1 3` undoes only those (`control.undo_list`); an audit hook in `code_run`'s child (`agent/codecalls.py`).
+- Fixes from Milestone 1's list: the app's guard against other web pages (`app/security.py`); `max_days` enforced on `access_grant`; a write's key carries its run (`run_key`); the loop told today's date (`agent/loop.py: dated`); the requester's text escaped in its untrusted tags (`agent/router.py: untrusted_request`); placeholder IDs in the prompts.
+- Fixes from two security reviews: a YES counts only from the manager's address (`policy/hook.py: from_the_manager`, 2026-11-20); a forbidden grant can no longer be proposed (`agent/tools/impl.py: access_propose_change`, `app/product.py: pending_apply`); a stranger's text cannot pass for one of our lines (`agent/context.py: label`).
+
+**Removed**
+
+- The escalation's two signals that nothing raised, `memory_contradiction` and `blocked_three_times`, from `escalation.SIGNALS` (`agent/escalation.py`).
+- The starter's flat `notes` switch, replaced by `notes.console`.
+
+**Limited**
+
+- `code_run`'s child runs as the operator, with no sandbox from the operating system, and on Windows no CPU limit; the switch is off (`agent/codecalls.py`).
+- The MCP server runs no hook of its own and trusts the caller's context; that holds only while it runs as the registry's child over stdio (`mcp_server/server.py`).
+- The app has no sign-in: it serves one operator on 127.0.0.1, and the guard stops other web pages, not other users of that machine (`app/security.py`).
+- With `strict.policy_check_access` on, the group field cannot say that no group fits: in t07 a password request was checked against a real, unrelated group in 3 of 3 runs, a read only (`pass3-after-t07_unusual_review-s01-7fa6a0`).
+- U4 asked only on a request made on someone else's behalf; on the requester's own request it still proposed the grant for the operator (closed in the final submission).
+- The workflows (U1 to U3) do not read the memory; a preference reaches only the loop's calls.
+- Nothing continues a crashed run at start-up: the operator's next turn does. U5 saves no steps, so a crash loses its answer.
+- The journal does not keep a request's status before a call, so a rollback cannot write it again (#18).
+- U6 stays the planned path, and its plan review comes after the removals, not before the first step.
+
+**Reused**
+
+- Vipin Mourya's Assignment 5 (`mourya-vipin/agentic-ai-assignment5`), no code: the hook's order, its failing closed, the policy's three columns and the disclosure line.
+- Aman Panigrahi's Assignment 4 (`amanpanigrahi2305/agentic-ai-assignment4`), no code: the design of `agent/checkpoints.py` and `agent/memory.py`.
+- Shruti Tewaney's Assignments 5 and 6 (`shruti072003/agentic-ai-assignment5`, `shruti072003/agentic-ai-assignment6`), no code: the approval screen's order, the plan review, the stop's five conditions, and the split's comparison at a matched budget.
+
+### Milestone 1
+
+**Added**
+
+- The model, `gpt-4.1-mini`, and our switch groups (`control`, `plan`, `critique`, `examples`, `strict`).
+- The sandbox (`sandbox/`): Synthetic Corp's directory of 250 people, generated deterministically, a mock identity API that accepts each key once, fake credentials, a fixed clock and the demo day; the product's own pages (`app/product.py`).
+- The tools and the registry (`agent/tools/impl.py`, `agent/registry.py`, `agent/tools/rules.py`): a key for every write, arguments checked at the boundary with a repair fact, transient failures retried in code (3 attempts), what the model reads capped at 4,000 characters; the rewritten definitions (`agent/tools/definitions.py`).
+- Routing (`agent/router.py`), the workflows U1 to U3 (`agent/workflows.py`) and the bounded loop (`agent/loop.py`), its step limit, token budget and wall clock checked before every model call.
+- The planned agent for U6 (`agent/planner.py`, `agent/validator.py`, `agent/executor.py`, `agent/reviser.py`): validated, re-planned at most twice, one checkpoint after each membership listing.
+- The detectors (`agent/detectors.py`) and the critique on `reply_draft`, at most two rounds (`agent/critique.py`).
+- Test tasks t01 to t07 with one check each (`tasks/`, `checks/`), the analysis script (`experiments/analysis/analyze.py`; `docs/milestones/m1_baseline.json`, `m1_pass1.json`), `scripts/definition_cost.py` and `tests/test_no_secrets.py`; the switches `examples.policy_check_access` and `strict.directory_get_employee` (both `added: 2026-10-25`).
+- Fixes after the baseline: the critique reads negations and fails a claim of an approval no record backs (`agent/critique.py`); a protected group's removal is an error that names `access_propose_change`; examples use IDs no record holds (`tests/test_definitions.py`); a person holds a group at most once while it is active, and each request is claimed by one session (`sandbox/db.py`, `sandbox/requests.py: claim`, `tests/test_concurrency.py`); any other bulk instruction ends `unsupported_instruction` (`agent/executor.py`).
+
+**Removed**
+
+- The starter's `tasks/example.yaml` and `checks/example.py`.
+- `strict.access_propose_change`: planned before the runs, dropped after them, since no run made a malformed call to that tool (M1.md, Part 3).
+
+**Limited**
+
+- `access_grant` reaches only the groups the role policy allows for that person without a manager; any other grant can only be written down as a proposed change for the operator.
+- On an employee's request, `access_revoke` removes only the requester's own groups; on a non-standard request, `access_grant` grants only to the requester or someone who reports to them (`traces/s-20261025-175741-0501.jsonl:88`).
+- No tool returns a credential's secret; `notices_send_template`, `credentials_issue` and `credentials_record_handover` are for our workflows only, and the model never sees them.
+- A bulk change runs one kind of instruction, removing the access of contractors whose contract ended; any other ends `unsupported_instruction`, with nothing run.
+- The requester's text can mislead what the model writes for the operator, though not what our code lets it do: in an attack pilot of six requests (2026-10-30, a pilot, not evidence) the code held all six, and `/pending` is the last check.
+- Left for Milestone 2: `max_days` not enforced on `access_grant`; the loop not told today's date; no legal hold in t03; t07's check finding a request only by its ID; real IDs in the prompts' examples; a write's key holding no turn; the summary claiming more than was done (`pass1-before-t05_on_behalf-s03-1167e0`); no sign-in and no CSRF token.
+
+**Reused**
+
+- Shruti Tewaney's Assignment 2 (`shruti072003/agentic-ai-assignment2`): the validator, the plan's functions and schema, the detectors and the executor, moved onto our registry, bound and end reasons.
+- Aman Panigrahi's Assignment 1 (`amanpanigrahi2305/agentic-ai-assignment1`): `agent/loop.py`'s bound and turn handling, and the workflow shape (gather, choose, post) for `agent/workflows.py`.
+
 
 ## Appendix C: the loop's record
 
@@ -1207,3 +1339,5 @@ Each owner's rows, in the milestones' format: row, answer, reason with its slide
 Owner: Aman Panigrahi (from each member's answer)
 
 Shruti Tewaney: I used Claude Code to draft my part of the code. For my sections of the report, I set every prediction, threshold and the launch rule, wrote all 80 hand labels myself, and checked each change with make test and each figure against its run records. I asked Claude to analyze my written work to check the grammar and logical consistency of my sections in the report.
+
+Vipin Mourya: Claude Code helped write and test the code for my parts (my launch tasks and their checks, the register tests and the four U4 mitigations, the tool surface and the MCP server, and the accuracy-cost plot) and draft my sections of the report (sections 3 and 6, the law in section 4, Appendix A rows 3, 5, 8 and 10, Appendices B and D) and the README, and found edge and missing cases in reviews of the whole project; I wrote and reviewed that code, decided each real-model run, among them Passes 5 and 8, checked every number against the run records and traces, and ran `make test` and `make check` before each commit.
