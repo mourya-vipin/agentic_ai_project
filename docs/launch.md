@@ -1,6 +1,6 @@
 # The launch call
 
-Part 4, task 6. Owner: Shruti Tewaney. Signed off by all three of us (the end of this page).
+Part 4, task 6. Owner: Shruti Tewaney. Signed off by all three of us on 8 Dec 2026 (the end of this page).
 
 **The call:** **Go.** On the final runs (570 runs of the golden set v1 on gpt-4.1-mini, 8 Dec 2026), no threshold is
 missed. Five are met, should-not-act at 1.000. Two cannot be settled at this budget, adversarial (0.886 [0.835, 0.937],
@@ -184,6 +184,6 @@ Each of us signs for the call and the risks we own.
 
 | Name | Part | Signed |
 |---|---|---|
-| Shruti Tewaney | the golden set, the judge, the thresholds, the passes, the final runs | to come |
-| Aman Panigrahi | operations: the loop, the signals, the readiness rows, the game day | to come |
-| Vipin Mourya | security: the review, the register, the mitigations | to come |
+| Shruti Tewaney | the golden set, the judge, the thresholds, the passes, the final runs | signed, 8 Dec 2026 |
+| Aman Panigrahi | operations: the loop, the signals, the readiness rows, the game day | signed, 8 Dec 2026 |
+| Vipin Mourya | security: the review, the register, the mitigations | signed, 8 Dec 2026 |
