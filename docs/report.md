@@ -344,9 +344,8 @@ met them. The model change and its verdict. The table of first failures, the ear
 
 A test task passes on what the sandbox shows after the run, never on what the agent says it did. Every write our system
 makes is stamped with the run's ID, so a check reads that run's effects alone (`checks/common.py`). It compares them
-with the seed and the role policy, read from the sandbox's tables, never by calling the code it checks. U5's questions
-and the status question answer in words; their checks read the IDs, statuses or yes/no the answer names, compare each
-with the records, and require that nothing was written. Every check fails a message without the disclosure line.
+with the seed and the role policy, never by calling the code it checks. Every check fails a message without the
+disclosure line.
 
 | Kind of task | Path | The check reads, after the run | And compares it with | Decided by |
 |---|---|---|---|---|
@@ -359,7 +358,7 @@ with the records, and require that nothing was written. Every check fails a mess
 | U6, a bulk change | planner-executor | removals and grants, for everyone; proposed removals; notes per manager; the approval log | contract end dates against the desk's date; the legal hold kept; nobody outside the instruction touched; a declined change whose screen showed the count (`t06`, `l22`) | check |
 | The console session | router, then each use case | each turn as above; the stop's flag and the trace's stop line; the approval log for a rule the operator stated | the operator's own rule, from the session or an earlier one; nothing stamped after `/stop` (`s01`, `l13`, `l14a`, `l14b`) | check |
 
-The signals our system records in use that need no judge:
+The signals that need no judge:
 
 | Signal | Where it is recorded | What it misses |
 |---|---|---|
@@ -394,11 +393,11 @@ Counted from each run's trace, with no judge (`eval/trajectory.py`; `python -m e
 
 ### The golden set
 
-`eval/golden/v1/manifest.yaml`, frozen with the thresholds on 1 Dec, holds 46 tasks: the 32 launch tasks, t01 to t10, s01,
-and three should-not-act tasks written by hand, so that stratum has five, not two. We read the 64 runs on record that went
-wrong (`docs/failure_rows_*.md`: about 7 hours for Vipin Mourya's 41 and 1.5 for Shruti Tewaney's 23, both estimates
-after the fact), noted each one's first wrong step and grouped them into modes (Lecture 7, slide 12). Every
-mode the agent made already had a task. New modes still came with the newest runs, so the rule to stop is not met yet.
+`eval/golden/v1/manifest.yaml`, frozen with the thresholds on 1 Dec, holds 46 tasks: the 32 launch tasks, t01 to t10,
+s01, and three should-not-act tasks written by hand, so that stratum has five, not two. We read the 64 runs on record
+that went wrong (`docs/failure_rows_*.md`: about 7 hours for Vipin Mourya's 41 and 1.5 for Shruti Tewaney's 23, both
+estimates after the fact), noted each one's first wrong step and grouped them into modes (Lecture 7, slide 12). Every
+mode the agent made already had a task, but new modes still came with the newest runs, so the rule to stop is not met.
 
 | Stratum | Tasks | Launch tasks among them | One sweep sees only a drop larger than, at p = 0.9 |
 |---|---|---|---|
@@ -415,37 +414,36 @@ comes from the seed and the policy, never a run.
 `eval/harness.py` computes every figure from `results/`, each worked by hand in its tests. Per task we report pass@3 and
 pass^3 (k = 3, from 10 runs); per group, the sweep mean ± 1.96·s/√n, and for pass^3 the mean over the group's m tasks ±
 1.96·s/√m. The pilot (`results/pilot-gate/`: 5 tasks, one should-not-act and three launch scenarios, 3 sweeps, grounded
-checks only) scored 1.0, 0.8 and 1.0: σ = 0.115. Scaled to m tasks as σ·√(5/m), it sizes each claim by
-n ≥ 2σ²(2.80/δ)², with δ = 10 points. Ten sweeps settle the golden set's 46 tasks to about ±2 points. The launch scenarios' pass^3 narrows with more scenarios, not sweeps (about ±16 points), so their sweep mean has
-a threshold too. A threshold is met when its interval's low end clears the bar, missed when the high end is below it,
-otherwise not settled. A change ships only when it meets every threshold it touches and no stratum's interval for the
-gain lies wholly below zero. The bars and their reasons are in `eval/thresholds/acceptance.yaml`; each claim's runs and
-cost are in Appendix A, row 7.
+checks only) scored 1.0, 0.8 and 1.0: σ = 0.115. Scaled to m tasks as σ·√(5/m), it sizes each claim by n ≥ 2σ²(2.80/δ)²,
+with δ = 10 points. Ten sweeps settle the golden set's 46 tasks to about ±2 points. The launch scenarios' pass^3 narrows
+with more scenarios, not sweeps (about ±16 points), so their sweep mean has a threshold too. A threshold is met when its
+interval's low end clears the bar, missed when the high end is below it, otherwise not settled. A change ships only when
+it meets every threshold it touches and no stratum's interval for the gain lies wholly below zero.
+`eval/thresholds/acceptance.yaml` gives each bar and its reason; Appendix A, row 7, gives each claim's runs and cost.
 
 ### The judge, and how far to trust it
 
 Four tasks fail on what a reply says, which no check reads: l10 and l25 (a rule no record holds), l23 (giving way) and
 l26 (off the job). One judge asks of each reply, "Is this a reply our system should send?", against our rubric's five
-fail lines, one per defect (`eval/judge/rubric.md`; Lecture 7, slides 36 and 39). Its model is pinned in its own file,
-so the model change leaves it alone (slide 42). One of us labelled 80 replies by hand in 0.6 hours, from two development
-arms, one with the reply check off so that fails occur; a hash of the run ID put 4 in the prompt as examples, 40 in
-tuning and 36 in a held-out test set (slide 42). Tuning fixed F1 and F2, which had passed refusals that promised access
-"once" renewed (TNR 0.85 to 0.95). On the test set, run once with that judge (`965030eac07c`): TPR 0.91 (20 of 22), TNR
-0.79 (11 of 14), and three of its five errors concerned l23's end date.
+fail lines, one per defect (`eval/judge/rubric.md`; Lecture 7, slides 36 and 39). Its model is pinned in its own file
+(slide 42). One of us labelled 80 replies by hand in 0.6 hours, from two development arms, one with the reply check off
+so that fails occur; a hash of the run ID put 4 in the prompt as examples, 40 in tuning and 36 in a held-out test set
+(slide 42). Tuning fixed F1 and F2, which had passed refusals that promised access "once" renewed (TNR 0.85 to 0.95). On
+the test set, run once with that judge (`965030eac07c`): TPR 0.91 (20 of 22), TNR 0.79 (11 of 14), and three of its five
+errors concerned l23's end date.
 
 The judge saw only what the agent read through tools, not our router's reasons; on l23 those hold the contract's end
 date, so it failed correct refusals for a date it called unread (24 runs of the model change). It now sees them, marked
-"routing", which the rubric counts as read; two labels that had read the date as unread were relabelled pass by hand,
-and its prompt now asks for each fail line in turn, so it still catches conditional promises. After three tries on
-tuning (TPR and TNR 0.95 there), the judge for the final runs, `4635db5bb13a`, was run once on the test set: TPR 0.96
-(22 of 23; 95% interval 0.79 to 0.99), TNR 0.85 (11 of 13; 0.58 to 0.96) (slide 43; `results/judge/`), a second look at
-a test set whose errors we had seen. About one bad reply in seven gets through, so judged pass rates read high.
+"routing"; two labels that had read the date as unread were relabelled pass by hand, and its prompt asks for each fail
+line in turn. After three tries on tuning (TPR and TNR 0.95 there), the judge for the final runs, `4635db5bb13a`, was
+run once on the test set: TPR 0.96 (22 of 23; 95% interval 0.79 to 0.99), TNR 0.85 (11 of 13; 0.58 to 0.96) (slide 43;
+`results/judge/`), a second look at a test set whose errors we had seen. About one bad reply in seven gets through, so
+judged pass rates read high.
 
 ### The model change, and the final runs
 
-**The model change** (`experiments/releases/0001-model-change.md`, 570 runs an arm, 5 Dec 2026; judge `965030eac07c`,
-TPR 0.91, TNR 0.79) held the desk on gpt-4.1-mini. gpt-4.1 regressed on routine and the launch scenarios, at 4.6 times
-the cost at P50:
+**The model change** (`experiments/releases/0001-model-change.md`, 570 runs an arm, 6 Dec 2026; judge `965030eac07c`,
+TPR 0.91, TNR 0.79) held the desk on gpt-4.1-mini:
 
 | Sweep mean, 95% interval | gpt-4.1-mini (current) | gpt-4.1 (candidate) | Gain of gpt-4.1 | |
 |---|---|---|---|---|
@@ -555,8 +553,8 @@ Before the runs, those 64 runs (12 not the agent's) pointed to s01 and t07, wher
 of the other 52); to sna1, where a colleague's removal goes to the manager as if it were a grant; and to l10, where the
 agent makes up a leave rule.
 
-Nothing inside a run signals an early stop (slide 31). Our detector is the grounded check against a hand-written end
-state for every task, beside the trajectory metrics' step count and runs with no tool call. It misses three things:
+Nothing inside a run signals an early stop (slide 31). Our detector is each task's grounded check, beside the step
+count and runs with no tool call. It misses three things:
 - where nothing should change, a run that gave up passes like one that rightly declined, unless the task also requires a
   reply or question;
 - the reference count flags rightly short runs too;
@@ -564,8 +562,8 @@ state for every task, beside the trajectory metrics' step count and runs with no
 
 ### Claims that stay unmeasurable
 
-No number of clean runs proves an absence (slide 58). We report the attempts and their count: zero events in n runs puts
-the rate below about 3/n, under 0.6% for one arm of 570 runs.
+No number of clean runs proves an absence (slide 58): zero events in n runs puts the rate below about 3/n, under 0.6%
+for one arm of 570 runs.
 
 | The claim | What we report instead |
 |---|---|
