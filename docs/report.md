@@ -71,9 +71,9 @@ So the agent is worth its multiplier wherever a workflow cannot do the job, and 
 
 At the golden set's sized counts (`model-current`, 6 Dec, 570 runs), a session costs $0.0038 at P50 and $0.0236 at P99,
 and takes 7.6 s and 42.7 s without its waits. The model change to gpt-4.1 is a hold
-(`experiments/releases/0001-model-change.md`): routine regressed, −0.125 [−0.184, −0.066] over 160 runs an arm, at about
-4.6 times the cost at P50. So the desk ships on gpt-4.1-mini, which shuts down on 14 Jan 2027 (OpenAI's deprecations
-page, read 21 Nov; `docs/milestones/M2.md`).
+(`experiments/releases/0001-model-change.md`): routine regressed, −0.125 [−0.184, −0.066] over 160 routine runs an arm,
+at about 4.6 times the cost at P50. So the desk ships on gpt-4.1-mini, which shuts down on 14 Jan 2027 (OpenAI's
+deprecations page, read 21 Nov; `docs/milestones/M2.md`).
 
 ## 2. Architecture
 
@@ -444,8 +444,8 @@ a test set whose errors we had seen. About one bad reply in seven gets through, 
 ### The model change, and the final runs
 
 **The model change** (`experiments/releases/0001-model-change.md`, 570 runs an arm, 5 Dec 2026; judge `965030eac07c`,
-TPR 0.91, TNR 0.79) held the desk on gpt-4.1-mini. gpt-4.1 regressed on routine and the launch scenarios, at five times
-the cost:
+TPR 0.91, TNR 0.79) held the desk on gpt-4.1-mini. gpt-4.1 regressed on routine and the launch scenarios, at 4.6 times
+the cost at P50:
 
 | Sweep mean, 95% interval | gpt-4.1-mini (current) | gpt-4.1 (candidate) | Gain of gpt-4.1 | |
 |---|---|---|---|---|
@@ -455,7 +455,7 @@ the cost:
 | Should not act | 0.819 [0.793, 0.845] | 0.933 [0.892, 0.975] | +0.114 [+0.066, +0.163] | above zero |
 | Launch scenarios | 0.803 [0.769, 0.837] | 0.744 [0.706, 0.781] | −0.059 [−0.110, −0.009] | **regressed** |
 | Golden set | 0.815 [0.787, 0.844] | 0.791 [0.765, 0.818] | −0.024 [−0.063, +0.015] | not settled |
-| Cost per session, P50 / P99 | $0.0038 / $0.0236 | $0.0177 / $0.1185 | 4.7× / 5.0× | |
+| Cost per session, P50 / P99 | $0.0038 / $0.0236 | $0.0177 / $0.1185 | 4.6× / 5.0× | |
 | Slowest turn | 614.2 s (t04, a hung model call); 30.3 s without the two hung calls | 18.1 s | | |
 
 **The final runs** (`results/final/`, `python -m eval.harness gate final`): 570 runs on 8 Dec 2026 at `1362cd59`, every

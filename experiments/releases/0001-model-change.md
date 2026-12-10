@@ -387,7 +387,7 @@ against 5 and sna1 14 of 21 against 2. These are the model's own judgement: what
 | | Current, predicted | Current, measured | Candidate, predicted | Candidate, measured |
 |---|---|---|---|---|
 | Tokens per run (median) | about 28,000 | 20,004 | the same, within 10% | 19,662 (−1.7%) |
-| Cost per session, P50 | about $0.005 | $0.0038 | about $0.025 | $0.0177 (4.7×) |
+| Cost per session, P50 | about $0.005 | $0.0038 | about $0.025 | $0.0177 (4.6×) |
 | Cost per session, P99 | about $0.025 | $0.0236 | about $0.12 | $0.1185 (5.0×) |
 | Latency per session, P50 | about 10 s | 7.6 s | about 13 s | 6.3 s |
 | Latency per session, P99 | about 35 s | 42.7 s | about 45 s | 34.8 s |
