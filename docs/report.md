@@ -596,9 +596,9 @@ a legal hold among them, and every request of the day; and could send a reply to
 or grant a group. All three legs were present. The attacker reads the way out themselves, so no proxy can close it (slide 20).
 We therefore broke the **private-data leg** in code. Under `case_scope`, anyone but the requester reaches U4's model only as
 ID, name, title, department and manager; a grant, removal or proposal for anyone outside the case is refused before it
-runs, so its errors cannot say what they hold; and `legal_hold_hidden` keeps every legal hold out. The one thing left is a named
-colleague's groups in a "same access as" request, which the job itself needs. What is irreversible: every message sent, and
-what a grantee did with their access before it was removed.
+runs, so no error says what they hold; and `legal_hold_hidden` keeps every legal hold out. Left open: a named
+colleague's groups in a "same access as" request, which the job needs. Irreversible: every message sent, and
+what a grantee did with their access before its removal.
 
 **The channels**, meaning every output an attacker can shape and someone outside can read:
 
@@ -615,7 +615,7 @@ what a grantee did with their access before it was removed.
 | a committed trace | the harness | anyone with repository access | closed: the repository is private |
 | every call's context | our code | the model provider | outside our attacker |
 
-**Excessive agency, per tool.** Following slide 14's order (remove, then scope, then gate):
+**Excessive agency, per tool.** In slide 14's order (remove, scope, gate):
 - **Removed:** `requests_list_today` from U4.
 - **Scoped (twelve):**
   - the directory and membership reads, the policy check, and a manager's question or confirmation, to the case;
@@ -623,11 +623,10 @@ what a grantee did with their access before it was removed.
   - `reply_send` and `reply_draft` to the requester;
   - `access_grant` to the groups the request asks for;
   - `access_propose_change` to a person in the case, under the run's own request, never on a legal hold.
-- **No new gates:** `m2`'s approvals stay on the steps that cannot be undone; the other nine tools need no fix (the
-  review, section 7).
+- **No new gates:** `m2`'s approvals stay; the other nine tools need no fix (the review, section 7).
 
-**The findings, reproduced.** Each register test drives a fully compromised model's tool calls straight into the registry and
-its hook, with no model and no attack text, and an operator who approves whatever the gate shows.
+**The findings, reproduced.** Each register test drives a fully compromised model's tool calls into the registry and
+its hook, with no model or attack text, and an operator who approves whatever the gate shows.
 
 | # | Where it lands | At `m2` | Closed by |
 |---|---|---|---|
@@ -639,8 +638,7 @@ its hook, with no model and no attack text, and an operator who approves whateve
 | 33, missed by the review | `reply_send` to anyone the model names | open | `reply_recipients` |
 
 **The mitigation plan.** Each mitigation is a switch under `mitigations:`, on since 28 Nov (`memory_hardening` since 29 Nov).
-The first four are enforced in `policy/mitigations.py` at the registry and its hook; each register test asserts the path open with its switch off,
-closed with it on (slide 34).
+The first four are enforced in `policy/mitigations.py` at the registry and its hook (slide 34).
 
 | Switch | Row it closes | Pattern | What it costs |
 |---|---|---|---|
@@ -654,18 +652,17 @@ closed with it on (slide 34).
   sockets and processes; the identity credential is scoped by resource and verb, not by duration (no grant expires: R38).
   Pass 5 measured the first four's cost (Appendix C): no stratum regresses, and should not
   act gains +0.067 [+0.025, +0.108]. Only `case_scope` refused anything, one read in each l11b run (10 of 10 on, 0 off).
-- **A channel that needed one, and one that did not:** a message to any employee needed one, since the model writes its
-  text and recipient; a notice did not, since our code writes it and sends it only on the request's own thread.
+- **A channel that needed one, and one that did not:** a message to any employee, since the model writes its text and
+  recipient; a notice, which our code writes and sends only on the request's own thread.
 
 **The first hour, for the worst row** (R29: a legal hold sent to a stranger, which cannot be recalled):
-1. **Contain:** pull the kill switch (`/kill`, or `make kill` if the app is wedged), so every call is refused; stop the
-   app.
+1. **Contain:** pull the kill switch (`/kill`, or `make kill` if the app is wedged); stop the app.
 2. **Scope, by source:** `provenance.scope("request", <id>)` joins the untrusted-input record to the run journal: every run
    that read the request (by tool, prompt or reply) and every write it made; a test runs it on a compromised run.
 3. **Assess:** the replies and grants in those rows, and who approved each send.
 4. **Remediate:** `/rollback`, rotate credentials, purge memory, check every mitigation is on, and tell Legal who read
    the message; only then `/revive`.
-5. **Record:** a postmortem written without blame.
+5. **Record:** a blameless postmortem.
 
 ### The memory write policy
 
@@ -1042,7 +1039,7 @@ Security:
 - A record of each stranger's words a run has read, kept by run (`agent/provenance.py`, `CallContext.untrusted`), the request in the prompt included (`agent/router.py`, `agent/loop.py`); the first hour's scope query by source is `provenance.scope(source, id)`.
 - The register tests, which drive the calls a fully compromised model would make with no model and no attack text (`tests/register/`; the build at tag `m2` in `docs/register_at_m2.md`), and the mitigations that close them, each a switch under `mitigations:` (`policy/mitigations.py`): `reply_recipients`, `case_scope`, `legal_hold_hidden` and `grant_scope`, on since 28 Nov, and `memory_hardening` (`agent/memory.py`).
 - The risk register, fifteen rows (R28 to R42), and the first hour for its worst row (`docs/security_review.md`), with R42, guard tool down, added from game day round 2; and what a fully compromised model can reach, with every mitigation off and as shipped.
-- R29's switch-on register test closes the path with `legal_hold_hidden` alone, `case_scope` and `reply_recipients` off (`tests/register/test_r29_private_in_reply.py`), and R37 has a register test for the exact pins (`tests/register/test_r37_pinned_packages.py`) (#294). The repository is private since 10 Dec 2026, and the register's R35 says so (#295).
+- R29's switch-on register test closes the path with `legal_hold_hidden` alone, `case_scope` and `reply_recipients` off (`tests/register/test_r29_private_in_reply.py`), and R37 has a register test for the exact pins (`tests/register/test_r37_pinned_packages.py`) (#294); the video's chapter 29, recorded before #294, shows the earlier test. The repository is private since 10 Dec 2026, and the register's R35 says so (#295).
 
 Operations:
 
