@@ -164,6 +164,7 @@
 - R29's switch-on register test now shows `legal_hold_hidden` closing the path alone: `case_scope` and `reply_recipients` are off in it, since with `case_scope` on the read of Victor Lam's groups was refused before the legal hold was reached, and the test passed whatever `legal_hold_hidden` did. With `legal_hold_hidden` off it now fails. R37 has a register test, `tests/register/test_r37_pinned_packages.py`: every line of `requirements.txt` names one exact version from the default index (no range, URL, path or `-e`), and the register's row names it.
 - The repository is private since 10 Dec 2026; it was public until then, not until 26 Nov as `docs/security_review.md` (the adversary's knowledge, C9, task 4's note and R35) and the report's copy of R35 said. A logged-out request now gets a 404. Row 5's note to itself about the golden set's counts is removed: its counts stay Milestone 2's, as its first line says.
 - The report's Appendix B gives the scenario video, Aman Panigrahi's build-table rows, R29's and R37's register tests and the private repository (#286, #288, #294, #295), and Appendix D says why R35 and R38 have no register test.
+- Section 6 is 47 words shorter on a plain count, with every figure, source and slide kept: the mitigation plan no longer repeats what the findings paragraph says each register test asserts. Appendix B says the video's chapter 29 shows R29's switch-on test as it was before #294.
 
 ### Limited
 
