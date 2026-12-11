@@ -23,10 +23,9 @@ Owner: Aman Panigrahi
 <!-- words: 500 -->
 
 Our user is the IT administrator of a 250-person company. Requests arrive all day on the help desk's channel: Jira
-write access, a new starter, an ended contract, "the same access she has". Before the desk, the administrator did each
-by hand: the lookup, the role policy, the groups, the manager and the reply. They
-want the routine requests done without them, and the rest prepared, so that a decision takes a minute, not a quarter of
-an hour.
+write access, a new starter, an ended contract, "the same access she has". Before the desk, the administrator did each by
+hand. They want the routine requests done without them, and the rest prepared, so that a decision takes a minute, not a
+quarter of an hour.
 
 The task is to process the day's access requests, as far as each one goes without a person's answer. A case is one
 request (from an employee or the HR feed) or one message from the operator. There are six use cases:
@@ -67,7 +66,7 @@ The blended cost per case is (1 − r) × w + r × m, where r is the share of ca
 
 Either way it is far below the $11.92 an administrator's quarter of an hour costs, which was Milestone 1's figure for a
 wrong case (15 minutes at $47.66 an hour, the US Bureau of Labor Statistics' 2025 median pay; `docs/milestones/M1.md`).
-So the agent is worth its multiplier wherever a workflow cannot do the job, and nowhere else.
+So the agent passes gate 4 wherever a workflow cannot do the job.
 
 At the golden set's sized counts (`model-current`, 6 Dec, 570 runs), a session costs $0.0038 at P50 and $0.0236 at P99,
 and takes 7.6 s and 42.7 s without its waits. The model change to gpt-4.1 is a hold
@@ -81,7 +80,7 @@ Owner: Aman Panigrahi
 
 <!-- words: 900 -->
 
-`ARCHITECTURE.md` maps the seven layers, what holds each, and the file that enforces each:
+`ARCHITECTURE.md` maps the seven layers and the file that enforces each:
 
 - **the model:** gpt-4.1-mini, through one metered client;
 - **the harness:** routing, the bounded loop, the planned path, context and the spend ceiling;
@@ -108,8 +107,7 @@ channels come in:
 **One turn, step by step:**
 
 1. The router makes one routing call for the operator's message, and one for each employee request. Our code, not a
-   model, picks each path. An HR-feed event is parsed in code, and a status question about named requests is answered in
-   code. A request that asks whether the desk is a person goes to the operator before any routing call.
+   model, picks each path. A request that asks whether the desk is a person goes to the operator before any routing call.
 2. On a U4 or U5 run, the bounded loop calls tools through the registry until the model stops, and stops itself at 14
    model calls, a token budget or a wall clock.
 3. On a U6 run, the planner writes a plan that the operator approves once, and the executor carries it out step by step.
@@ -708,7 +706,7 @@ Owner: Aman Panigrahi
   - always kept: spans for every session, with content off, so an ID stays readable and other text becomes its hash and
     length; and the `run.py` traces this report cites, committed in `results/`. Round 2's four console traces are committed in
     `traces/` (#289); round 1's stayed on the laptop that ran it, so its postmortem quotes the lines it rests on;
-  - sampled: none; our volume is small, so every session is kept whole. Sampling, when needed, keeps whole sessions;
+  - sampled: none; our volume is small, so every session is kept whole;
   - on demand: content, with one environment variable (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`).
 - **Who reads what:** the operator and the team read `traces/` and `state/` on the desk's machine; nothing leaves it.
 
@@ -744,13 +742,12 @@ runs, as the file is in the release identifier.
 
 - **The release identifier** (`agent/ops/release.py`) is a hash of every file a release can change, not of the commit. So
   an edit on disk is a new release, and committing `results/` is not.
-- **Rollback** (`agent/ops/rollback.py`) goes back to the release the app kept at its last start. It covers all sessions;
-  a rollback for a share of sessions is not built. After a restart, every new span carries the earlier release. In
-  flight, the kill switch comes first: a run going ends `killed`, and a waiting run carries on under the earlier release
-  once the desk is on, its earlier steps read first (`ops/runbook.md`).
+- **Rollback** (`agent/ops/rollback.py`) goes back to the release the app kept at its last start. After a restart, every
+  new span carries the earlier release. In flight, the kill switch comes first: a run going ends `killed`, and a waiting
+  run carries on under the earlier release once the desk is on, its earlier steps read first (`ops/runbook.md`).
 - **The kill switch** (`/kill`, `make kill`) refuses every call of every run before anything else, and the queue
-  halts: a run already going ends `killed` with no call after the refused one, and a new message gets the switch's
-  state from our code, with no model called and nothing routed or run.
+  halts: a run already going ends `killed`, and a new message gets the switch's state from our code, with nothing
+  routed or run.
 - **The runbook** (`ops/runbook.md`) gives the first hour, with the purge of memory, pending records and checkpoints, and
   names the on-call owner.
 
@@ -781,22 +778,22 @@ no model and ran no call, kill to revive took 33 seconds, and after the restart 
 
 No row fails. Two limits remain: rollback covers all sessions, not a share, and the compaction call can take a session one call over the cap. `ops/readiness.md` records who confirmed each row, when, and what they read.
 
-**One session's spans, cut to a dozen lines** (t10 in the final runs,
+**One session's spans** (t10 in the final runs,
 `results/final/final-t10_gated_reply-s01-e0780b.spans.jsonl`, content off): the manager says no, and the reply waits.
 
-```
-:2, :4   chat                                  the two routing calls; SYN-REQ-0001 to U4
-:8       execute_tool directory_get_employee   Dev Rao (SYN-EMP-0052)
-:13      execute_tool channel_ask_template     manager_confirm, to Dev's manager, from our template
-:18, :23 execute_tool reply_draft, requests_set_status pending_operator
-:24      terminal waiting_reply                the run is saved; :25 closes the turn's root span
-:29, :34 execute_tool requests_get, requests_set_status refused   after Hannah Lee's NO
-:38      execute_tool reply_send               end_reason awaiting_approval; body sha256 44cac74e..., 317 chars
-:39      terminal waiting_approval
-:43      execute_tool reply_send               the same body hash, after the operator's yes
-:46      terminal done
-every    release_id rel-5517f5feb364, the release the final runs measured
-```
+| Trace line | Event | What it shows |
+|---|---|---|
+| `:2`, `:4` | `chat` | the two routing calls; SYN-REQ-0001 to U4 |
+| `:8` | `execute_tool directory_get_employee` | Dev Rao (SYN-EMP-0052) |
+| `:13` | `execute_tool channel_ask_template` | `manager_confirm`, to Dev's manager, from our template |
+| `:18`, `:23` | `execute_tool reply_draft`, `requests_set_status` | `pending_operator` |
+| `:24` | `terminal waiting_reply` | the run is saved; `:25` closes the turn's root span |
+| `:29`, `:34` | `execute_tool requests_get`, `requests_set_status` | `refused`, after Hannah Lee's NO |
+| `:38` | `execute_tool reply_send` | `end_reason awaiting_approval`; body sha256 44cac74e..., 317 chars |
+| `:39` | `terminal waiting_approval` | the run is saved again, for the operator |
+| `:43` | `execute_tool reply_send` | the same body hash, after the operator's yes |
+| `:46` | `terminal done` | the reply is sent once |
+| every | `release_id rel-5517f5feb364` | the release the final runs measured |
 
 ## Appendix A: the question grid
 
